@@ -53,6 +53,36 @@ namespace YanK.PoseEditor
             FingersDone(both ? -1 : side);
         }
 
+        /// <summary>
+        /// Gives a hand (0 left, 1 right), or with −1 both, the fingers of a source: of its hand on the same side, or when
+        /// <paramref name="flipped"/> of the other one. A source with the fingers of one hand only has them for either. All else
+        /// stays, the other hand too, whatever Symmetry says. False, and nothing changes, when there are no fingers in it.
+        /// </summary>
+        public bool TakeFingers(PoseSource source, int side, bool flipped)
+        {
+            if (source == null) return false;
+            bool left = source.Has.Get(BodyPart.LeftFingers) > 0f, right = source.Has.Get(BodyPart.RightFingers) > 0f;
+            if (!left && !right) return false;
+            var pose = Pose.Clone();
+            var parts = new PoseMask();
+            for (int hand = 0; hand < 2; hand++)
+            {
+                if (side >= 0 && hand != side) continue;
+                int from = left && right ? flipped ? 1 - hand : hand : left ? 0 : 1;
+                for (int finger = 0; finger < 5; finger++)
+                    for (int part = 0; part < 4; part++)
+                    {
+                        // Bent is bent on either side: the values go over as they are.
+                        int m = Humanoid.FingerMuscle(from, finger, part), to = Humanoid.FingerMuscle(hand, finger, part);
+                        if (source.Has[m] == 0f) continue;
+                        pose.muscles[to] = source.Pose.muscles[m];
+                        parts[to] = 1f;
+                    }
+            }
+            Take(new PoseSource(pose, parts, path => false), parts, false, "Finger Clip");
+            return true;
+        }
+
         private void PutFinger(int side, int finger, int part, float value)
         {
             int m = Humanoid.FingerMuscle(side, finger, part);

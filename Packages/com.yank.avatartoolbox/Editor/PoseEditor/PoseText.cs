@@ -14,7 +14,6 @@ namespace YanK.PoseEditor
 
         public static string Bone(HumanBodyBones bone) => T("ypeBone" + bone, Humanoid.Label(bone));
         public static string Finger(int finger) => Named("ypeFinger", Humanoid.Fingers[finger]);
-        public static string Hand(int shape) => Named("ypeHand", HandShapes.Names[shape]);
 
         /// <summary>A name from a table: its key is the name without spaces and dashes.</summary>
         private static string Named(string prefix, string english) => T(prefix + english.Replace(" ", string.Empty).Replace("-", string.Empty), english);
@@ -49,11 +48,6 @@ namespace YanK.PoseEditor
                         var part = PoseMask.PartOf(Humanoid.Finger(side, finger, 0));
                         s_pictures[(side == 0 ? "Left " : "Right ") + Humanoid.Fingers[finger]] = () => PoseMask.Label(part);
                     }
-                for (int i = 0; i < HandShapes.Names.Length; i++)
-                {
-                    int shape = i;
-                    s_pictures[HandShapes.Names[i]] = () => Hand(shape);
-                }
                 for (int b = 0; b < Humanoid.BoneCount; b++)
                 {
                     var bone = (HumanBodyBones)b;

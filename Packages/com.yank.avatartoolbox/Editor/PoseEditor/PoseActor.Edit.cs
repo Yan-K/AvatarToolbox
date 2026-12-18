@@ -12,9 +12,12 @@ namespace YanK.PoseEditor
     /// </summary>
     internal sealed partial class PoseActor
     {
-        internal const string kMix = "mix", kMixSource = "mix source";
+        /// <summary>The edits of a mix; any other one ends it.</summary>
+        internal const string kMix = "mix", kMixSource = "mix source", kMixWeight = "mix weight", kMixList = "mix list";
         /// <summary>Limbs as bits that a <see cref="Blend"/> neither changed nor carried along: their pins need no solving.</summary>
         private int _still;
+        /// <summary>What the layers of a mix before the next one have made.</summary>
+        private readonly PoseData _between = new PoseData();
         /// <summary>Per muscle the one whose strength counts for it: of bones the avatar lacks, that of the bone Unity folds them into.</summary>
         private int[] _like;
         /// <summary>The start pose, for the time of a drag (<see cref="Exaggerate"/>).</summary>
@@ -24,60 +27,119 @@ namespace YanK.PoseEditor
         internal void Edited(bool mixing)
         {
             var data = Data;
-            if (!mixing) data.mix.on = false;
+            if (!mixing) data.mix.End();
             data.lost.on = false;
         }
 
         // ── Mix ──
 
-        /// <summary>Whether a mix is under way: <see cref="Mix(BodyPart, float)"/> works. Any other edit of the character ends it.</summary>
+        internal static bool IsMix(string act) => act != null && act.StartsWith(kMix, StringComparison.Ordinal);
+
+        /// <summary>Whether a mix is under way. Any other edit of the character ends it.</summary>
         public bool IsMixing => Data.mix.on;
-        public bool IsMixMirrored => Data.mix.mirrored;
-        /// <summary>How much of the source each part has. Only to read; Undo puts another one in its place.</summary>
-        public PoseMask MixStrength => Data.mix.strength;
-        /// <summary>Which source is mixed in. Undo and a script reload bring the right one back.</summary>
-        public SourceTag MixSource => Data.mix.tag;
+        /// <summary>What is mixed in, one after the other; none without a mix. Only to read, and anew each time: Undo and a script reload put others in their place.</summary>
+        public IReadOnlyList<MixLayer> MixLayers => Data.mix.on ? Data.mix.layers : (IReadOnlyList<MixLayer>)Array.Empty<MixLayer>();
+        /// <summary>Of the first one: whether it is mirrored, how much of it each part has, and which source it is.</summary>
+        public bool IsMixMirrored => Data.mix.layers[0].mirrored;
+        public PoseMask MixStrength => Data.mix.layers[0].strength;
+        public SourceTag MixSource => Data.mix.layers[0].tag;
+
+        private MixLayer LayerAt(int i) => i >= 0 && i < MixLayers.Count ? MixLayers[i] : null;
 
         /// <summary>
-        /// Begins a mix with a source, all strengths at 0. Nothing changes yet, and there is nothing to undo. A mix that was
+        /// Begins a mix with one source, all strengths at 0. Nothing changes yet, and there is nothing to undo. A mix that was
         /// under way is kept as it is. False without a source.
         /// </summary>
         public bool StartMix(PoseSource source, bool mirrored = false)
         {
             if (source == null) return false;
             Stage.End();
-            var data = Data;
-            var mix = data.mix;
-            mix.on = true;
-            mix.mirrored = mirrored;
-            mix.strength.Clear();
-            mix.from.CopyFrom(data.pose);
-            Array.Copy(data.pins, mix.pins, 4);
-            mix.aimEyes = data.aimEyes;
-            mix.edited = data.edited;
-            mix.tag = source.Tag;
-            MakeReady(mix.source, source, data.pose);
-            MakeGoal(mix);
-            Rig.Set(data.pose);
-            mix.hips = Rig.Hips.position;
-            mix.hipsTurn = Rig.Hips.rotation;
+            BeginMix();
+            Data.mix.layers.Add(LayerOf(source, mirrored));
+            Rig.Set(Pose);
             return true;
         }
 
+        /// <summary>Mixes sources in on top of those that are there, all of each; the first ones begin the mix. One Undo step. False without any.</summary>
+        public bool AddMix(IReadOnlyList<PoseSource> sources)
+        {
+            if (sources.Count == 0) return false;
+            Stage.End();
+            Begin(kMixList, 0, "Add to Mix");
+            if (!Data.mix.on) BeginMix();
+            for (int i = 0; i < sources.Count; i++)
+            {
+                var layer = LayerOf(sources[i], false);
+                layer.strength.Set(BodyPart.All, 1f);
+                Data.mix.layers.Add(layer);
+            }
+            Mixed();
+            Stage.End();
+            return true;
+        }
+
+        /// <summary>Takes a source out again. Without the last one the mix is over, and all as before it.</summary>
+        public void RemoveMix(int layer)
+        {
+            if (LayerAt(layer) == null) return;
+            Stage.End();
+            Begin(kMixList, 0, "Remove from Mix");
+            Data.mix.layers.RemoveAt(layer);
+            Mixed();
+            Stage.End();
+            if (Data.mix.layers.Count > 0) return;
+            Data.mix.End();
+            Stage.Repaint();
+        }
+
+        /// <summary>Puts a source in another place of the order.</summary>
+        public void MoveMix(int from, int to)
+        {
+            if (from == to || LayerAt(from) == null || LayerAt(to) == null) return;
+            Stage.End();
+            Begin(kMixList, 0, "Reorder Mix");
+            var layers = Data.mix.layers;
+            var moved = layers[from];
+            layers.RemoveAt(from);
+            layers.Insert(to, moved);
+            Mixed();
+            Stage.End();
+        }
+
+        /// <summary>How much of a source its parts get, all alike: 0 none … 1 all. One Undo step per drag.</summary>
+        public void SetMixWeight(int layer, float weight)
+        {
+            if (LayerAt(layer) == null) return;
+            Begin(kMixWeight, layer, "Mix Strength");
+            LayerAt(layer).weight = weight;
+            Mixed();
+        }
+
+        /// <summary>Which parts a source is for.</summary>
+        public void SetMixParts(int layer, PoseMask parts)
+        {
+            if (LayerAt(layer) == null) return;
+            Stage.End();
+            Begin(kMix, layer, "Mix Parts");
+            LayerAt(layer).strength.CopyFrom(parts);
+            Mixed();
+            Stage.End();
+        }
+
         /// <summary>
-        /// Takes another source for the mix under way, or another frame of its clip: the strengths stay, left ↔ right too, and it is
+        /// Takes another source in place of one, or another frame of its clip: the strengths stay, left ↔ right too, and it is
         /// worked out anew from the pose the mix began on. One Undo step, also while a frame is dragged, until
         /// <see cref="PoseStage.End"/>. False, and nothing changes, without a source or a mix.
         /// </summary>
-        public bool ChangeSource(PoseSource source)
+        public bool ChangeSource(PoseSource source, int layer = 0)
         {
-            if (source == null || !Data.mix.on) return false;
-            Begin(kMixSource, 0, "Mix Source");
-            var mix = Data.mix;
-            mix.tag = source.Tag;
-            MakeReady(mix.source, source, mix.from);
-            MakeGoal(mix);
-            if (!mix.strength.IsEmpty)
+            if (source == null || LayerAt(layer) == null) return false;
+            Begin(kMixSource, layer, "Mix Source");
+            var changed = LayerAt(layer);
+            changed.tag = source.Tag;
+            MakeReady(changed.source, source);
+            MakeGoal(changed);
+            if (changed.Shows)
             {
                 Mixed();
                 return true;
@@ -88,66 +150,99 @@ namespace YanK.PoseEditor
             return true;
         }
 
-        /// <summary>How much of the source some parts get: 0 none … 1 all. Other parts keep their strength. One Undo step per drag.</summary>
-        public void Mix(BodyPart parts, float strength)
+        /// <summary>How much of a source some parts get: 0 none … 1 all. Other parts keep their strength. One Undo step per drag.</summary>
+        public void Mix(BodyPart parts, float strength, int layer = 0)
         {
-            if (!Data.mix.on) return;
-            Begin(kMix, (int)parts, "Mix Pose");
-            Data.mix.strength.Set(parts, strength);
+            if (LayerAt(layer) == null) return;
+            Begin(kMix, unchecked((int)parts + layer * 397), "Mix Pose");
+            LayerAt(layer).strength.Set(parts, strength);
             Mixed();
         }
 
         /// <summary>The same for single bones and the like: for all that <paramref name="parts"/> is about.</summary>
-        public void Mix(PoseMask parts, float strength)
+        public void Mix(PoseMask parts, float strength, int layer = 0)
         {
-            if (!Data.mix.on) return;
-            Begin(kMix, 0, "Mix Pose");
-            Data.mix.strength.Set(parts, strength);
+            if (LayerAt(layer) == null) return;
+            Begin(kMix, layer, "Mix Pose");
+            LayerAt(layer).strength.Set(parts, strength);
             Mixed();
         }
 
-        /// <summary>Takes the source left ↔ right, or as it is again. The strengths stay with the parts of this character.</summary>
-        public void MirrorMix(bool on)
+        /// <summary>Takes a source left ↔ right, or as it is again. The strengths stay with the parts of this character.</summary>
+        public void MirrorMix(bool on, int layer = 0)
         {
-            var mix = Data.mix;
-            if (!mix.on || mix.mirrored == on) return;
+            if (LayerAt(layer) == null || LayerAt(layer).mirrored == on) return;
             Stage.End();
             // Without any strength it changes no pose.
-            bool shows = !mix.strength.IsEmpty;
-            if (shows) Begin(kMix, 0, "Mirror Mix");
-            mix = Data.mix;
-            mix.mirrored = on;
-            MakeGoal(mix);
+            bool shows = LayerAt(layer).Shows;
+            if (shows) Begin(kMix, layer, "Mirror Mix");
+            var turned = LayerAt(layer);
+            turned.mirrored = on;
+            MakeGoal(turned);
             if (shows) Mixed();
-            else Rig.Set(Pose);
+            else
+            {
+                Rig.Set(Pose);
+                Stage.Repaint();
+            }
             Stage.End();
         }
 
-        /// <summary>Done with the mix: the pose stays as it is. No Undo step.</summary>
+        /// <summary>Done with the mix: the pose stays as it is. One Undo step, which brings the mix back to go on with.</summary>
+        public void ApplyMix()
+        {
+            if (!IsMixing) return;
+            Stage.Record("Apply Mix");
+            Data.mix.End();
+            Stage.Repaint();
+        }
+
+        /// <summary>The same without an Undo step, where something else has settled it.</summary>
         public void EndMix()
         {
             Stage.End();
-            Data.mix.on = false;
+            Data.mix.End();
         }
 
         /// <summary>Back to what the character was like before the mix: a drag under way leaves nothing, the steps before it stay in Undo.</summary>
         public void CancelMix()
         {
-            if (Stage.IsUnderWay(this, kMix) || Stage.IsUnderWay(this, kMixSource)) Stage.Cancel();
+            if (Stage.IsMixing(this)) Stage.Cancel();
             if (!Data.mix.on) return;
-            if (!Data.mix.strength.IsEmpty)
+            if (Data.mix.Shows)
             {
-                Begin(kMix, 0, "Cancel Mix");
-                Data.mix.strength.Clear();
+                Begin(kMixList, 0, "Cancel Mix");
+                Data.mix.layers.Clear();
                 Mixed();
-                Stage.End();
-                Data.edited = Data.mix.edited;
             }
-            Data.mix.on = false;
+            EndMix();
             Stage.Repaint();
         }
 
-        /// <summary>The pose by the mix's strengths, within an edit.</summary>
+        private void BeginMix()
+        {
+            var data = Data;
+            var mix = data.mix;
+            mix.End();
+            mix.on = true;
+            mix.from.CopyFrom(data.pose);
+            Array.Copy(data.pins, mix.pins, 4);
+            mix.aimEyes = data.aimEyes;
+            mix.edited = data.edited;
+            Rig.Set(data.pose);
+            mix.hips = Rig.Hips.position;
+            mix.hipsTurn = Rig.Hips.rotation;
+        }
+
+        private MixLayer LayerOf(PoseSource source, bool mirrored)
+        {
+            var layer = new MixLayer { tag = source.Tag, mirrored = mirrored };
+            MakeReady(layer.source, source);
+            MakeGoal(layer);
+            return layer;
+        }
+
+        /// <summary>The pose by all of the mix, within an edit. Always from what it began on, so nothing adds up.</summary>
         private void Mixed()
         {
             var data = Data;
@@ -160,7 +255,27 @@ namespace YanK.PoseEditor
                 Rig.Set(mix.from);
                 MeasureLean();
             }
-            Finish(-1, Blend(mix.from, mix.hips, mix.hipsTurn, mix.goal, mix.strength, 1f));
+            data.pose.CopyFrom(mix.from);
+            Vector3 hips = mix.hips;
+            Quaternion turn = mix.hipsTurn;
+            int moved = 0, touched = 0;
+            bool shows = false;
+            foreach (var layer in mix.layers)
+            {
+                if (!layer.Shows) continue;
+                shows = true;
+                _between.CopyFrom(data.pose);
+                var (bent, also) = Blend(_between, ref hips, ref turn, layer.goal, layer.strength, layer.weight);
+                moved |= bent;
+                touched |= also;
+            }
+            if (!shows) Rig.Set(data.pose);
+            LeaveStill(touched);
+            Finish(-1, moved);
+            if (shows) return;
+            // All is as it was before the mix.
+            data.edited = mix.edited;
+            Stage.Repaint();
         }
 
         // ── Less and more ──
@@ -180,13 +295,14 @@ namespace YanK.PoseEditor
             if (first)
             {
                 _start = _start ?? new PoseGoal();
-                MakeReady(_start, PoseSource.Of(this, PoseOrigin.Start), _from);
+                MakeReady(_start, PoseSource.Of(this, PoseOrigin.Start));
                 Measure(_start);
             }
             Data.aimEyes = _restFrom.aims;
-            int moved = Blend(_from, hips, turn, _start, parts, -amount), side = parts.Side;
+            var (moved, touched) = Blend(_from, ref hips, ref turn, _start, parts, -amount);
+            int side = parts.Side;
             // What Symmetry copies to the other side isn't known yet.
-            if (Stage.Symmetry && side >= 0) _still = 0;
+            LeaveStill(Stage.Symmetry && side >= 0 ? kLimbs : touched);
             Finish(side, moved);
         }
 
@@ -196,13 +312,17 @@ namespace YanK.PoseEditor
         public void Take(PoseSource source, PoseMask parts, bool mirrored, string undo)
         {
             var goal = new PoseGoal();
-            MakeReady(goal, source, Pose);
+            MakeReady(goal, source);
             if (mirrored) Mirror(goal);
             Measure(goal);
             Whole(undo, () =>
             {
                 Rig.Set(Pose);
-                return Blend(_from, Rig.Hips.position, Rig.Hips.rotation, goal, parts, 1f);
+                Vector3 hips = Rig.Hips.position;
+                Quaternion turn = Rig.Hips.rotation;
+                var (moved, touched) = Blend(_from, ref hips, ref turn, goal, parts, 1f);
+                LeaveStill(touched);
+                return moved;
             });
         }
 
@@ -253,54 +373,43 @@ namespace YanK.PoseEditor
             if (!HasLost) return;
             Stage.Record("Bring Back Pose");
             var data = Data;
-            data.mix.on = false;
+            data.mix.End();
             data.lost.GiveTo(data);
             Stage.Refresh(this);
         }
 
         // ── How it is worked out ──
 
-        /// <summary>Copies a source for this character, with the extra bones turned in <paramref name="from"/> that it has unturned. The hips are measured later.</summary>
-        private void MakeReady(PoseGoal goal, PoseSource source, PoseData from)
+        /// <summary>Copies a source for this character. The hips are measured later.</summary>
+        private void MakeReady(PoseGoal goal, PoseSource source)
         {
             goal.pose.CopyFrom(source.Pose);
             goal.has.CopyFrom(source.Has);
-            goal.listed = goal.pose.extras.Count;
-            foreach (var extra in from.extras)
+            goal.rests = false;
+            goal.unknown.Clear();
+            foreach (var link in Rig.Links)
             {
-                if (!(Rig.Find(extra.path) is Link link)) continue;
-                Rest(goal, link, source);
-                // It is the one needed when mirrored.
-                if (Rig.PartnerOf(link) is Link partner) Rest(goal, partner, source);
+                if (link.IsHuman) continue;
+                if (source.Rests(link.Path)) goal.rests = true;
+                else goal.unknown.Add(link.Path);
             }
+            if (!goal.rests) goal.unknown.Clear();
         }
 
-        private static void Rest(PoseGoal goal, Link link, PoseSource source)
+        /// <summary>A layer's goal from its source: mirrored if that is on, and measured. The copy then stands in it.</summary>
+        private void MakeGoal(MixLayer layer)
         {
-            if (goal.pose.IndexOf(link.Path) < 0 && source.Rests(link.Path)) goal.pose.SetExtra(link.Path, link.Rotation);
-        }
-
-        /// <summary>The mix's goal from its source: mirrored if that is on, and measured. The copy then stands in it.</summary>
-        private void MakeGoal(PoseMix mix)
-        {
-            mix.goal.pose.CopyFrom(mix.source.pose);
-            mix.goal.has.CopyFrom(mix.source.has);
-            mix.goal.listed = mix.source.listed;
-            if (mix.mirrored) Mirror(mix.goal);
-            Measure(mix.goal);
+            layer.goal.CopyFrom(layer.source);
+            if (layer.mirrored) Mirror(layer.goal);
+            Measure(layer.goal);
         }
 
         private void Mirror(PoseGoal goal)
         {
-            var extras = goal.pose.extras;
-            var rest = extras.GetRange(goal.listed, extras.Count - goal.listed);
-            extras.RemoveRange(goal.listed, extras.Count - goal.listed);
             Mirror(goal.pose);
             goal.has.Mirror(Rig);
-            goal.listed = extras.Count;
-            // Both sides of a pair are among them.
-            foreach (var extra in rest)
-                if (goal.pose.IndexOf(extra.path) < 0) extras.Add(extra);
+            for (int i = 0; i < goal.unknown.Count; i++)
+                if (Rig.PartnerOf(Rig.Find(goal.unknown[i])) is Link partner) goal.unknown[i] = partner.Path;
         }
 
         /// <summary>Left ↔ right, with the hips across from where they were. The copy then stands in it.</summary>
@@ -325,9 +434,10 @@ namespace YanK.PoseEditor
         /// <summary>
         /// Poses the character between <paramref name="from"/>, which has its hips where they are given, and a goal: each part as
         /// much of the way as its strength times <paramref name="by"/> says, also back past the first or on past the second. What
-        /// has none keeps its exact values. Returns the limbs changed, as bits.
+        /// has none keeps its exact values. The hips given are where they are then. Returns limbs as bits: those changed, and with
+        /// them those that were only carried along (<see cref="LeaveStill"/>).
         /// </summary>
-        private int Blend(PoseData from, Vector3 hips, Quaternion turn, PoseGoal goal, PoseMask strength, float by)
+        private (int moved, int touched) Blend(PoseData from, ref Vector3 hips, ref Quaternion turn, PoseGoal goal, PoseMask strength, float by)
         {
             var data = Data;
             var pose = data.pose;
@@ -369,8 +479,7 @@ namespace YanK.PoseEditor
             if (eyes) data.aimEyes = false;
 
             Rig.Set(pose);
-            LeaveStill(moved | carried);
-            if (!any) return 0;
+            if (!any) return default;
             if (all && place == 1f && way == 1f)
             {
                 pose.bodyPosition = goal.pose.bodyPosition;
@@ -378,7 +487,7 @@ namespace YanK.PoseEditor
                 Rig.Set(pose);
             }
             else Rig.Settle(pose, hips, turn);
-            return moved;
+            return (moved, moved | carried);
         }
 
         /// <summary>How much of the head comes from the eyes' target goes the same way as the head itself.</summary>
@@ -404,14 +513,18 @@ namespace YanK.PoseEditor
                 float share = strength.Extra(path) * goal.has.Extra(path) * by;
                 if (share == 0f || !(Rig.Find(path) is Link link) || link.IsHuman) continue;
                 any = true;
-                if (share == 1f)
-                {
-                    if (i < goal.listed) pose.SetExtra(path, extras[i].rotation);
-                    else pose.RemoveExtra(path);
-                    continue;
-                }
                 int at = from.IndexOf(path);
-                pose.SetExtra(path, Between(at >= 0 ? from.extras[at].rotation : link.Rotation, extras[i].rotation, share));
+                pose.SetExtra(path, share == 1f ? extras[i].rotation : Between(at >= 0 ? from.extras[at].rotation : link.Rotation, extras[i].rotation, share));
+            }
+            // Those turned here that stand as in the scene there.
+            for (int i = 0; goal.rests && i < from.extras.Count; i++)
+            {
+                string path = from.extras[i].path;
+                float share = strength.Extra(path) * goal.has.Extra(path) * by;
+                if (share == 0f || goal.pose.IndexOf(path) >= 0 || goal.unknown.Contains(path) || !(Rig.Find(path) is Link link) || link.IsHuman) continue;
+                any = true;
+                if (share == 1f) pose.RemoveExtra(path);
+                else pose.SetExtra(path, Between(from.extras[i].rotation, link.Rotation, share));
             }
             return any;
         }

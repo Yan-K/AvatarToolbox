@@ -82,41 +82,84 @@ namespace YanK.PoseEditor
         public PoseMask has = new PoseMask();
         public Vector3 hips;
         public Quaternion hipsTurn = Quaternion.identity;
-        /// <summary>The extra bones after this many are those the source doesn't list, but is known to have as in the scene.</summary>
-        public int listed;
+        /// <summary>The extra bones the source doesn't list are known to stand as in the scene there, but for those in <see cref="unknown"/>.</summary>
+        public bool rests;
+        public List<string> unknown = new List<string>();
 
         public void CopyFrom(PoseGoal other)
         {
             pose.CopyFrom(other.pose);
             has.CopyFrom(other.has);
-            (hips, hipsTurn, listed) = (other.hips, other.hipsTurn, other.listed);
+            (hips, hipsTurn, rests) = (other.hips, other.hipsTurn, other.rests);
+            unknown.Clear();
+            unknown.AddRange(other.unknown);
         }
     }
 
-    /// <summary>A mix under way. It is part of the document, so that Undo takes the strengths back together with the pose.</summary>
+    /// <summary>One source of a mix, and how much of it.</summary>
+    [Serializable]
+    internal sealed class MixLayer
+    {
+        public SourceTag tag;
+        public bool mirrored;
+        /// <summary>How much of the source the parts get, times how much each of them does.</summary>
+        public float weight = 1f;
+        public PoseMask strength = new PoseMask();
+        /// <summary>The source as it is, and mirrored if that is on.</summary>
+        public PoseGoal source = new PoseGoal(), goal = new PoseGoal();
+
+        /// <summary>Whether anything of it can be in the pose.</summary>
+        public bool Shows => weight != 0f && !strength.IsEmpty;
+
+        public void CopyFrom(MixLayer other)
+        {
+            (tag, mirrored, weight) = (other.tag, other.mirrored, other.weight);
+            strength.CopyFrom(other.strength);
+            source.CopyFrom(other.source);
+            goal.CopyFrom(other.goal);
+        }
+    }
+
+    /// <summary>A mix under way. It is part of the document, so that Undo takes its sources and strengths back together with the pose.</summary>
     [Serializable]
     internal sealed class PoseMix
     {
-        public bool on, mirrored;
-        public PoseMask strength = new PoseMask();
-        /// <summary>What the character was like when it began. Every strength is worked out from this.</summary>
+        public bool on;
+        /// <summary>One after the other: each goes on from what the ones before it have made, so the last one has the last word.</summary>
+        public List<MixLayer> layers = new List<MixLayer>();
+        /// <summary>What the character was like when it began. Every change of the mix is worked out from this.</summary>
         public PoseData from = new PoseData();
         public Vector3 hips;
         public Quaternion hipsTurn = Quaternion.identity;
         public Pin[] pins = new Pin[4];
         public bool aimEyes, edited;
-        /// <summary>The source as it is, and mirrored if that is on.</summary>
-        public PoseGoal source = new PoseGoal(), goal = new PoseGoal();
-        public SourceTag tag;
+
+        public bool Shows
+        {
+            get
+            {
+                foreach (var layer in layers)
+                    if (layer.Shows) return true;
+                return false;
+            }
+        }
+
+        /// <summary>It is over, whatever became of the pose.</summary>
+        public void End()
+        {
+            on = false;
+            layers.Clear();
+        }
 
         public void CopyFrom(PoseMix other)
         {
-            (on, mirrored, hips, hipsTurn, aimEyes, edited, tag) = (other.on, other.mirrored, other.hips, other.hipsTurn, other.aimEyes, other.edited, other.tag);
-            strength.CopyFrom(other.strength);
+            (on, hips, hipsTurn, aimEyes, edited) = (other.on, other.hips, other.hipsTurn, other.aimEyes, other.edited);
             from.CopyFrom(other.from);
             Array.Copy(other.pins, pins, 4);
-            source.CopyFrom(other.source);
-            goal.CopyFrom(other.goal);
+            // Never the other one's own: each changes by itself from then on.
+            while (layers.Count > other.layers.Count) layers.RemoveAt(layers.Count - 1);
+            while (layers.Count < other.layers.Count) layers.Add(new MixLayer());
+            for (int i = 0; i < layers.Count; i++) layers[i].CopyFrom(other.layers[i]);
         }
     }
 

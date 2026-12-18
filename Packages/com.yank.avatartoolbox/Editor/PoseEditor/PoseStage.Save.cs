@@ -28,6 +28,8 @@ namespace YanK.PoseEditor
             data.own = true;
             data.apart = apart;
             data.edited = false;
+            // What was mixed is the clip's now: it can't be cancelled any more behind it.
+            actor.EndMix();
             return data.clip;
         }
 

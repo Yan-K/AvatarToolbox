@@ -43,12 +43,12 @@ namespace YanK.PoseEditor
             _map = new BodyMap(Picture);
             _map.Picked += (bone, how) =>
             {
-                if (_mixOpen) PickPart(bone, how);
+                if (MixPicks) PickPart(bone, how);
                 else Pick(bone, how);
             };
             _map.ChainPicked += bone =>
             {
-                if (_mixOpen) PickWhole(bone);
+                if (MixPicks) PickWhole(bone);
                 else if (Actor?.Rig.LinkOf(bone) is Link link) _stage.SelectChain(Actor, link.Index);
             };
             _map.Boxed += PickBoxed;
@@ -147,7 +147,7 @@ namespace YanK.PoseEditor
         private void PickBoxed(IReadOnlyList<HumanBodyBones> bones, PickMode how)
         {
             if (Actor == null) return;
-            if (!_mixOpen)
+            if (!MixPicks)
             {
                 _stage.Select(Actor, PoseBox.Pick(_stage.Selection, bones.Select(b => Actor.Rig.LinkOf(b)).Where(l => l != null).Select(l => l.Index).ToList(), HowOf(how)));
                 return;
@@ -175,7 +175,7 @@ namespace YanK.PoseEditor
         private void SelectInBody()
         {
             var primary = SelectedBones();
-            if (!_mixOpen) _map.SetSelection(_bones, primary);
+            if (!MixPicks) _map.SetSelection(_bones, primary);
             if (_stage != null) _extras.SetSelection(_stage.Selection);
 
             _selectedRows.Clear();
@@ -472,7 +472,7 @@ namespace YanK.PoseEditor
             TakeGroups(rig?.Groups);
             TakeHands(rig);
             TakeFace(rig);
-            RefreshMixSource();
+            RefreshMix();
         }
 
         private void TakeGroups(ExtraGroups groups)

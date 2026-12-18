@@ -220,9 +220,15 @@ namespace YanK.PoseEditor
         {
             if (_stage != null)
             {
+                bool mixing = _wasMixing;
                 _stage.Sync();
                 if (_stage.Actors.Count == 0) EndStage();
-                else return;
+                else
+                {
+                    // A mix is back: its list too.
+                    if (IsBuilt && !mixing && !_mixOpen && Actor.IsMixing) OpenMix(true);
+                    return;
+                }
             }
             else if (_editing && !Playing && _doc.actors.Exists(d => d.animator != null))
             {

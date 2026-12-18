@@ -372,6 +372,9 @@ namespace YanK.PoseEditor
             return true;
         }
 
+        /// <summary>Whether the last edit was one of the character's mix, and nothing has ended it.</summary>
+        internal bool IsMixing(PoseActor actor) => PoseActor.IsMix(_act) && _editing == actor && Lasts;
+
         /// <summary>Starts an edit and its Undo step.</summary>
         internal void Start(PoseActor actor, string act, int part, string name)
         {
@@ -420,7 +423,7 @@ namespace YanK.PoseEditor
                 if (each == actor) each.Prepare(Symmetry ? side : -1, moved);
                 else each.Prepare(-1, 0);
             Solve();
-            actor.Edited(_act == PoseActor.kMix || _act == PoseActor.kMixSource);
+            actor.Edited(PoseActor.IsMix(_act));
             ShowTouched();
         }
 
