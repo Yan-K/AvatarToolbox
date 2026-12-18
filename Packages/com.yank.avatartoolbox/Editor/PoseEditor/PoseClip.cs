@@ -51,8 +51,11 @@ namespace YanK.PoseEditor
 
         // ── Reading ──
 
-        /// <summary>One frame of a clip as a pose, with its other curves in <paramref name="kept"/>.</summary>
-        public static PoseData Read(AnimationClip clip, int frame, PoseRig rig, List<KeptCurve> kept)
+        /// <summary>
+        /// One frame of a clip as a pose, with its other curves in <paramref name="kept"/>. <paramref name="found"/>: an empty mask,
+        /// to learn what of the pose the clip has curves of; the other muscles are 0.
+        /// </summary>
+        public static PoseData Read(AnimationClip clip, int frame, PoseRig rig, List<KeptCurve> kept, PoseMask found = null)
         {
             kept.Clear();
             float time = Mathf.Clamp(frame / Rate(clip), 0f, clip.length);
@@ -60,6 +63,7 @@ namespace YanK.PoseEditor
             var root = new float[7];
             int rootFound = 0;
             bool humanoid = false;
+            var bones = new PoseMask();
             var turns = new Dictionary<string, Vector4>(StringComparer.Ordinal);
             var eulers = new Dictionary<string, Vector3>(StringComparer.Ordinal);
 
@@ -74,6 +78,7 @@ namespace YanK.PoseEditor
                     if (muscle >= 0)
                     {
                         pose.muscles[muscle] = value;
+                        if (found != null) found[muscle] = 1f;
                         humanoid = true;
                         continue;
                     }
@@ -93,6 +98,7 @@ namespace YanK.PoseEditor
                     if (link != null && link.IsHuman)
                     {
                         // A generic clip's skeleton is read as a whole below.
+                        if (found != null) Find(bones, link.Bone, binding.propertyName);
                         if (Axis(binding.propertyName, "m_LocalScale.") < 0) continue;
                     }
                     else if (link != null && !rig.Posed.Contains(link))
@@ -140,6 +146,7 @@ namespace YanK.PoseEditor
                 if (!humanoid)
                 {
                     played.muscles.CopyTo(pose.muscles, 0);
+                    found?.Set(bones, 1f);
                     // What held the skeleton is in the body now.
                     string transform = typeof(Transform).AssemblyQualifiedName;
                     kept.RemoveAll(k => k.type == transform && rig.Find(k.path) is Link link && rig.Posed.Contains(link));
@@ -147,10 +154,30 @@ namespace YanK.PoseEditor
                 pose.bodyPosition = played.bodyPosition;
                 pose.bodyRotation = played.bodyRotation;
             }
+            if (found != null && humanoid)
+            {
+                // RootT is the first three, RootQ the other four. Of a body with only one of them the clip tells that.
+                if ((rootFound & 7) == 7) found.HipsPosition = 1f;
+                if ((rootFound & 0x78) == 0x78) found.HipsRotation = 1f;
+            }
             foreach (var turn in turns)
                 if (turn.Value.sqrMagnitude > 1e-6f) pose.SetExtra(turn.Key, new Quaternion(turn.Value.x, turn.Value.y, turn.Value.z, turn.Value.w).normalized);
             foreach (var euler in eulers) pose.SetExtra(euler.Key, Quaternion.Euler(euler.Value));
+            if (found != null)
+                foreach (var extra in pose.extras) found.SetExtra(extra.path, 1f);
             return pose;
+        }
+
+        /// <summary>What a curve on a humanoid bone's transform moves.</summary>
+        private static void Find(PoseMask found, HumanBodyBones bone, string property)
+        {
+            bool turns = Axis(property, kQuaternion) >= 0 || Axis(property, kEuler) >= 0;
+            if (bone != HumanBodyBones.Hips)
+            {
+                if (turns) found.Set(bone, 1f);
+            }
+            else if (turns) found.HipsRotation = 1f;
+            else if (Axis(property, "m_LocalPosition.") >= 0) found.HipsPosition = 1f;
         }
 
         private static int Axis(string property, string start) =>

@@ -14,7 +14,7 @@ namespace YanK.PoseEditor
     /// edit (<see cref="Begin"/> … <see cref="Finish"/>), with one Undo step for all of them. The edits themselves are on
     /// <see cref="PoseActor"/>.
     /// </summary>
-    internal sealed class PoseStage : IDisposable
+    internal sealed partial class PoseStage : IDisposable
     {
         /// <summary>In place of a link's index: nothing, and the point the eyes look at.</summary>
         public const int Nothing = -1, EyeTarget = -2;
@@ -372,6 +372,7 @@ namespace YanK.PoseEditor
                 if (each == actor) each.Prepare(Symmetry ? side : -1, moved);
                 else each.Prepare(-1, 0);
             Solve();
+            actor.Edited(_act == PoseActor.kMix || _act == PoseActor.kMixSource);
             ShowTouched();
         }
 

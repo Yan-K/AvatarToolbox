@@ -51,6 +51,8 @@ namespace YanK.PoseEditor
         public bool hidden = false;
         /// <summary>Its handles show but can't be clicked.</summary>
         public bool locked = false;
+        public PoseMix mix = new PoseMix();
+        public LostPose lost = new LostPose();
     }
 
     /// <summary>
@@ -99,6 +101,14 @@ namespace YanK.PoseEditor
             actors.Add(data);
             active = data.id;
             return data;
+        }
+
+        /// <summary>Takes characters that were saved elsewhere instead of its own (<see cref="PoseAutosave"/>).</summary>
+        public void Put(List<PoseActorData> saved, int activeId)
+        {
+            actors = saved;
+            active = activeId;
+            foreach (var data in saved) _lastId = Mathf.Max(_lastId, data.id);
         }
 
         /// <summary>Puts a character in another's place. What hangs on the last one, or looks at it, goes over to the next.</summary>

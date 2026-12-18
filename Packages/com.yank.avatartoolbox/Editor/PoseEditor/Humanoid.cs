@@ -47,7 +47,7 @@ namespace YanK.PoseEditor
 
         private static readonly string[] s_names = HumanTrait.MuscleName;
         private static readonly string[] s_properties = new string[MuscleCount];
-        private static readonly int[] s_partners = new int[MuscleCount];
+        private static readonly int[] s_partners = new int[MuscleCount], s_fingers = new int[40];
         private static readonly Dictionary<string, int> s_byProperty = new Dictionary<string, int>(StringComparer.Ordinal);
 
         static Humanoid()
@@ -59,6 +59,10 @@ namespace YanK.PoseEditor
                 s_partners[m] = Array.IndexOf(s_names, Swap(s_names[m]));
                 if (s_partners[m] == m) s_partners[m] = -1;
             }
+            for (int side = 0; side < 2; side++)
+                for (int finger = 0; finger < 5; finger++)
+                    for (int part = 0; part < 4; part++)
+                        s_fingers[(side * 5 + finger) * 4 + part] = FromProperty((side == 0 ? "LeftHand." : "RightHand.") + Fingers[finger] + (part < 3 ? "." + (part + 1) + " Stretched" : ".Spread"));
         }
 
         public static readonly Limb[] Limbs =
@@ -147,8 +151,7 @@ namespace YanK.PoseEditor
             (side == 0 ? HumanBodyBones.LeftThumbProximal : HumanBodyBones.RightThumbProximal) + finger * 3 + joint;
 
         /// <summary>Muscle of a finger: part 0 … 2 bend its joints, 3 spreads it.</summary>
-        public static int FingerMuscle(int side, int finger, int part) =>
-            FromProperty((side == 0 ? "LeftHand." : "RightHand.") + Fingers[finger] + (part < 3 ? "." + (part + 1) + " Stretched" : ".Spread"));
+        public static int FingerMuscle(int side, int finger, int part) => s_fingers[(side * 5 + finger) * 4 + part];
 
         /// <summary>The limb a bone bends in, or −1. The toes go with their leg.</summary>
         public static int LimbOf(HumanBodyBones bone)

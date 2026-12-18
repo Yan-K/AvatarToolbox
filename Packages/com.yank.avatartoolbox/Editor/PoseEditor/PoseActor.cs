@@ -40,7 +40,7 @@ namespace YanK.PoseEditor
     /// always worked out from the pose it started on (<see cref="PoseStage.FromStart"/>), so dragging back undoes it exactly. All
     /// points and turns are in the avatar's space; <see cref="ToWorld(Vector3)"/> and <see cref="ToAvatar(Vector3)"/> change over.
     /// </summary>
-    internal sealed class PoseActor : IDisposable
+    internal sealed partial class PoseActor : IDisposable
     {
         public readonly PoseStage Stage;
         public readonly int Id;
@@ -48,7 +48,8 @@ namespace YanK.PoseEditor
         public readonly PoseSolver Solver;
         private readonly PoseData _from = new PoseData();
         private readonly Pin[] _pinsFrom = new Pin[4];
-        private (bool aims, EyeAim aim, Vector3 target, Transform item, int actor, bool edited) _restFrom;
+        private (bool aims, EyeAim aim, Vector3 target, Transform item, int actor, bool edited, bool lost) _restFrom;
+        private readonly PoseMix _mixFrom = new PoseMix();
         /// <summary>Where the collarbones leaned when the edit started (<see cref="PoseSolver.Lean"/>).</summary>
         private readonly Quaternion[] _lean = new Quaternion[2];
         private const int kLimbs = 15;
@@ -88,7 +89,9 @@ namespace YanK.PoseEditor
             var data = Data;
             _from.CopyFrom(data.pose);
             Array.Copy(data.pins, _pinsFrom, 4);
-            _restFrom = (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.edited);
+            _restFrom = (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.edited, data.lost.on);
+            if (data.mix.on) _mixFrom.CopyFrom(data.mix);
+            else _mixFrom.on = false;
         }
 
         /// <summary>All that an edit can change is in the document again as it was when the edit started.</summary>
@@ -98,7 +101,9 @@ namespace YanK.PoseEditor
             if (data == null) return;
             data.pose.CopyFrom(_from);
             Array.Copy(_pinsFrom, data.pins, 4);
-            (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.edited) = _restFrom;
+            (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.edited, data.lost.on) = _restFrom;
+            if (_mixFrom.on) data.mix.CopyFrom(_mixFrom);
+            else data.mix.on = false;
         }
 
         /// <summary>Back to the pose the edit started on.</summary>
@@ -151,7 +156,8 @@ namespace YanK.PoseEditor
                 moved |= (moved & 5) << 1 | (moved & 10) >> 1;
             }
             _moved = moved;
-            _solved = 0;
+            _solved = _still;
+            _still = 0;
         }
 
         /// <summary>For a character that only goes along with another one's edit.</summary>
@@ -225,6 +231,9 @@ namespace YanK.PoseEditor
         {
             if (undo != null) Stage.Record(undo);
             var data = Data;
+            // Loaded over again before any edit, such as frame after frame: still the one that was edited.
+            if (undo != null && data.loaded && data.edited) data.lost.Take(data);
+            data.mix.on = false;
             data.pose.CopyFrom(pose);
             data.start.CopyFrom(pose);
             data.kept.Clear();
@@ -543,44 +552,40 @@ namespace YanK.PoseEditor
         public void SetCurl(int side, int finger, float value)
         {
             Begin("curl", side * 5 + finger, "Finger");
-            float change = value - Curl(_from, side, finger);
-            for (int part = 0; part < 3; part++)
-            {
-                int m = Humanoid.FingerMuscle(side, finger, part);
-                Pose.muscles[m] = Within(m, _from.muscles[m] - change);
-            }
+            PutCurl(side, finger, value);
             FingersDone(side);
         }
 
-        public float Spread(int side)
-        {
-            float sum = 0f;
-            for (int finger = 1; finger < 5; finger++) sum += Pose.muscles[Humanoid.FingerMuscle(side, finger, 3)];
-            return sum / 4f;
-        }
+        /// <summary>How far the four fingers are spread, or with <paramref name="finger"/> (0 the thumb … 4) that one.</summary>
+        public float Spread(int side, int finger = -1) => finger < 0 ? Spread(Pose, side) : Finger(side, finger, 3);
 
-        public void SetSpread(int side, float value)
+        /// <summary>Spreads the four fingers, or with <paramref name="finger"/> (0 the thumb … 4) that one.</summary>
+        public void SetSpread(int side, float value, int finger = -1)
         {
+            if (finger >= 0)
+            {
+                SetFinger(side, finger, 3, value);
+                return;
+            }
             Begin("spread", side, "Finger Spread");
-            float was = 0f;
-            for (int finger = 1; finger < 5; finger++) was += _from.muscles[Humanoid.FingerMuscle(side, finger, 3)] / 4f;
-            for (int finger = 1; finger < 5; finger++)
-            {
-                int m = Humanoid.FingerMuscle(side, finger, 3);
-                Pose.muscles[m] = Within(m, _from.muscles[m] + value - was);
-            }
+            PutSpread(side, value);
             FingersDone(side);
         }
 
-        public void SetHand(int side, int shape)
+        /// <summary>Gives a hand a ready-made shape, or with <paramref name="both"/> both hands.</summary>
+        public void SetHand(int side, int shape, bool both = false)
         {
             Stage.End();
             Begin("hand", side, HandShapes.Names[shape]);
             var hand = HandShapes.Get(shape);
-            for (int finger = 0; finger < 5; finger++)
-                for (int part = 0; part < 4; part++)
-                    Pose.muscles[Humanoid.FingerMuscle(side, finger, part)] = Stage.Limits ? Mathf.Clamp(hand[finger][part], -1f, 1f) : hand[finger][part];
-            FingersDone(side);
+            for (int each = 0; each < 2; each++)
+            {
+                if (each != side && !both) continue;
+                for (int finger = 0; finger < 5; finger++)
+                    for (int part = 0; part < 4; part++)
+                        Pose.muscles[Humanoid.FingerMuscle(each, finger, part)] = Stage.Limits ? Mathf.Clamp(hand[finger][part], -1f, 1f) : hand[finger][part];
+            }
+            FingersDone(both ? -1 : side);
             Stage.End();
         }
 
@@ -703,6 +708,7 @@ namespace YanK.PoseEditor
             Rig.Set(Pose);
             Data.pins[limb] = default;
             if (on) Hold(limb);
+            Edited(false);
             Stage.Show(this);
         }
 
@@ -742,6 +748,7 @@ namespace YanK.PoseEditor
             Rig.Set(Pose);
             Data.pins[limb] = new Pin { on = true, held = true, actor = on.Id, bone = bone.Bone, path = bone.IsHuman ? null : bone.Path };
             Hold(limb);
+            Edited(false);
             Stage.Show(this);
             return true;
         }
@@ -862,13 +869,7 @@ namespace YanK.PoseEditor
         {
             Whole("Mirror", () =>
             {
-                Rig.Set(Pose);
-                Vector3 hips = Rig.Hips.position;
-                Pose.Mirror();
-                Rig.MirrorExtras(Pose);
-                Rig.Set(Pose);
-                // Mecanim's centre of mass isn't quite in the middle; the hips are.
-                Rig.Settle(Pose, new Vector3(-hips.x, hips.y, hips.z), Rig.Hips.rotation);
+                Mirror(Pose);
                 var pins = Data.pins;
                 (pins[0], pins[1]) = (pins[1], pins[0]);
                 (pins[2], pins[3]) = (pins[3], pins[2]);
@@ -880,65 +881,6 @@ namespace YanK.PoseEditor
                     pins[i].path = partner.IsHuman ? null : partner.Path;
                 }
                 Data.eyeTarget.x = -Data.eyeTarget.x;
-            });
-        }
-
-        public void CopySide(int from, Region region)
-        {
-            Whole(from == 0 ? "Copy Left to Right" : "Copy Right to Left", () =>
-            {
-                Rig.Set(Pose);
-                for (int m = 0; m < Humanoid.MuscleCount; m++)
-                    if (Humanoid.SideOf(m) == from && In(m, region)) Pose.muscles[Humanoid.Partner(m)] = Pose.muscles[m];
-                Rig.Settle(Pose, Rig.Hips.position, Rig.Hips.rotation);
-            });
-        }
-
-        public void Reset(Region region)
-        {
-            Whole("Reset Pose", () =>
-            {
-                if (region == Region.All)
-                {
-                    Pose.CopyFrom(Data.start);
-                    Data.aimEyes = false;
-                    Rig.Set(Pose);
-                    return;
-                }
-                Rig.Set(Pose);
-                for (int m = 0; m < Humanoid.MuscleCount; m++)
-                    if (In(m, region)) Pose.muscles[m] = Data.start.muscles[m];
-                if (region == Region.Eyes) Data.aimEyes = false;
-                Rig.Settle(Pose, Rig.Hips.position, Rig.Hips.rotation);
-            });
-        }
-
-        /// <summary>The selected bone as it was loaded.</summary>
-        public void Reset(Link link)
-        {
-            Whole("Reset " + link.Label, () =>
-            {
-                if (link.Bone == HumanBodyBones.Hips)
-                {
-                    Rig.Set(Data.start);
-                    Vector3 position = Rig.Hips.position;
-                    Quaternion rotation = Rig.Hips.rotation;
-                    Rig.Set(Pose);
-                    Rig.Settle(Pose, position, rotation);
-                    return;
-                }
-                if (!link.IsHuman)
-                {
-                    Pose.RemoveExtra(link.Path);
-                    foreach (var extra in Data.start.extras)
-                        if (extra.path == link.Path) Pose.SetExtra(extra.path, extra.rotation);
-                    Rig.Set(Pose);
-                    return;
-                }
-                Rig.Set(Pose);
-                foreach (int m in Humanoid.MusclesOf(link.Bone)) Pose.muscles[m] = Data.start.muscles[m];
-                if (Humanoid.IsEye(link.Bone)) Data.aimEyes = false;
-                Rig.Settle(Pose, Rig.Hips.position, Rig.Hips.rotation);
             });
         }
 
@@ -962,34 +904,24 @@ namespace YanK.PoseEditor
         /// An edit of the whole pose: the pins go along with it, or only those of the limbs in <paramref name="moved"/>.
         /// <paramref name="edit"/> leaves the copy in the new pose.
         /// </summary>
-        private void Whole(string name, Action edit, int moved = kLimbs)
+        private void Whole(string name, Action edit, int moved = kLimbs) => Whole(name, () =>
+        {
+            edit();
+            return moved;
+        });
+
+        /// <summary>The same for an edit that tells the limbs whose pins go along itself.</summary>
+        private void Whole(string name, Func<int> edit)
         {
             Stage.Record(name);
             Remember();
             MeasureLean();
-            edit();
-            Prepare(-1, moved);
+            Prepare(-1, edit());
             SolvePins();
             SolveEyes();
             Data.edited = true;
+            Edited(false);
             Stage.ShowWithFollowers(this);
-        }
-
-        private static bool In(int muscle, Region region)
-        {
-            var bone = Humanoid.BoneOf(muscle);
-            bool eye = Humanoid.IsEye(bone), finger = Humanoid.IsFinger(bone);
-            int limb = Humanoid.LimbOf(bone);
-            bool arm = limb == 0 || limb == 1 || bone == HumanBodyBones.LeftShoulder || bone == HumanBodyBones.RightShoulder;
-            switch (region)
-            {
-                case Region.Torso: return !eye && !finger && limb < 0 && !arm;
-                case Region.Arms: return arm;
-                case Region.Hands: return finger;
-                case Region.Legs: return limb >= 2;
-                case Region.Eyes: return eye;
-            }
-            return true;
         }
     }
 }

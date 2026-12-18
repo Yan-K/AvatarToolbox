@@ -43,12 +43,24 @@ namespace YanK.PoseEditor
         public void SetExtra(string path, Quaternion rotation)
         {
             var extra = new Extra { path = path, rotation = rotation };
-            int at = extras.FindIndex(e => e.path == path);
+            int at = IndexOf(path);
             if (at >= 0) extras[at] = extra;
             else extras.Add(extra);
         }
 
-        public void RemoveExtra(string path) => extras.RemoveAll(e => e.path == path);
+        public void RemoveExtra(string path)
+        {
+            int at = IndexOf(path);
+            if (at >= 0) extras.RemoveAt(at);
+        }
+
+        /// <summary>Where an extra bone is in <see cref="extras"/>, or −1 when it isn't turned.</summary>
+        public int IndexOf(string path)
+        {
+            for (int i = 0; i < extras.Count; i++)
+                if (extras[i].path == path) return i;
+            return -1;
+        }
 
         /// <summary>Left ↔ right across the avatar's middle. The extra bones are the rig's to mirror (<see cref="PoseRig.MirrorExtras"/>).</summary>
         public void Mirror()
