@@ -289,6 +289,7 @@ namespace YanK.PoseEditor
                 // Not at once: Unity 2022.3 takes what was typed only after this, and would find the old number.
                 _number.schedule.Execute(() => Write(_bar.Value));
             });
+            OnlyFrom(this, _number);
             _number.RegisterValueChangedCallback(e =>
             {
                 // Only as it changed from what was shown: a number is rounded, and leaving the field must not round the value.
@@ -306,6 +307,15 @@ namespace YanK.PoseEditor
                 _number.SetValueWithoutNotify(_style.Write(_bar.Value));
             };
         }
+
+        /// <summary>
+        /// The text in a field tells of its own changes too, as when Esc takes back what was typed, and that looks like a number typed. It has
+        /// to be stopped above the field: at the field itself Unity 2022.3 can't be kept from it.
+        /// </summary>
+        internal static void OnlyFrom(VisualElement around, TextField field) => around.RegisterCallback<ChangeEvent<string>>(e =>
+        {
+            if (e.target != field) e.StopPropagation();
+        }, TrickleDown.TrickleDown);
 
         /// <summary>
         /// Takes at once what is typed, before a press on <paramref name="pressed"/> does anything. Its own event comes after that,
@@ -430,6 +440,7 @@ namespace YanK.PoseEditor
                 else Type(true);
                 e.StopPropagation();
             });
+            PoseRow.OnlyFrom(this, _edit);
             _edit.RegisterValueChangedCallback(e =>
             {
                 if (!int.TryParse(e.newValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out int frame)) return;
