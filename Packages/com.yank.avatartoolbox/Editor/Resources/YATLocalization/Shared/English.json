@@ -4,7 +4,6 @@
     "updateButton": "Update",
     "updateButtonTooltip": "A newer version is available. Click for download options.",
     "updateDialogTitle": "Update Available",
-    "updateDownloadPrompt": "Choose where to download the update:",
     "updateSourceBooth": "Booth",
     "updateSourceVcc": "VCC / ALCOM",
     "updateSourceGitHub": "GitHub",
@@ -18,5 +17,6 @@
     "unsavedSave": "Save to Scene",
     "unsavedRevert": "Revert to Original",
     "unsavedCancel": "Cancel",
-    "unsavedCloseMessage": "{0} has unsaved edits. Save keeps them in the scene; Discard reverts them to the original values."
+    "unsavedCloseMessage": "{0} has unsaved edits. Save keeps them in the scene; Discard reverts them to the original values.",
+    "uiDismiss": "Dismiss"
 }

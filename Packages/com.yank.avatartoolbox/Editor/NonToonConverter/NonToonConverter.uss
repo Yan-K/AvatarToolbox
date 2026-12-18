@@ -1,0 +1,191 @@
+/* What only NonToon Converter has; the rest is in YanKUI.uss. */
+
+/* ── Sources ── */
+
+.yk-line.nc-sources__line {
+    align-items: flex-start;
+}
+
+/* Four rows, then it scrolls. */
+.yk-line > .nc-sources__scroll {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    max-height: 84px;
+    margin-left: 4px;
+}
+
+.nc-sources {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+/* As wide as its name, at most as the line. */
+.nc-source {
+    flex-direction: row;
+    flex-shrink: 1;
+    align-items: center;
+    max-width: 100%;
+    min-width: 0;
+    height: 19px;
+    margin: 1px 4px 1px 0;
+    padding-left: 2px;
+    border-radius: 3px;
+    background-color: rgba(128, 128, 128, 0.2);
+}
+
+.nc-source > .yk-object {
+    flex-grow: 0;
+    flex-basis: auto;
+}
+
+.nc-source > .yk-button {
+    width: 18px;
+    height: 19px;
+}
+
+/* ── Materials ── */
+
+/* The box for all stands above those of the rows. */
+.nc-bar {
+    flex-shrink: 0;
+    padding: 0 8px 4px 10px;
+}
+
+.yk-item.nc-item--child {
+    padding-left: 30px;
+}
+
+.nc-item > .yk-object {
+    flex-grow: 2;
+}
+
+.nc-shader,
+.nc-target {
+    margin: 0 0 0 6px;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    opacity: 0.6;
+}
+
+.nc-shader {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+}
+
+.nc-target {
+    flex-shrink: 0;
+    width: 80px;
+}
+
+.yk-button.nc-opener {
+    justify-content: flex-end;
+    width: 36px;
+    height: 18px;
+    padding: 0 2px;
+    border-width: 0;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.yk-button.nc-opener:hover {
+    background-color: rgba(128, 128, 128, 0.35);
+}
+
+.yk-button.nc-opener--warning {
+    width: 40px;
+}
+
+.yk-button.nc-opener--warning,
+.nc-warning,
+.nc-caution {
+    color: rgb(240, 196, 90);
+}
+
+.yk-light .yk-button.nc-opener--warning,
+.yk-light .nc-warning,
+.yk-light .nc-caution {
+    color: rgb(140, 98, 0);
+}
+
+.yk-button.nc-opener--none {
+    visibility: hidden;
+}
+
+.nc-opener__arrow {
+    margin-left: 3px;
+}
+
+.nc-opener--open > .nc-opener__arrow {
+    rotate: 90deg;
+}
+
+.nc-warning {
+    margin-right: 5px;
+}
+
+/* ── Settings ── */
+
+.nc-path > .nc-path__hint {
+    position: absolute;
+    left: 5px;
+    top: 0;
+    bottom: 0;
+    margin: 0;
+    padding: 0;
+    opacity: 0.5;
+    -unity-text-align: middle-left;
+}
+
+.nc-checks {
+    flex-direction: row;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+}
+
+.nc-checks > .yk-check {
+    width: 100%;
+    height: 20px;
+}
+
+.nc-wide .nc-checks > .yk-check {
+    width: 50%;
+}
+
+.nc-caution {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    margin-top: 4px;
+}
+
+.nc-caution > .yk-text {
+    margin-left: 5px;
+    white-space: normal;
+}
+
+/* ── Foot ── */
+
+.yk-line > .yk-button.nc-where {
+    flex-shrink: 1;
+    min-width: 0;
+    padding: 0 4px;
+    border-width: 0;
+    background-color: rgba(0, 0, 0, 0);
+    opacity: 0.6;
+}
+
+.yk-line > .yk-button.nc-where:hover {
+    background-color: rgba(128, 128, 128, 0.35);
+    opacity: 1;
+}
+
+/* The last folder says the most. */
+.nc-where > .yk-button__text {
+    -unity-text-overflow-position: start;
+}
