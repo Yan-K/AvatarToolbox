@@ -98,7 +98,10 @@ namespace YanK.PoseEditor
         {
             int id = HandleUtility.nearestControl;
             if (!FreeMouse(e) || id == 0 || id == kDefaultId) return;
-            _litNode = WhatIs(id, out var of, out int index) == Grip.Joint && of == actor ? FigureFor(actor)?.NodeOf(index) : null;
+            var grip = WhatIs(id, out var of, out int index);
+            // After a move Unity's own box selection is the nearest beside everything. The layout before the next event tells.
+            if (grip == Grip.None && e.type == EventType.MouseMove) return;
+            _litNode = grip == Grip.Joint && of == actor ? FigureFor(actor)?.NodeOf(index) : null;
             _lit = _litNode?.Strand;
             if (_lit == null) _litNode = null;
         }
