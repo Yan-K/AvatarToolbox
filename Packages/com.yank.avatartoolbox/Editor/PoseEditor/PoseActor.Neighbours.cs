@@ -88,9 +88,9 @@ namespace YanK.PoseEditor
             {
                 var first = Rig.Links[chain.Bones[0]];
                 if (!chain.Shown || Hangs(first, moved)) continue;
-                // On one bone made for them they are of one kind, whatever they are called; but not the single bones of a thing with moving parts.
+                // On one bone made for them they are of one kind, whatever they are called; but not an ornament beside them, nor the single bones of a thing with moving parts.
                 bool together = first.Parent == top.Parent && top.Parent != null && !top.Parent.IsBody && chain.Bones.Length > 1 && top.Chain.Bones.Length > 1;
-                if (!together && !ExtraSorter.IsAlike(top.Chain, chain)) continue;
+                if (together ? ExtraSorter.IsTiedOn(top.Chain, chain) : !ExtraSorter.IsAlike(top.Chain, chain)) continue;
                 var strand = Rig.StrandFrom(first);
                 if (strand.Exists(l => above.Contains(l.Index))) continue;
                 var neighbour = new Neighbour { Strand = strand, Link = JointAt(strand, part) };

@@ -126,10 +126,17 @@ namespace YanK.PoseEditor
         public static bool IsAlike(ExtraChain a, ExtraChain b)
         {
             List<string> words = WordsOf(a.Name), others = WordsOf(b.Name);
-            if (words.Count > 0 && others.Count > 0 && !Ornaments(words).SetEquals(Ornaments(others))) return false;
+            if (IsTiedOn(a, b)) return false;
             // "skirtfront" and "skirtback" too.
             return words.Count == 0 || others.Count == 0 || words.Exists(w => others.Exists(o => string.Equals(w, o, StringComparison.OrdinalIgnoreCase)
                 || w.Length >= 4 && o.Length >= 4 && string.Compare(w, 0, o, 0, 4, StringComparison.OrdinalIgnoreCase) == 0));
+        }
+
+        /// <summary>Whether by its name one of them is an ornament and the other one isn't, or another kind of it.</summary>
+        public static bool IsTiedOn(ExtraChain a, ExtraChain b)
+        {
+            List<string> words = WordsOf(a.Name), others = WordsOf(b.Name);
+            return words.Count > 0 && others.Count > 0 && !Ornaments(words).SetEquals(Ornaments(others));
         }
 
         private static HashSet<string> Ornaments(List<string> words) => new HashSet<string>(words.Where(s_ornaments.Contains), StringComparer.OrdinalIgnoreCase);
