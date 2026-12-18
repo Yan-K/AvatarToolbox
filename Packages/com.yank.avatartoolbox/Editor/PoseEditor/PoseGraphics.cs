@@ -71,11 +71,6 @@ namespace YanK.PoseEditor
 
         public static Color Grid => Theme(0x343434FF, 0xDEDEDEFF);
         public static Color Cross => Theme(0x565656FF, 0xACACACFF);
-
-        public static Color HandArea => Theme(0x4A4E55FF, 0xF2F4F6FF);
-        public static Color HandAreaOn => Theme(0x4F6F93FF, 0x6F9CCBFF);
-        public static Color Prop => Theme(0x5B6067FF, 0xC3C7CCFF);
-        public static Color PropEdge => Theme(0x8B9097FF, 0x8B9097FF);
     }
 
     /// <summary>Where a shape's 0, 0 goes, how many pixels its 1 is, and whether it is mirrored (the right side).</summary>
@@ -244,22 +239,6 @@ namespace YanK.PoseEditor
         }
     }
 
-    /// <summary>A piece of a small hand: a line of a width with round ends, or an area (width 0).</summary>
-    internal sealed class PoseStroke
-    {
-        public readonly PosePath Path;
-        public readonly float Width;
-        /// <summary>What the hand holds.</summary>
-        public readonly bool Prop;
-
-        public PoseStroke(string data, float width, bool prop = false)
-        {
-            Path = new PosePath(data);
-            Width = width;
-            Prop = prop;
-        }
-    }
-
     internal static class PosePainter
     {
         public static void FillPath(this Painter2D painter, PosePath path, in PoseFrame frame, Color color)
@@ -326,24 +305,6 @@ namespace YanK.PoseEditor
             var frame = new PoseFrame(middle - Vector2.one * (size / 2f), size);
             foreach (var path in areas) FillPath(painter, path, frame, color);
             foreach (var path in lines) StrokePath(painter, path, frame, color, size * 0.088f);
-        }
-
-        /// <summary>A ready-made hand in a square. Edges first, then areas, so that a layer's pieces melt into one shape.</summary>
-        public static void Gesture(this Painter2D painter, string name, Rect square, bool on)
-        {
-            var frame = new PoseFrame(square.position, square.width);
-            float edge = Mathf.Max(1.3f, square.width * 0.026f);
-            foreach (var layer in PoseShapes.Gestures[name])
-            {
-                foreach (var piece in layer)
-                    StrokePath(painter, piece.Path, frame, piece.Prop ? PoseColors.PropEdge : on ? Color.white : PoseColors.Line, piece.Width > 0f ? piece.Width * square.width + edge : edge * 2f);
-                foreach (var piece in layer)
-                {
-                    Color color = piece.Prop ? PoseColors.Prop : on ? PoseColors.HandAreaOn : PoseColors.HandArea;
-                    if (piece.Width > 0f) StrokePath(painter, piece.Path, frame, color, piece.Width * square.width - edge);
-                    else FillPath(painter, piece.Path, frame, color);
-                }
-            }
         }
     }
 
@@ -560,202 +521,6 @@ namespace YanK.PoseEditor
         };
 
         public static readonly PoseArc Spread = new PoseArc(new Vector2(.0046f, 1.1648f), .641f, -101.5f, -78.5f), ThumbSpread = new PoseArc(new Vector2(-.1603f, .707f), .348f, -126f, -105f);
-
-        /// <summary>By the names in HandShapes: layers drawn one over the other.</summary>
-        public static readonly Dictionary<string, PoseStroke[][]> Gestures = new Dictionary<string, PoseStroke[][]>(StringComparer.Ordinal)
-        {
-            ["Relaxed"] = new[]
-            {
-                new[]
-                {
-                    new PoseStroke("M.3075 .5397C.3015 .5032 .3296 .47 .3667 .47L.6876 .47C.7224 .47 .7499 .4995 .7474 .5343L.7312 .7621C.7249 .851 .6509 .92 .5617 .92L.5143 .92C.4311 .92 .3601 .8597 .3466 .7776Z", 0f),
-                    new PoseStroke("M.354 .54C.345 .44 .325 .35 .265 .275", .106f),
-                    new PoseStroke("M.469 .54C.475 .42 .455 .3 .405 .205", .106f),
-                    new PoseStroke("M.584 .54C.595 .42 .588 .31 .55 .215", .106f),
-                    new PoseStroke("M.696 .56C.715 .48 .72 .41 .695 .33", .106f),
-                    new PoseStroke("M.38 .8C.28 .75 .215 .67 .205 .55", .12f),
-                },
-            },
-            ["Open"] = new[]
-            {
-                new[]
-                {
-                    new PoseStroke("M.3075 .5397C.3015 .5032 .3296 .47 .3667 .47L.6876 .47C.7224 .47 .7499 .4995 .7474 .5343L.7312 .7621C.7249 .851 .6509 .92 .5617 .92L.5143 .92C.4311 .92 .3601 .8597 .3466 .7776Z", 0f),
-                    new PoseStroke("M.354 .54L.255 .17", .106f),
-                    new PoseStroke("M.469 .54L.435 .09", .106f),
-                    new PoseStroke("M.584 .54L.63 .12", .106f),
-                    new PoseStroke("M.696 .54L.82 .27", .106f),
-                    new PoseStroke("M.38 .78L.11 .55", .12f),
-                },
-            },
-            ["Flat"] = new[]
-            {
-                new[]
-                {
-                    new PoseStroke("M.3075 .5397C.3015 .5032 .3296 .47 .3667 .47L.6876 .47C.7224 .47 .7499 .4995 .7474 .5343L.7312 .7621C.7249 .851 .6509 .92 .5617 .92L.5143 .92C.4311 .92 .3601 .8597 .3466 .7776Z", 0f),
-                    new PoseStroke("M.354 .54L.354 .16", .106f),
-                    new PoseStroke("M.469 .54L.469 .09", .106f),
-                    new PoseStroke("M.584 .54L.584 .14", .106f),
-                    new PoseStroke("M.696 .54L.696 .26", .106f),
-                    new PoseStroke("M.38 .82C.26 .74 .22 .64 .225 .48", .12f),
-                },
-            },
-            ["Fist"] = new[]
-            {
-                new[]
-                {
-                    new PoseStroke("M.2529 .3533C.2456 .3087 .28 .2682 .3251 .2682L.7166 .2682C.7591 .2682 .7927 .3042 .7897 .3466L.7699 .6245C.7622 .7331 .6719 .8172 .563 .8172L.5053 .8172C.4037 .8172 .3171 .7437 .3006 .6435Z", 0f),
-                },
-                new[]
-                {
-                    new PoseStroke("M.3097 .2316L.3097 .4634", .1293f),
-                    new PoseStroke("M.45 .2133L.45 .4756", .1293f),
-                    new PoseStroke("M.5903 .2316L.5903 .4634", .1293f),
-                    new PoseStroke("M.7269 .2682L.7269 .4512", .1293f),
-                },
-                new[]
-                {
-                    new PoseStroke("M.317 .7074C.3048 .5854 .3902 .5732 .5732 .5732", .1464f),
-                },
-            },
-            ["Grip"] = new[]
-            {
-                new[]
-                {
-                    new PoseStroke("M.2651 .3605C.2581 .3181 .2908 .2796 .3337 .2796L.706 .2796C.7464 .2796 .7783 .3139 .7754 .3541L.7566 .6184C.7493 .7216 .6634 .8016 .5599 .8016L.505 .8016C.4085 .8016 .3261 .7317 .3104 .6364Z", 0f),
-                },
-                new[]
-                {
-                    new PoseStroke("M.036 .3724L.9408 .3724", .1276f, true),
-                },
-                new[]
-                {
-                    new PoseStroke("M.319 .2448L.319 .4652", .123f),
-                    new PoseStroke("M.4524 .2274L.4524 .4768", .123f),
-                    new PoseStroke("M.5858 .2448L.5858 .4652", .123f),
-                    new PoseStroke("M.7158 .2796L.7158 .4536", .123f),
-                },
-                new[]
-                {
-                    new PoseStroke("M.326 .6972C.3144 .5812 .3956 .5696 .4768 .5696", .1392f),
-                },
-            },
-            ["Point"] = new[]
-            {
-                new[]
-                {
-                    new PoseStroke("M.3075 .5397C.3015 .5032 .3296 .47 .3667 .47L.6876 .47C.7224 .47 .7499 .4995 .7474 .5343L.7312 .7621C.7249 .851 .6509 .92 .5617 .92L.5143 .92C.4311 .92 .3601 .8597 .3466 .7776Z", 0f),
-                    new PoseStroke("M.354 .54L.354 .1", .106f),
-                },
-                new[]
-                {
-                    new PoseStroke("M.469 .425L.469 .64", .106f),
-                    new PoseStroke("M.584 .44L.584 .63", .106f),
-                    new PoseStroke("M.696 .47L.696 .62", .106f),
-                },
-                new[]
-                {
-                    new PoseStroke("M.36 .83C.35 .73 .42 .72 .57 .72", .12f),
-                },
-            },
-            ["Peace"] = new[]
-            {
-                new[]
-                {
-                    new PoseStroke("M.3075 .5397C.3015 .5032 .3296 .47 .3667 .47L.6876 .47C.7224 .47 .7499 .4995 .7474 .5343L.7312 .7621C.7249 .851 .6509 .92 .5617 .92L.5143 .92C.4311 .92 .3601 .8597 .3466 .7776Z", 0f),
-                    new PoseStroke("M.354 .54L.265 .12", .106f),
-                    new PoseStroke("M.469 .54L.55 .1", .106f),
-                },
-                new[]
-                {
-                    new PoseStroke("M.584 .44L.584 .63", .106f),
-                    new PoseStroke("M.696 .47L.696 .62", .106f),
-                },
-                new[]
-                {
-                    new PoseStroke("M.36 .83C.35 .73 .42 .72 .61 .72", .12f),
-                },
-            },
-            ["OK"] = new[]
-            {
-                new[]
-                {
-                    new PoseStroke("M.3075 .5397C.3015 .5032 .3296 .47 .3667 .47L.6876 .47C.7224 .47 .7499 .4995 .7474 .5343L.7312 .7621C.7249 .851 .6509 .92 .5617 .92L.5143 .92C.4311 .92 .3601 .8597 .3466 .7776Z", 0f),
-                    new PoseStroke("M.469 .54L.485 .09", .106f),
-                    new PoseStroke("M.584 .54L.66 .12", .106f),
-                    new PoseStroke("M.696 .54L.825 .27", .106f),
-                    new PoseStroke("A.24 .55 .14 0 360", .106f),
-                },
-            },
-            ["Thumbs Up"] = new[]
-            {
-                new[]
-                {
-                    new PoseStroke("M.2915 .5984C.2802 .5257 .3365 .46 .4101 .46L.66 .46C.7042 .46 .74 .4958 .74 .54L.74 .83C.74 .8742 .7042 .91 .66 .91L.4599 .91C.3909 .91 .3322 .8597 .3216 .7915Z", 0f),
-                    new PoseStroke("M.4 .62C.42 .44 .47 .34 .45 .16", .135f),
-                },
-                new[]
-                {
-                    new PoseStroke("M.54 .52L.76 .52", .102f),
-                    new PoseStroke("M.54 .63L.78 .63", .102f),
-                    new PoseStroke("M.54 .74L.77 .74", .102f),
-                    new PoseStroke("M.54 .85L.73 .85", .102f),
-                },
-            },
-            ["Rock"] = new[]
-            {
-                new[]
-                {
-                    new PoseStroke("M.3075 .5397C.3015 .5032 .3296 .47 .3667 .47L.6876 .47C.7224 .47 .7499 .4995 .7474 .5343L.7312 .7621C.7249 .851 .6509 .92 .5617 .92L.5143 .92C.4311 .92 .3601 .8597 .3466 .7776Z", 0f),
-                    new PoseStroke("M.354 .54L.3 .13", .106f),
-                    new PoseStroke("M.696 .54L.765 .2", .106f),
-                },
-                new[]
-                {
-                    new PoseStroke("M.469 .425L.469 .64", .106f),
-                    new PoseStroke("M.584 .44L.584 .63", .106f),
-                },
-                new[]
-                {
-                    new PoseStroke("M.36 .83C.35 .73 .42 .72 .57 .72", .12f),
-                },
-            },
-            ["Gun"] = new[]
-            {
-                new[]
-                {
-                    new PoseStroke("M.3075 .5397C.3015 .5032 .3296 .47 .3667 .47L.6876 .47C.7224 .47 .7499 .4995 .7474 .5343L.7312 .7621C.7249 .851 .6509 .92 .5617 .92L.5143 .92C.4311 .92 .3601 .8597 .3466 .7776Z", 0f),
-                    new PoseStroke("M.354 .54L.354 .1", .106f),
-                    new PoseStroke("M.38 .76L.09 .7", .12f),
-                },
-                new[]
-                {
-                    new PoseStroke("M.469 .425L.469 .64", .106f),
-                    new PoseStroke("M.584 .44L.584 .63", .106f),
-                    new PoseStroke("M.696 .47L.696 .62", .106f),
-                },
-            },
-            ["Claw"] = new[]
-            {
-                new[]
-                {
-                    new PoseStroke("M.56 .33C.44 .12 .24 .16 .17 .37", .106f),
-                },
-                new[]
-                {
-                    new PoseStroke("M.61 .35C.5 .2 .34 .23 .285 .45", .106f),
-                },
-                new[]
-                {
-                    new PoseStroke("M.66 .4C.56 .3 .44 .32 .405 .52", .106f),
-                },
-                new[]
-                {
-                    new PoseStroke("M.5263 .4328C.5283 .3618 .5913 .308 .6618 .3172L.6849 .3202C.7318 .3263 .7724 .3556 .7929 .3982L.8825 .5838C.8939 .6073 .8972 .6339 .8921 .6595L.848 .8798C.8434 .9032 .8228 .92 .799 .92L.6369 .92C.615 .92 .5956 .9057 .5891 .8847L.5258 .6789C.522 .6664 .5202 .6533 .5205 .6403Z", 0f),
-                    new PoseStroke("M.63 .72C.5 .84 .34 .84 .26 .7", .12f),
-                },
-            },
-        };
 
         /// <summary>Areas and lines, in a box of 1.</summary>
         public static readonly Dictionary<string, (PosePath[] areas, PosePath[] lines)> Icons = new Dictionary<string, (PosePath[], PosePath[])>(StringComparer.Ordinal)

@@ -1,4 +1,4 @@
-/* For PoseEditor.uss: the body, the hands, the gaze board and the hand shapes. What is painted takes its colours from
+/* For PoseEditor.uss: the body, the hands and the gaze board. What is painted takes its colours from
    PoseColors in PoseGraphics.cs. Never give var() a fallback: in Unity 2022.3 a variable that exists then resolves to nothing. */
 
 .pose-graphic {
@@ -6,8 +6,7 @@
     overflow: hidden;
 }
 
-.pose-graphic:disabled,
-.pose-shapes:disabled {
+.pose-graphic:disabled {
     opacity: 0.4;
 }
 
@@ -142,57 +141,6 @@
     top: 6px;
     left: 19px;
     font-size: 12px;
-}
-
-/* ── Hand shapes ── */
-
-.pose-shapes {
-    flex-grow: 1;
-    min-height: 168px;
-    max-height: 300px;
-}
-
-.pose-shapes__row {
-    flex-direction: row;
-    flex-grow: 1;
-    flex-basis: 0;
-    margin-bottom: 4px;
-}
-
-.pose-shapes__row--last {
-    margin-bottom: 0;
-}
-
-.pose-shape {
-    flex-grow: 1;
-    flex-shrink: 1;
-    flex-basis: 0;
-    min-width: 0;
-    margin: 0 4px 0 0;
-    padding: 0;
-    border-width: 1px;
-    border-color: rgba(0, 0, 0, 0);
-    border-radius: 4px;
-    background-color: rgba(0, 0, 0, 0.14);
-    font-size: 10px;
-    white-space: normal;
-}
-
-.pose-shape--last {
-    margin-right: 0;
-}
-
-.pose-shape:hover {
-    background-color: rgba(128, 128, 128, 0.25);
-}
-
-.pose-shape:focus {
-    border-color: var(--unity-colors-input_field-border-focus);
-}
-
-.pose-shape.pose-on,
-.pose-shape.pose-on:hover {
-    background-color: var(--unity-colors-highlight-background);
 }
 
 /* ── Extra bones ── */

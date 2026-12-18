@@ -72,10 +72,12 @@ namespace YanK.PoseEditor
         {
             var data = Data;
             var goal = new PoseGoal();
-            MakeReady(goal, role.Source, data.pose);
+            MakeReady(goal, role.Source);
             Measure(goal);
             Rig.Set(data.pose);
-            Blend(data.pose.Clone(), Rig.Hips.position, Rig.Hips.rotation, goal, PoseMask.All, 1f);
+            Vector3 hips = Rig.Hips.position;
+            Quaternion turn = Rig.Hips.rotation;
+            Blend(data.pose.Clone(), ref hips, ref turn, goal, PoseMask.All, 1f);
             float size = (ToWorld(Vector3.up) - ToWorld(Vector3.zero)).magnitude;
             Vector3 at = role.Place + role.Ground * Vector3.up * (Rig.Hips.position.y * size);
             Rig.Settle(data.pose, ToAvatar(at), ToAvatar(role.Ground * Rig.Hips.rotation).normalized);

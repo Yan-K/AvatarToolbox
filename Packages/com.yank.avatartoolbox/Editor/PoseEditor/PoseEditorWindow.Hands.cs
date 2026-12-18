@@ -6,10 +6,11 @@ using static YanK.PoseEditor.PoseText;
 
 namespace YanK.PoseEditor
 {
-    /// <summary>The hands' page: both hands to drag, the rows of the selected finger, and the ready-made hands.</summary>
+    /// <summary>The hands' page: both hands to drag, the rows of the selected finger, and the fingers of a clip.</summary>
     public sealed partial class PoseEditorWindow
     {
         private const int kAllFingers = -1;
+        private const BodyPart kFingers = BodyPart.LeftFingers | BodyPart.RightFingers;
         private static readonly HandSlider[] kBending = { HandSlider.Thumb, HandSlider.Index, HandSlider.Middle, HandSlider.Ring, HandSlider.Little };
         private static readonly HandSlider[][] kHandRows = { kBending, new[] { HandSlider.Spread }, new[] { HandSlider.ThumbSpread } };
 
@@ -17,10 +18,17 @@ namespace YanK.PoseEditor
         /// <summary>The finger the rows are for, or <see cref="kAllFingers"/>; the side of it, and the joint picked.</summary>
         [SerializeField] private int _finger = kAllFingers;
         [SerializeField] private int _handSide = 1;
+        /// <summary>The last clip that fingers were taken from, its frame, and whether each hand takes those of the other one.</summary>
+        [SerializeField] private AnimationClip _fingerClip;
+        [SerializeField] private int _fingerFrame;
+        [SerializeField] private bool _fingerFlip;
 
         [NonSerialized] private HandPad _pad;
-        [NonSerialized] private HandShapeGrid _shapes;
-        [NonSerialized] private VisualElement _fingerBlock, _shapesBlock, _noFingers;
+        [NonSerialized] private VisualElement _fingerBlock, _clipBlock, _fingerApply, _noFingers;
+        [NonSerialized] private PoseField _fingerField;
+        [NonSerialized] private FrameBox _fingerFrames;
+        [NonSerialized] private Button _fingerMirror;
+        [NonSerialized] private FrameCount _fingerCount;
         [NonSerialized] private SideDots _fingerDots;
         [NonSerialized] private Button _fingerReset;
         [NonSerialized] private Label _fingerTitle;
@@ -81,28 +89,86 @@ namespace YanK.PoseEditor
             _fingerBlock.AddToClassList("pe-block--fingers");
             _fingerBlock.AddToClassList("pe-block--first");
 
-            _shapes = new HandShapeGrid(HandShapes.Names, Picture);
-            _shapes.Picked += shape => Actor?.SetHand(_handSide, shape, _handsLinked);
-            _shapesBlock = Block(_shapes);
-
             var page = new PosePageView
             {
                 Fit = (width, height, wide) =>
                 {
                     if (_pad.ClassListContains("pe-hidden")) return 0f;
-                    // 17: the block's line and padding.
-                    float hands = HandPad.HeightFor(wide ? width / 2f : width), rowsHigh = HeightOf(_fingerBlock), room = height - rowsHigh - (wide ? 0f : hands) - 17f;
-                    float grid = Mathf.Clamp(room, 168f, 300f);
-                    _shapes.style.height = grid;
-                    return wide ? Mathf.Max(hands, rowsHigh + grid + 17f) : hands + rowsHigh + grid + 17f;
+                    float hands = HandPad.HeightFor(wide ? width / 2f : width), blocks = HeightOf(_fingerBlock) + HeightOf(_clipBlock);
+                    return wide ? Mathf.Max(hands, blocks) : hands + blocks;
                 },
             };
             _noFingers = Nothing("hand", T("ypeNoFingers", "This avatar has no finger bones"));
             page.Left.Add(_pad);
             page.Left.Add(_noFingers);
             page.Right.Add(_fingerBlock);
-            page.Right.Add(_shapesBlock);
+            page.Right.Add(BuildFingerClip());
             return page.Watch();
+        }
+
+        // ── The fingers of a clip ──
+
+        private VisualElement BuildFingerClip()
+        {
+            _fingerField = new PoseField(typeof(AnimationClip), false, T("ypeFingerClip", "Finger Clip"));
+            _fingerField.RegisterValueChangedCallback(e => SetFingerClip(e.newValue as AnimationClip));
+            _fingerFrames = new FrameBox();
+            _fingerFrames.Picked += frame => _fingerFrame = frame;
+            _fingerMirror = Flat("symmetry", () =>
+            {
+                _fingerFlip = !_fingerFlip;
+                SetOn(_fingerMirror, _fingerFlip);
+            }, T("ypeFingerFlipTip", "Each hand takes the fingers of the clip's other one."));
+
+            // As the hands above lie: the right one on the left.
+            VisualElement Hands(string text, Action<int> clicked)
+            {
+                var hands = Segment(MakeButton(null, T("ypeRight", "Right"), () => clicked(1)), MakeButton(null, T("ypeBoth", "Both"), () => clicked(-1)), MakeButton(null, T("ypeLeft", "Left"), () => clicked(0)));
+                hands.AddToClassList("pe-segment--wide");
+                return Box("pe-line", Text(text, "pe-fingers__label"), hands);
+            }
+            _fingerApply = Hands(T("ypeApply", "Apply"), TakeFingers);
+            _clipBlock = Block(Box("pe-line", _fingerField, _fingerFrames, _fingerMirror), _fingerApply, Hands(T("ypeSave", "Save"), SaveFingers));
+            _clipBlock.AddToClassList("pe-block--finger-clip");
+            TakeDrops(_clipBlock, clips => SetFingerClip(clips[0]));
+            return _clipBlock;
+        }
+
+        /// <summary>One without any fingers isn't taken, and that is said.</summary>
+        private void SetFingerClip(AnimationClip clip)
+        {
+            bool empty = clip != null && Actor != null && !(PoseSource.Of(Actor, clip) is PoseSource source && source.Has.Get(kFingers) > 0f);
+            Say(empty ? NoFingersIn(clip) : null);
+            if (!empty)
+            {
+                _fingerClip = clip;
+                _fingerFrame = 0;
+            }
+            RefreshFingerClip();
+        }
+
+        private static string NoFingersIn(AnimationClip clip) => string.Format(T("ypeNoFingersInClip", "There are no fingers in \"{0}\"."), clip.name);
+
+        /// <summary>Onto the right hand (1), the left one (0) or both (−1): the one clicked, whatever Link Hands and Symmetry say.</summary>
+        private void TakeFingers(int side)
+        {
+            if (Actor == null || _fingerClip == null) return;
+            Say(Actor.TakeFingers(PoseSource.Of(Actor, _fingerClip, _fingerFrame), side, _fingerFlip) ? null : NoFingersIn(_fingerClip));
+        }
+
+        /// <summary>A clip with nothing in it but these fingers.</summary>
+        private void SaveFingers(int side) => SaveParts(PoseMask.Of(side == 0 ? BodyPart.LeftFingers : side == 1 ? BodyPart.RightFingers : kFingers),
+            side == 0 ? T("ypeLeftFingers", "Left Fingers") : side == 1 ? T("ypeRightFingers", "Right Fingers") : T("ypePartsFingers", "Fingers"));
+
+        private void RefreshFingerClip()
+        {
+            // It may have been deleted meanwhile, too.
+            _fingerField.SetValueWithoutNotify(_fingerClip);
+            int frames = _fingerCount.Of(_fingerClip);
+            Show(_fingerFrames, frames > 0);
+            _fingerFrames.Set(_fingerFrame, frames);
+            SetOn(_fingerMirror, _fingerFlip);
+            _fingerApply.SetEnabled(_fingerClip != null);
         }
 
         /// <summary>In place of what the avatar has no bones for.</summary>
@@ -115,7 +181,9 @@ namespace YanK.PoseEditor
             bool has = rig == null;
             for (int side = 0; side < 2 && !has; side++)
                 for (int finger = 0; finger < 5; finger++) has |= rig[Humanoid.Finger(side, finger, 0)] != null;
-            foreach (var part in new[] { _pad, _fingerBlock, _shapesBlock }) Show(part, has);
+            foreach (var part in new[] { _pad, _fingerBlock, _clipBlock }) Show(part, has);
+            _clipBlock.EnableInClassList("pe-takes-drops", rig != null);
+            RefreshFingerClip();
             Show(_noFingers, !has);
             Page(PosePage.Hands).Arrange();
         }
@@ -174,39 +242,7 @@ namespace YanK.PoseEditor
                     foreach (var slider in kHandRows[i]) sum += Actor.HandValue(_handSide, slider);
                     _handRows[i].Set(sum / kHandRows[i].Length);
                 }
-            _shapes.SetCurrent(ShapeOf(_handSide));
-        }
-
-        /// <summary>The ready-made hand a side has now, or −1.</summary>
-        private int ShapeOf(int side)
-        {
-            var muscles = Data.pose.muscles;
-            for (int shape = 0; shape < HandShapes.Names.Length; shape++)
-            {
-                var hand = Shapes.All[shape];
-                bool same = true;
-                for (int i = 0; i < 20 && same; i++)
-                {
-                    float want = hand[i / 4][i % 4], has = muscles[Shapes.Muscles[side * 20 + i]];
-                    same = Mathf.Abs(has - want) < 0.005f || PoseView.Limits && Mathf.Abs(has - Mathf.Clamp(want, -1f, 1f)) < 0.005f;
-                }
-                if (same) return shape;
-            }
-            return -1;
-        }
-
-        /// <summary>In a class of its own, made when it is first asked for: Unity answers nothing about muscles while it makes a window.</summary>
-        private static class Shapes
-        {
-            public static readonly float[][][] All = new float[HandShapes.Names.Length][][];
-            /// <summary>By side, finger and what it does.</summary>
-            public static readonly int[] Muscles = new int[40];
-
-            static Shapes()
-            {
-                for (int shape = 0; shape < All.Length; shape++) All[shape] = HandShapes.Get(shape);
-                for (int i = 0; i < Muscles.Length; i++) Muscles[i] = Humanoid.FingerMuscle(i / 20, i % 20 / 4, i % 4);
-            }
+            RefreshFingerClip();
         }
     }
 }

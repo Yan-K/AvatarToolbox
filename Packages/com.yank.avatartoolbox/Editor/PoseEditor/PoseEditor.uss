@@ -482,20 +482,14 @@
     background-color: var(--unity-colors-input_field-background);
 }
 
-/* How high the figure and the hand shapes are is worked out by the page. */
-.pe-page .pose-body,
-.pe-page .pose-shapes {
+/* How high the figure is is worked out by the page. */
+.pe-page .pose-body {
     flex-grow: 0;
     flex-shrink: 0;
 }
 
 .pe-page .pose-body {
     min-height: 0;
-}
-
-.pe-page .pose-shapes {
-    min-height: 0;
-    max-height: none;
 }
 
 .pe-page--wide .pose-body,
@@ -657,13 +651,43 @@
     overflow: hidden;
 }
 
-.pe-mix__source--clip {
-    flex-grow: 0;
-    flex-basis: auto;
-}
-
 .pe-mix__source > .pe-space {
     flex-shrink: 1;
+}
+
+/* How high it is the window says: a few rows, then it scrolls. */
+.pe-mix__list {
+    flex-grow: 0;
+    flex-shrink: 0;
+    margin-top: 2px;
+}
+
+/* Unity's own, around a row that can be dragged: a long name gives way. */
+.pe-mix__list .unity-list-view__reorderable-item__container {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    padding: 0;
+}
+
+.pe-mix__row {
+    flex-direction: row;
+    align-items: center;
+    height: 22px;
+}
+
+.pe-mix__row > .pe-frame {
+    height: 20px;
+    margin-left: 4px;
+}
+
+.pe-mix__amount {
+    flex-shrink: 0;
+    width: 36px;
+    margin: 0;
+    padding: 0;
+    -unity-text-align: middle-right;
 }
 
 .pe-chips {
@@ -680,7 +704,7 @@
     border-radius: 9px;
 }
 
-/* In the mix, as on the figure; and the one the slider is for. */
+/* In the mix, as on the figure. */
 .pe-chip--in {
     color: rgb(255, 255, 255);
     background-color: rgb(47, 122, 101);
@@ -688,10 +712,6 @@
 
 .pe-chip--in:hover {
     background-color: rgb(56, 143, 118);
-}
-
-.pe-chip--picked {
-    border-color: var(--unity-colors-default-text);
 }
 
 /* ── Extra bones ── */
@@ -730,6 +750,21 @@
 }
 
 /* ── Hands and face ── */
+
+.pe-block--finger-clip {
+    padding: 4px 8px 8px 8px;
+}
+
+/* As wide as the words before the sliders above. */
+.pe-fingers__label {
+    flex-shrink: 0;
+    width: 52px;
+    margin: 0 0 0 4px;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 
 .pe-nothing {
     flex-grow: 1;
@@ -779,7 +814,12 @@
     -unity-text-align: middle-center;
 }
 
-/* Something that can be dropped is over the window. */
+/* Something that can be dropped is over a block that takes it for itself. */
+.pe-drop-here {
+    background-color: rgba(76, 155, 232, 0.2);
+}
+
+/* Over the window. */
 .pe-drop .pe-head,
 .pe-drop .pe-empty {
     background-color: rgba(76, 155, 232, 0.2);

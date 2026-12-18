@@ -100,7 +100,7 @@ namespace YanK.PoseEditor
             Array.Copy(_pinsFrom, data.pins, 4);
             (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.edited, data.lost.on) = _restFrom;
             if (_mixFrom.on) data.mix.CopyFrom(_mixFrom);
-            else data.mix.on = false;
+            else data.mix.End();
         }
 
         /// <summary>Back to the pose the edit started on.</summary>
@@ -245,7 +245,7 @@ namespace YanK.PoseEditor
             var data = Data;
             // Loaded over again before any edit, such as frame after frame: still the one that was edited.
             if (undo != null && data.loaded && data.edited) data.lost.Take(data);
-            data.mix.on = false;
+            data.mix.End();
             data.pose.CopyFrom(pose);
             data.start.CopyFrom(pose);
             data.kept.Clear();
@@ -615,23 +615,6 @@ namespace YanK.PoseEditor
             Begin("spread", side, "Finger Spread");
             PutSpread(side, value);
             FingersDone(side);
-        }
-
-        /// <summary>Gives a hand a ready-made shape, or with <paramref name="both"/> both hands.</summary>
-        public void SetHand(int side, int shape, bool both = false)
-        {
-            Stage.End();
-            Begin("hand", side, HandShapes.Names[shape]);
-            var hand = HandShapes.Get(shape);
-            for (int each = 0; each < 2; each++)
-            {
-                if (each != side && !both) continue;
-                for (int finger = 0; finger < 5; finger++)
-                    for (int part = 0; part < 4; part++)
-                        Pose.muscles[Humanoid.FingerMuscle(each, finger, part)] = Stage.Limits ? Mathf.Clamp(hand[finger][part], -1f, 1f) : hand[finger][part];
-            }
-            FingersDone(both ? -1 : side);
-            Stage.End();
         }
 
         /// <summary>The sliders stay within the muscle's range, but leave what was past it where it was.</summary>
