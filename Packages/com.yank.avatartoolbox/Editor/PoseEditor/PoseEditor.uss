@@ -743,7 +743,8 @@
     min-height: 24px;
 }
 
-/* On the block's line, half of it above. */
+/* ── The line between the figure and the rest: half of it lies on either side ── */
+
 .pe-split {
     position: absolute;
     left: 0;
@@ -764,6 +765,21 @@
 
 .pe-split:hover > .pe-split__grip {
     background-color: rgb(76, 155, 232);
+}
+
+.pe-page--wide .pe-split {
+    left: -4px;
+    right: auto;
+    top: 0;
+    bottom: 0;
+    width: 8px;
+    height: auto;
+    cursor: split-resize-left-right;
+}
+
+.pe-page--wide .pe-split__grip {
+    width: 3px;
+    height: 28px;
 }
 
 /* ── Hands and face ── */
