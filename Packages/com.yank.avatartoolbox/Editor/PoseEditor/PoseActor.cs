@@ -311,6 +311,7 @@ namespace YanK.PoseEditor
             if (!link.IsHuman)
             {
                 link.Copy.rotation = rotation;
+                Rig.Turned(link);
                 Pose.SetExtra(link.Path, link.Copy.localRotation.normalized);
                 return;
             }

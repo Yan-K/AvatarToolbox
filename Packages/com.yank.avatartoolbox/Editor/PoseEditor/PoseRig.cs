@@ -300,6 +300,12 @@ namespace YanK.PoseEditor
             }
         }
 
+        /// <summary>An extra bone of the copy was turned by hand: the next <see cref="Set"/> has to put it back.</summary>
+        public void Turned(Link link)
+        {
+            if (!_turned.Contains(link)) _turned.Add(link);
+        }
+
         private void SetBody(PoseData pose)
         {
             Array.Copy(pose.muscles, _set.muscles, Humanoid.MuscleCount);
