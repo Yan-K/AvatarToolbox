@@ -304,6 +304,8 @@ namespace YanK.MaterialConverter
         /// <summary>target is a new material made with the shader from PickShader, everything is at its default. variant is the one PickShader gave, never null. Must not read model.native.</summary>
         public abstract void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result);
         public abstract TargetCaps Caps(string variant);
+        /// <summary>Right after the file was saved, for shaders whose own editor code changes a material at that moment. saved is the asset. Returns true = changed, save it once more.</summary>
+        public virtual bool AfterSave(MaterialModel model, string variant, Material saved) => false;
 
         /// <summary>Fast path within a family. Called first when there is native and options.KeepsRenderState, the family itself decides whether the key can be used. Returns true = all written, Write is not called; false = goes through the model, and nothing must have been written by then.
         /// Default: when the key is the same as the one of the target variant, moves properties, keywords, passes, tags and queue over one by one. Families that also have to run a keyword function override it, call base first and then set result.finish.</summary>

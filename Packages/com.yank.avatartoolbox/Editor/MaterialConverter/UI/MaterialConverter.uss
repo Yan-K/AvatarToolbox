@@ -1,0 +1,437 @@
+/* What only Material Converter has; the rest is in YanKUI.uss. */
+
+/* ── Sources ── */
+
+.yk-line.ymc-sources__line {
+    align-items: flex-start;
+}
+
+/* Four rows, then it scrolls. */
+.yk-line > .ymc-sources__scroll {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    max-height: 84px;
+    margin-left: 4px;
+}
+
+.ymc-sources {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+/* As wide as its name, at most as the line. */
+.ymc-source {
+    flex-direction: row;
+    flex-shrink: 1;
+    align-items: center;
+    max-width: 100%;
+    min-width: 0;
+    height: 19px;
+    margin: 1px 4px 1px 0;
+    padding-left: 2px;
+    border-radius: 3px;
+    background-color: rgba(128, 128, 128, 0.2);
+}
+
+.ymc-source > .yk-object {
+    flex-grow: 0;
+    flex-basis: auto;
+}
+
+.ymc-source > .yk-object > .yk-icon {
+    margin-right: 4px;
+}
+
+.ymc-source > .yk-button {
+    width: 18px;
+    height: 19px;
+}
+
+/* An empty field that says what belongs in it. */
+.yk-line > .ymc-hint {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    align-items: center;
+    min-width: 0;
+    height: 21px;
+    margin-left: 4px;
+    padding: 0 5px;
+    border-width: 1px;
+    border-radius: 3px;
+    border-color: var(--unity-colors-input_field-border);
+    background-color: var(--unity-colors-input_field-background);
+}
+
+.ymc-hint > .yk-name {
+    opacity: 0.55;
+}
+
+/* ── Page ── */
+
+.ymc-page {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-height: 0;
+}
+
+.ymc-list {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    min-height: 0;
+}
+
+/* The box for all stands above those of the rows. */
+.ymc-bar {
+    flex-shrink: 0;
+    padding: 0 8px 4px 10px;
+}
+
+.ymc-none {
+    flex-grow: 1;
+    margin: 0;
+    padding: 0;
+    opacity: 0.6;
+    -unity-text-align: middle-center;
+}
+
+.ymc-page > .yk-empty > .yk-icon {
+    margin-bottom: 10px;
+}
+
+.ymc-empty__buttons > .yk-button {
+    margin-top: 4px;
+    padding: 0 14px;
+}
+
+/* ── Rows ── */
+
+.ymc-main,
+.ymc-end,
+.ymc-report__line {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    align-items: center;
+    min-width: 0;
+    height: 22px;
+}
+
+.ymc-main > .yk-check {
+    margin: 0 4px 0 0;
+}
+
+.ymc-thumb {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    margin-right: 5px;
+    border-radius: 9px;
+}
+
+.ymc-thumb--broken {
+    background-color: rgb(255, 0, 255);
+}
+
+.ymc-main > .yk-name {
+    flex-basis: 0;
+    min-width: 64px;
+}
+
+.ymc-from {
+    flex-grow: 0;
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 0 0 0 6px;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    opacity: 0.6;
+    -unity-text-align: middle-right;
+}
+
+.ymc-from--other {
+    opacity: 1;
+}
+
+.ymc-mark {
+    flex-shrink: 0;
+}
+
+.ymc-main > .ymc-state {
+    margin-left: 6px;
+}
+
+.ymc-count {
+    flex-shrink: 0;
+    width: 18px;
+    margin: 0;
+    padding: 0;
+    -unity-text-align: middle-right;
+}
+
+.ymc-main > .yk-button.ymc-opener {
+    width: 16px;
+    height: 18px;
+}
+
+.ymc-opener--none {
+    visibility: hidden;
+}
+
+.ymc-opener--open > .yk-icon {
+    rotate: 90deg;
+}
+
+.yk-item.ymc-item--shown {
+    background-color: rgba(76, 155, 232, 0.22);
+}
+
+.yk-light .yk-item.ymc-item--shown {
+    background-color: rgba(31, 111, 191, 0.24);
+}
+
+.ymc-item--rest .ymc-thumb,
+.ymc-item--rest .yk-name {
+    opacity: 0.55;
+}
+
+.yk-item.ymc-item--child {
+    padding-left: 31px;
+    background-color: rgba(0, 0, 0, 0.13);
+}
+
+.yk-light .yk-item.ymc-item--child {
+    background-color: rgba(0, 0, 0, 0.06);
+}
+
+/* Readable on the list and on a chosen row, 3:1 and more. */
+.ymc-ready {
+    color: rgb(116, 191, 124);
+}
+
+.ymc-lossy {
+    color: rgb(240, 196, 90);
+}
+
+.ymc-broken {
+    color: rgb(242, 125, 112);
+}
+
+.yk-light .ymc-ready {
+    color: rgb(31, 99, 41);
+}
+
+.yk-light .ymc-lossy {
+    color: rgb(115, 80, 0);
+}
+
+.yk-light .ymc-broken {
+    color: rgb(160, 36, 27);
+}
+
+/* ── Details ── */
+
+.ymc-detail {
+    flex-grow: 0;
+    flex-shrink: 0;
+    width: 42%;
+    min-width: 290px;
+    max-width: 380px;
+    border-left-width: 1px;
+    border-left-color: var(--yk-border);
+}
+
+/* The message bar must not cover the button. */
+.ymc-detail__body {
+    padding: 2px 8px 34px 8px;
+}
+
+.ymc-report__line > .yk-name {
+    margin-left: 6px;
+}
+
+.ymc-kind {
+    flex-shrink: 0;
+    margin: 0 0 0 6px;
+    padding: 0;
+    font-size: 11px;
+    opacity: 0.6;
+}
+
+.ymc-report > .ymc-report__line,
+.ymc-detail__body > .ymc-end {
+    flex-grow: 0;
+    flex-shrink: 0;
+    flex-basis: auto;
+}
+
+.ymc-detail__body > .ymc-end {
+    margin-top: 4px;
+}
+
+.ymc-item .ymc-end > .yk-button {
+    height: 19px;
+}
+
+/* ── Settings ── */
+
+.ymc-settings__side > .yk-block {
+    padding: 6px 8px;
+}
+
+.ymc-wide .ymc-settings {
+    flex-direction: row;
+    flex-grow: 1;
+}
+
+.ymc-wide .ymc-settings__side {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+}
+
+.ymc-wide .ymc-settings__right {
+    border-left-width: 1px;
+    border-left-color: var(--yk-border);
+}
+
+.ymc-settings .yk-check {
+    height: 20px;
+}
+
+.ymc-settings .yk-line {
+    margin-bottom: 4px;
+}
+
+.yk-line.ymc-first {
+    margin-top: 1px;
+}
+
+.ymc-path > .ymc-path__hint {
+    position: absolute;
+    left: 5px;
+    top: 0;
+    bottom: 0;
+    margin: 0;
+    padding: 0;
+    opacity: 0.5;
+    -unity-text-align: middle-left;
+}
+
+.ymc-pairs {
+    flex-direction: row;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+}
+
+.ymc-pairs > .yk-check {
+    width: 50%;
+    overflow: hidden;
+}
+
+.ymc-sub {
+    height: 20px;
+    margin: 4px 0 0 0;
+    padding: 0;
+    opacity: 0.6;
+    -unity-text-align: middle-left;
+}
+
+.yk-check.ymc-gap {
+    margin-top: 6px;
+}
+
+/* ── Foot ── */
+
+.ymc-to {
+    flex-shrink: 0;
+}
+
+.yk-line > .yk-button.ymc-target {
+    flex-shrink: 1;
+    min-width: 60px;
+}
+
+.ymc-progress {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    height: 21px;
+}
+
+.ymc-progress__stage {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    margin-left: 2px;
+    border-width: 1px;
+    border-color: var(--unity-colors-input_field-border);
+    background-color: var(--unity-colors-input_field-background);
+    overflow: hidden;
+}
+
+.ymc-progress__stage--now {
+    flex-grow: 4;
+}
+
+.ymc-progress__stage--first {
+    margin-left: 0;
+    border-top-left-radius: 3px;
+    border-bottom-left-radius: 3px;
+}
+
+.ymc-progress__stage--last {
+    border-top-right-radius: 3px;
+    border-bottom-right-radius: 3px;
+}
+
+.ymc-progress__fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    background-color: rgb(53, 97, 138);
+}
+
+.yk-light .ymc-progress__fill {
+    background-color: rgb(157, 191, 224);
+}
+
+.ymc-progress__text {
+    position: absolute;
+    left: 7px;
+    right: 4px;
+    top: 0;
+    bottom: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    -unity-text-align: middle-left;
+}
+
+/* ── Narrow ── */
+
+.ymc-tight .ymc-to,
+.ymc-tight .yk-tab > .yk-icon {
+    display: none;
+}
+
+.ymc-tight .yk-tab > .yk-button__after {
+    margin-left: 0;
+}

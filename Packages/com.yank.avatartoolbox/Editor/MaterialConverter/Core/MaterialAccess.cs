@@ -67,7 +67,7 @@ namespace YanK.MaterialConverter
             get
             {
                 if (!EditorUtility.IsPersistent(Material)) return default;
-                if (LiveShader == null) return File?.shader ?? default;
+                if (LiveShader == null) return File?.RootShader ?? default;
                 return AssetDatabase.TryGetGUIDAndLocalFileIdentifier(LiveShader, out string guid, out long id) ? new MaterialFile.Ref(guid, id) : default;
             }
         }
@@ -212,7 +212,8 @@ namespace YanK.MaterialConverter
         SavedMaterial _state;
         SavedMaterialAccess _saved;
 
-        internal LiveMaterialAccess(Material material, bool writable) : base(material) { _writable = writable; }
+        /// <summary>A source's state is taken at once: reading a property can make Unity validate the material, and that drops keywords that don't fit the values.</summary>
+        internal LiveMaterialAccess(Material material, bool writable) : base(material) { _writable = writable; if (!writable) _state = new SavedMaterial(material); }
 
         /// <summary>Properties that were written but that the shader does not have: another version of it, or a misspelt name. Nothing was stored for them.</summary>
         public readonly HashSet<string> Undeclared = new HashSet<string>();

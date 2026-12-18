@@ -262,6 +262,9 @@ namespace YanK.MaterialConverter
             item.result = saved;
             item.state = ConversionState.Saved;
             if (saved != made && !EditorUtility.IsPersistent(made)) UnityEngine.Object.DestroyImmediate(made);
+            // The file is complete without this, so a mistake here does not undo it.
+            try { if (!item.native && _family.AfterSave(item.model, item.variant, saved)) AssetDatabase.SaveAssetIfDirty(saved); }
+            catch (Exception e) { Debug.LogException(e, saved); }
         }
 
         static void Report(ConversionItem item)
@@ -281,6 +284,7 @@ namespace YanK.MaterialConverter
             // A writer that has more to say about a texture than this adds its own entry.
             foreach (var (request, handle) in item.bakes)
             {
+                foreach (string code in handle.Warnings) written.Add(new ReportEntry { kind = ReportKind.Warning, field = request.field, index = request.index, property = request.targetProperty, code = code });
                 if (item.write.report.Any(e => e.property == request.targetProperty && e.field == request.field && e.index == request.index)) continue;
                 var entry = new ReportEntry { field = request.field, index = request.index, property = request.targetProperty };
                 if (handle.Error != null) { entry.grade = Grade.Dropped; entry.code = "bakeFailed"; entry.args = new[] { handle.Error }; }

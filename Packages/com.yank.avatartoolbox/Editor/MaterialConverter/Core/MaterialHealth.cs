@@ -33,20 +33,27 @@ namespace YanK.MaterialConverter
             return shader.isSupported ? BrokenKind.None : BrokenKind.NotSupported;
         }
 
-        /// <summary>One SubShader is enough. A project with a pipeline of its own is never called wrong: nothing is known about it.</summary>
-        static bool FitsPipeline(Shader shader, PipelineMask pipeline)
+        /// <summary>One SubShader is enough, or a fallback that fits. A project with a pipeline of its own is never called wrong: nothing is known about it.</summary>
+        static bool FitsPipeline(Shader shader, PipelineMask pipeline, int depth = 0)
         {
             if (pipeline == PipelineMask.None) return true;
+            bool open = false;
             var data = ShaderUtil.GetShaderData(shader);
             int count = data.SerializedSubshaderCount;   // all in the file; subshaderCount only has the loaded ones
             for (int i = 0; i < count; i++)
             {
                 var sub = data.GetSerializedSubshader(i);
                 string tag = sub.FindTagValue(s_pipelineTag).name;
-                if (string.IsNullOrEmpty(tag)) { if (pipeline == PipelineMask.BuiltIn || HasPassWithoutBuiltInLight(sub, pipeline)) return true; }
+                if (string.IsNullOrEmpty(tag)) { open = true; if (pipeline == PipelineMask.BuiltIn || HasPassWithoutBuiltInLight(sub, pipeline)) return true; }
                 else if (pipeline == PipelineMask.Urp && tag == "UniversalPipeline" || pipeline == PipelineMask.Hdrp && tag == "HDRenderPipeline") return true;
+                // URP draws a pass without a LightMode even where the SubShader names another pipeline.
+                else if (pipeline == PipelineMask.Urp && HasPassWithoutBuiltInLight(sub, PipelineMask.None)) return true;
             }
-            return count == 0;
+            // Unity takes a SubShader without a tag before it looks at the fallback, even if nothing of it is drawn.
+            if (count == 0 || open) return count == 0;
+            string name = new SerializedObject(shader).FindProperty("m_ParsedForm.m_FallbackName")?.stringValue;
+            var fallback = string.IsNullOrEmpty(name) ? null : Shader.Find(name);
+            return fallback != null && depth < 4 && !fallback.name.EndsWith("FallbackError", System.StringComparison.Ordinal) && FitsPipeline(fallback, pipeline, depth + 1);
         }
 
         /// <summary>Without a pipeline tag a shader still draws in URP and HDRP with such a pass (Unlit, Sprites). Their ForwardBase and the like are drawn pink.</summary>

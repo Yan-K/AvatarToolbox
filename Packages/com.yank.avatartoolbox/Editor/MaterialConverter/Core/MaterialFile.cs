@@ -25,6 +25,9 @@ namespace YanK.MaterialConverter
         /// <summary>The file of the parent of a material variant.</summary>
         public MaterialFile Parent => _parentFile ??= _parentMaterial != null ? Read(_parentMaterial) : null;
 
+        /// <summary>The shader of the topmost parent. The one in a variant's own file is as old as the last time that variant was saved.</summary>
+        public Ref RootShader => Parent?.RootShader is Ref root && root.guid != null ? root : shader;
+
         MaterialFile(Material material) { _parentMaterial = material.parent; }
 
         /// <summary>Null for a material that is only in memory, and when the file can't be read.</summary>
