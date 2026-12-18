@@ -61,7 +61,7 @@ namespace YanK.PoseEditor
 
         public void SetMuscle(PoseData pose, int muscle, float value)
         {
-            pose.muscles[muscle] = value;
+            pose.muscles[muscle] = Limits ? Within(muscle, value) : value;
             _rig.Settle(pose, _rig.Hips.position, _rig.Hips.rotation);
         }
 
