@@ -48,7 +48,11 @@ namespace YanK.PoseEditor
         private static readonly PoseToggle s_joints = Add(new PoseToggle(G.Show, "Joints", true, () => T("ypeShowJoints", "Body Joints")));
         private static readonly PoseToggle s_fingers = Add(new PoseToggle(G.Show, "Fingers", true, () => T("ypeShowFingers", "Fingers")));
         private static readonly PoseToggle s_fingersAuto = Add(new PoseToggle(G.Show, "FingersAuto", true, () => T("ypeFingersAuto", "Hide Fingers When Far")));
-        private static readonly PoseToggle s_extras = Add(new PoseToggle(G.Show, "Extras", false, () => T("ypeShowExtraBones", "Extra Bones")));
+        private static readonly PoseChoice s_extras = Add(new PoseChoice(G.Show, "ExtraShow", 1, 4, () => T("ypeShowExtraBones", "Extra Bones"), () => new[]
+        {
+            T("ypeOff", "Off"), T("ypeExtraFirst", "First Joints"), T("ypeExtraSelected", "Selected Chain"), T("ypeExtraAll", "All"),
+        }));
+        private static readonly PoseToggle s_extrasWorn = Add(new PoseToggle(G.Show, "ExtrasWorn", true, () => T("ypeExtrasWorn", "Only Worn Clothes")));
         private static readonly PoseToggle s_skeleton = Add(new PoseToggle(G.Show, "Skeleton", true, () => T("ypeShowSkeleton", "Skeleton")));
         private static readonly PoseToggle s_arrows = Add(new PoseToggle(G.Show, "Arrows", true, () => T("ypeShowArrows", "Move Arrows")));
         private static readonly PoseToggle s_rings = Add(new PoseToggle(G.Show, "Rings", true, () => T("ypeShowRings", "Rotation Rings")));
@@ -118,7 +122,11 @@ namespace YanK.PoseEditor
         public static bool Fingers { get => s_fingers.Value; set => s_fingers.Value = value; }
         /// <summary>Fingers only show where there is room for them.</summary>
         public static bool FingersAuto => s_fingersAuto.Value;
-        public static bool Extras { get => s_extras.Value; set => s_extras.Value = value; }
+        public static ExtraShow ExtraShow { get => (ExtraShow)s_extras.Value; set => s_extras.Value = (int)value; }
+        /// <summary>The extra bones show at all. Switched on, it is the first joints.</summary>
+        public static bool Extras { get => ExtraShow != ExtraShow.Off; set => ExtraShow = !value ? ExtraShow.Off : Extras ? ExtraShow : ExtraShow.First; }
+        /// <summary>Extra bones of clothes that can't be seen only show when the user switches them on one by one.</summary>
+        public static bool ExtrasWorn { get => s_extrasWorn.Value; set => s_extrasWorn.Value = value; }
         public static bool Skeleton { get => s_skeleton.Value; set => s_skeleton.Value = value; }
         public static bool Arrows => s_arrows.Value;
         public static bool Rings => s_rings.Value;
@@ -155,6 +163,15 @@ namespace YanK.PoseEditor
         public static Color ColorOf(int side) => side == 0 ? s_left.Value : side == 1 ? s_right.Value : s_middle.Value;
         public static Color Selected => s_selected.Value;
         public static Color Extra => s_extra.Value;
+
+        private static readonly Color32[] s_groups =
+        {
+            new Color32(0xC7, 0x9B, 0xF2, 255), new Color32(0xF2, 0xA6, 0x5A, 255), new Color32(0x62, 0xC6, 0xA8, 255), new Color32(0xE5, 0x7F, 0xA6, 255),
+            new Color32(0xB9, 0xC4, 0x6A, 255), new Color32(0x8F, 0x9B, 0xF0, 255), new Color32(0x7C, 0xCF, 0xE0, 255), new Color32(0xC9, 0xA0, 0x7C, 255),
+        };
+
+        /// <summary>The colour of a group of extra bones (<see cref="ExtraGroup.Color"/>): its own, or the user's for all of them once there is one.</summary>
+        public static Color ExtraColor(int group) => s_extra.IsDefault ? (Color)s_groups[group % s_groups.Length] : s_extra.Value;
 
         /// <summary>A whole character's colour: its tab, and its handles while another one is worked on.</summary>
         public static Color ActorColor(int id) => s_actors[id % s_actors.Length].Value;
@@ -214,7 +231,7 @@ namespace YanK.PoseEditor
             {
                 s_fingersAuto.Value = false;
                 s_onlyPage.Value = false;
-                Extras = true;
+                ExtraShow = ExtraShow.All;
                 Pointers = PointerShow.Always;
                 Names = NameShow.Always;
             }),

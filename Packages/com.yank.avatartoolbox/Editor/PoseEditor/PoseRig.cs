@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -18,6 +19,8 @@ namespace YanK.PoseEditor
         public HumanBodyBones Bone = HumanBodyBones.LastBone;
         /// <summary>A mesh is skinned to it.</summary>
         public bool Skinned;
+        /// <summary>The chain an extra bone is part of; null for the others.</summary>
+        public ExtraChain Chain;
         /// <summary>The nearest bone above it that a line is drawn from, or null.</summary>
         public Link Parent;
         /// <summary>Its local transform in the scene pose.</summary>
@@ -25,7 +28,9 @@ namespace YanK.PoseEditor
         public Quaternion Rotation;
 
         public bool IsHuman => Bone != HumanBodyBones.LastBone;
-        public string Label => IsHuman ? PoseText.Bone(Bone) : Copy.name;
+        /// <summary>Moves with the body: a humanoid bone, or an outfit's copy of one.</summary>
+        public bool IsBody => IsHuman || Chain != null && Chain.Kind == ExtraKind.Copy;
+        public string Label => IsHuman ? PoseText.Bone(Bone) : ExtraSorter.Clean(Copy.name);
     }
 
     /// <summary>
@@ -41,6 +46,8 @@ namespace YanK.PoseEditor
         public readonly List<Link> Links = new List<Link>();
         /// <summary>Skinned bones that are no humanoid ones.</summary>
         public readonly List<Link> Extras = new List<Link>();
+        /// <summary>The same sorted by what they belong to, and which of them show.</summary>
+        public readonly ExtraGroups Groups;
         /// <summary>The links a humanoid pose moves: the humanoid bones and what lies between them and the root.</summary>
         public readonly List<Link> Posed = new List<Link>();
 
@@ -55,6 +62,8 @@ namespace YanK.PoseEditor
         private readonly Dictionary<string, Link> _byPath = new Dictionary<string, Link>(StringComparer.Ordinal);
         private readonly HumanPoseHandler _handler;
         private readonly List<Link> _turned = new List<Link>();
+        private readonly List<SkinnedMeshRenderer> _renderers = new List<SkinnedMeshRenderer>();
+        private readonly List<ExtraMesh> _meshes = new List<ExtraMesh>();
         private HumanPose _set, _read;
 
         private static readonly MethodInfo s_postRotation = typeof(Avatar).GetMethod("GetPostRotation",
@@ -106,11 +115,16 @@ namespace YanK.PoseEditor
             TPose();
             MeasureSoles();
             MeasureHomes();
+            var rest = Links.ConvertAll(l => l.Copy.position);
             CaptureScene();
+            Groups = SortExtras(rest);
+            EditorApplication.hierarchyChanged += RefreshGroups;
         }
 
         public void Dispose()
         {
+            EditorApplication.hierarchyChanged -= RefreshGroups;
+            Groups.Dispose();
             _handler?.Dispose();
             if (_root != null) Object.DestroyImmediate(_root.gameObject);
         }
@@ -184,8 +198,20 @@ namespace YanK.PoseEditor
             var bySource = new Dictionary<Transform, Link>(Links.Count);
             foreach (var link in Links) bySource[link.Source] = link;
             foreach (var renderer in Animator.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-                foreach (var bone in renderer.bones)
-                    if (bone != null && bySource.TryGetValue(bone, out var link)) link.Skinned = true;
+            {
+                var bones = renderer.bones;
+                var told = WeightedBones(renderer.sharedMesh, bones.Length);
+                var used = new HashSet<int>();
+                for (int i = 0; i < bones.Length; i++)
+                {
+                    if (bones[i] == null || !bySource.TryGetValue(bones[i], out var link)) continue;
+                    link.Skinned = true;
+                    if (told == null || told[i]) used.Add(link.Index);
+                }
+                if (!bySource.TryGetValue(renderer.transform, out var at)) continue;
+                _renderers.Add(renderer);
+                _meshes.Add(new ExtraMesh { Holder = (at.Parent?.Parent != null ? at.Parent : at).Index, Bones = used.ToArray(), Guessed = told == null });
+            }
             foreach (var link in Links)
                 if (link.Skinned && !link.IsHuman && link.Parent != null && !Posed.Contains(link)) Extras.Add(link);
             // Parents were the transforms' own so far; a line goes from bone to bone.
@@ -197,6 +223,64 @@ namespace YanK.PoseEditor
                 parents[link.Index] = above;
             }
             foreach (var link in Links) link.Parent = parents[link.Index];
+        }
+
+        /// <summary>
+        /// The bones of a renderer that have weights on its mesh. The list alone says little: many avatars give every mesh all the
+        /// bones there are. null when the mesh doesn't tell.
+        /// </summary>
+        private static bool[] WeightedBones(Mesh mesh, int count)
+        {
+            var weighted = new bool[count];
+            if (mesh == null) return weighted;
+            int left = count;
+            var weights = mesh.GetAllBoneWeights().ToArray();
+            if (weights.Length == 0) return null;
+            foreach (var each in weights)
+            {
+                if (each.weight <= 0.01f || each.boneIndex < 0 || each.boneIndex >= count || weighted[each.boneIndex]) continue;
+                weighted[each.boneIndex] = true;
+                if (--left == 0) break;
+            }
+            return weighted;
+        }
+
+        /// <param name="rest">Where the links are in the T-pose; the copy stands as in the scene.</param>
+        private ExtraGroups SortExtras(List<Vector3> rest)
+        {
+            var bones = new ExtraBone[Links.Count];
+            foreach (var link in Links)
+                bones[link.Index] = new ExtraBone
+                {
+                    Name = link.Copy.name, Path = link.Path, Parent = link.Parent?.Index ?? -1, Human = link.IsHuman, Partner = -1, Rest = rest[link.Index], Scene = link.Copy.position,
+                };
+            foreach (var link in Extras)
+            {
+                bones[link.Index].Extra = true;
+                bones[link.Index].Partner = PartnerOf(link)?.Index ?? -1;
+            }
+            var groups = new ExtraGroups(bones, _meshes, IsShown, ExtraMemory.Of(Avatar));
+            foreach (var chain in groups.Chains)
+                foreach (int index in chain.Bones) Links[index].Chain = chain;
+            return groups;
+        }
+
+        /// <summary>Whether a mesh can be seen, the avatar's own object aside: it may well be switched off while it is posed.</summary>
+        private bool IsShown(int mesh)
+        {
+            var renderer = _renderers[mesh];
+            if (renderer == null || !renderer.enabled || renderer.sharedMesh == null) return false;
+            if (renderer.gameObject.activeInHierarchy) return true;
+            if (Animator.gameObject.activeInHierarchy) return false;
+            for (var t = renderer.transform; t != null && t != Animator.transform; t = t.parent)
+                if (!t.gameObject.activeSelf) return false;
+            return true;
+        }
+
+        /// <summary>Clothes may have been switched on or off in the scene.</summary>
+        public void RefreshGroups()
+        {
+            if (Animator != null) Groups.Refresh();
         }
 
         // ── Posing ──
@@ -520,7 +604,7 @@ namespace YanK.PoseEditor
             if (!link.IsHuman)
             {
                 var top = link;
-                while (top.Parent != null && !top.Parent.IsHuman && Next(top.Parent) == top) top = top.Parent;
+                while (top.Parent != null && !top.Parent.IsBody && Next(top.Parent) == top) top = top.Parent;
                 for (var l = top; l != null; l = Next(l)) Add(l);
             }
             else if (Humanoid.IsFinger(link.Bone))
@@ -572,14 +656,32 @@ namespace YanK.PoseEditor
         public Link PartnerOf(Link link)
         {
             if (link.IsHuman) return Enum.TryParse(Humanoid.Swap(link.Bone.ToString()), out HumanBodyBones bone) && bone != link.Bone ? LinkOf(bone) : null;
+            foreach (string path in OtherSides(link.Path))
+                if (Find(path) is Link partner && partner != link) return partner;
+            return null;
+        }
+
+        /// <summary>What the path of the bone on the other side may be.</summary>
+        internal static IEnumerable<string> OtherSides(string path)
+        {
             foreach (var pair in kSides)
                 for (int side = 0; side < 2; side++)
                 {
-                    if (link.Path.IndexOf(pair[side], StringComparison.Ordinal) < 0) continue;
-                    var partner = Find(link.Path.Replace(pair[side], pair[1 - side]));
-                    if (partner != null && partner != link) return partner;
+                    string from = pair[side], to = pair[1 - side];
+                    var other = new StringBuilder();
+                    int done = 0;
+                    for (int at; (at = path.IndexOf(from, done, StringComparison.Ordinal)) >= 0; done = at + from.Length)
+                    {
+                        other.Append(path, done, at - done);
+                        // "_R" isn't the right side in "Hair_Root", nor is "R_" in "HAIR_TIP".
+                        int next = at + from.Length;
+                        bool inWord = from.Length == 2 && (char.IsLetter(from[0]) ? at > 0 && char.IsLetter(path[at - 1]) : next < path.Length && char.IsLower(path[next]));
+                        other.Append(inWord ? from : to);
+                    }
+                    if (done == 0) continue;
+                    string found = other.Append(path, done, path.Length - done).ToString();
+                    if (found != path) yield return found;
                 }
-            return null;
         }
 
         /// <summary>

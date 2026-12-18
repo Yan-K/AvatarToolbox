@@ -194,3 +194,138 @@
 .pose-shape.pose-on:hover {
     background-color: var(--unity-colors-highlight-background);
 }
+
+/* ── Extra bones ── */
+
+.pose-extras {
+    flex-direction: column;
+    flex-shrink: 1;
+    min-height: 84px;
+}
+
+.pose-extras--closed {
+    flex-shrink: 0;
+    min-height: 24px;
+}
+
+.pose-extras__head {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    height: 24px;
+}
+
+.pose-extras__opener {
+    flex-direction: row;
+    flex-grow: 1;
+    align-items: center;
+    margin: 0;
+    padding: 0 0 0 2px;
+    border-width: 0;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.pose-extras__title {
+    margin-left: 5px;
+    padding: 0;
+    -unity-font-style: bold;
+}
+
+.pose-extras__search {
+    flex-shrink: 1;
+    width: 130px;
+    margin: 0 5px 0 4px;
+}
+
+.pose-extras__list {
+    flex-grow: 0;
+    flex-shrink: 1;
+}
+
+.pose-extras__row {
+    flex-direction: row;
+    align-items: center;
+    height: 20px;
+}
+
+.pose-extras__flat {
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 18px;
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    border-radius: 3px;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.pose-extras__flat:hover {
+    background-color: rgba(128, 128, 128, 0.35);
+}
+
+.pose-extras__flat.pose-on,
+.pose-extras__flat.pose-on:hover {
+    background-color: var(--unity-colors-highlight-background);
+}
+
+.pose-extras__fold {
+    width: 15px;
+}
+
+.pose-extras__dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    margin: 0 5px 0 2px;
+    border-radius: 4px;
+}
+
+.pose-extras__name {
+    flex-shrink: 1;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pose-extras__row--chain .pose-extras__name {
+    margin-left: 34px;
+}
+
+.pose-extras__row--rest .pose-extras__fold {
+    margin-left: 22px;
+}
+
+.pose-extras__row--rest .pose-extras__name {
+    margin-left: 2px;
+}
+
+.pose-extras__row--off .pose-extras__name,
+.pose-extras__row--off .pose-extras__dot,
+.pose-extras__row--off .pose-extras__flat,
+.pose-extras__row--rest .pose-extras__name {
+    opacity: 0.5;
+}
+
+/* A bone of it is turned. */
+.pose-extras__edited {
+    flex-shrink: 0;
+    width: 5px;
+    height: 5px;
+    margin-left: 6px;
+    border-radius: 2.5px;
+    background-color: var(--unity-colors-default-text);
+}
+
+.pose-extras__only {
+    margin-left: auto;
+    opacity: 0.55;
+}
+
+.pose-extras__only:hover,
+.pose-extras__only.pose-on {
+    opacity: 1;
+}

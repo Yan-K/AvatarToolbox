@@ -66,7 +66,7 @@ namespace YanK.PoseEditor
 
         // ── The skeleton ──
 
-        private static Color ColorOf(PoseNode node) => node.Kind == PoseKind.Extra ? PoseView.Extra : PoseView.ColorOf(node.Side);
+        private static Color ColorOf(PoseNode node) => node.Kind == PoseKind.Extra ? PoseView.ExtraColor(node.Link.Chain.Group.Color) : PoseView.ColorOf(node.Side);
 
         private void DrawSkeleton(PoseActor actor, PoseFigure figure)
         {
@@ -75,7 +75,7 @@ namespace YanK.PoseEditor
             if (PoseView.Extras && PoseView.Skeleton && OnPage(PosePage.Body))
                 foreach (var node in figure.Extras)
                     if (node.Alpha > 0f && node.Link.Parent != null)
-                        _under.Line(figure.ToWorld(node.Link.Parent.Copy.position), node.At, 1.5f * PoseView.LineWidth, Faded(PoseView.Extra, 0.45f * node.Alpha));
+                        _under.Line(figure.ToWorld(node.Link.Parent.Copy.position), node.At, 1.5f * PoseView.LineWidth, Faded(ColorOf(node), 0.45f * node.Alpha));
             bool shapes = style == GizmoStyle.Bones || style == GizmoStyle.Capsules || style == GizmoStyle.Rings;
             if (shapes) DrawShapes(actor, figure, style);
             foreach (var node in figure.Human) DrawJoint(actor, node, shapes && node.Kind != PoseKind.Eye);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using UnityEditor;
 using UnityEngine;
@@ -61,7 +62,8 @@ namespace YanK.PoseEditor
             }
         }
 
-        public override bool IsDefault => Value.Equals(Default);
+        // Asked for every point that is drawn: Equals alone would box both.
+        public override bool IsDefault => EqualityComparer<T>.Default.Equals(Value, Default);
         public override void Reset() => Value = Default;
 
         protected virtual T Fit(T value) => value;

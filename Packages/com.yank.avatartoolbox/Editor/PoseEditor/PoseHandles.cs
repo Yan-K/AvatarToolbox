@@ -135,6 +135,7 @@ namespace YanK.PoseEditor
             {
                 case EventType.Layout:
                 case EventType.MouseMove:
+                    if (e.type == EventType.Layout && GUIUtility.hotControl == 0) active.Rig.RefreshGroups();
                     Measure(view, e);
                     if (Picks)
                     {
@@ -302,13 +303,30 @@ namespace YanK.PoseEditor
             {
                 if (actor.Data.hidden) continue;
                 var figure = FigureOf(actor);
-                if (figure == null) _figures.Add(figure = new PoseFigure(actor));
+                if (figure == null)
+                {
+                    _figures.Add(figure = new PoseFigure(actor));
+                    actor.Rig.Groups.Hidden += Deselect;
+                }
                 figure.Measure(actor, Moves, _camera);
                 if (actor == _stage.Active) Show(actor, figure);
                 else if (PoseView.Others)
                     foreach (var node in figure.Human)
                         if (node.Key) node.Alpha = Near(node);
             }
+        }
+
+        /// <summary>
+        /// Joints that are hidden while they are selected are so no longer. One selected later, in the list or the Hierarchy, shows for
+        /// as long as it is selected, though its chain doesn't.
+        /// </summary>
+        private void Deselect(IReadOnlyList<ExtraChain> hidden)
+        {
+            var active = _stage.Active;
+            if (active == null || _stage.Primary < 0 || _held.Grip != Grip.None && _held.Grip != Grip.Empty) return;
+            var left = new List<int>(_stage.Selection);
+            foreach (var chain in hidden) left.RemoveAll(index => active.Rig.Links[index].Chain == chain);
+            if (left.Count < _stage.Selection.Count) _stage.Select(active, left);
         }
 
         /// <summary>How much a joint shows where it is: 1, or less at the edge of the circle around the mouse.</summary>
@@ -333,11 +351,13 @@ namespace YanK.PoseEditor
                 if (_stage.IsSelected(actor, node.Link.Index)) node.Alpha = _camera.Sees(node.Handle) ? 1f : 0f;
                 else if ((Tools.current != Tool.Move || node.Movable) && Belongs(node)) node.Alpha = Near(node);
             }
-            bool extras = PoseView.Extras && OnPage(PosePage.Body);
+            var extras = OnPage(PosePage.Body) ? PoseView.ExtraShow : ExtraShow.Off;
+            actor.Rig.Groups.Mark(_stage.Selection, actor.Rig.Links);
             foreach (var node in figure.Extras)
             {
-                bool selected = _stage.IsSelected(actor, node.Link.Index);
-                if (!extras && !selected)
+                // Only a chain that is open can have a selected joint.
+                bool selected = node.Link.Chain.Open && _stage.IsSelected(actor, node.Link.Index);
+                if (!selected && !ExtraGroups.Shows(node.Link, extras))
                 {
                     node.Alpha = 0f;
                     continue;
