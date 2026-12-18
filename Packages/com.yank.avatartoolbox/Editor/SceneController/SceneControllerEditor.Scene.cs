@@ -1,116 +1,140 @@
-using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace YanK
 {
+	/// <summary>The Scene page, and switching the scene settings on and off, which the Lights page needs too.</summary>
 	public partial class SceneControllerEditor
 	{
-		// Directional-light preset Add/Remove workflow.
-		private readonly PresetWorkflow<string> _dirWorkflow = new PresetWorkflow<string>();
-
-		// Nullable cache — lazy-reloaded on first read and after mutation.
-		private List<SceneControllerPresets.DirLightPreset> _dirPresetsMerged;
-		private HashSet<string> _dirBuiltInNames;
-		private List<SceneControllerPresets.DirLightPreset> DirPresets =>
-			_dirPresetsMerged ??= SceneControllerPresets.LoadMergedDirLightPresets(out _dirBuiltInNames);
-
-		private void OnEnableScene()
+		private VisualElement BuildScene()
 		{
-			_dirPresetsMerged = null; // force lazy reload on first use
-		}
+			var shade = new YanKChoice(L("scSceneDark", "Dark"), L("scSceneLight", "Light"));
+			shade.Picked += SetShade;
+			Follow(CurrentShade, shade.Set);
 
-		private void ReloadDirPresets()
-		{
-			_dirPresetsMerged = null;
-		}
-
-		// ================================================================
-		// Scene section — gated behind an Enable button (NOT a checkbox).
-		// ================================================================
-
-		private void DrawSceneSection()
-		{
-			GUILayout.Space(4);
-
-			if (!sc.sceneSettingsEnabled)
+			// ── Sky ──
+			var skyColor = YanKUI.Row(L("scColor", "Color"), Paint("Change Skybox Color", () => sc.skyboxColor, c =>
 			{
-				EditorGUILayout.HelpBox(
-					YanKLocalization.L("scSceneDisabledHint",
-						"Scene settings are disabled. Click Enable to apply the recommended defaults: " +
-						"a gray skybox, linear fog, a directional light, a debug floor, and Basic post-processing. " +
-						"A snapshot is saved so you can revert the changes."),
-					MessageType.None);
-				if (GUILayout.Button(YanKLocalization.L("scEnableScene", "Enable Scene Settings"), GUILayout.Height(28)))
+				sc.skyboxColor = c;
+				sc.ApplySkybox();
+			}));
+			var skyMaterial = YanKUI.Line(Hold("Change Skybox Material", L("scSkyboxCustomMat", "Skybox Material"), false, () => sc.skyboxCustomMaterial, m =>
+			{
+				sc.skyboxCustomMaterial = m;
+				sc.ApplySkybox();
+			}));
+			Follow(() => sc.skyboxKind, kind =>
+			{
+				YanKUI.Show(skyColor, kind == SkyboxKind.Color);
+				YanKUI.Show(skyMaterial, kind == SkyboxKind.Custom);
+			});
+			var sky = Section("Toggle Skybox", L("scSkybox", "Skybox"), () => sc.skyboxEnabled, on =>
 				{
-					TurnOnSceneSettings();
-					GUIUtility.ExitGUI();
-				}
-				return;
-			}
+					sc.skyboxEnabled = on;
+					if (on) sc.ApplySkybox();
+				},
+				Choices(Choose("Change Skybox Kind", () => (int)sc.skyboxKind, i =>
+				{
+					sc.skyboxKind = (SkyboxKind)i;
+					sc.ApplySkybox();
+				}, L("scColor", "Color"), L("scSkyProcedural", "Procedural"), L("scSkyCustom", "Custom"))),
+				skyColor, skyMaterial);
 
-			// Header row with Disable button on the right.
-			EditorGUILayout.BeginHorizontal();
-			EditorGUILayout.LabelField(
-				YanKLocalization.L("scSceneEnabled", "Scene Settings Enabled"), EditorStyles.boldLabel);
-			GUILayout.FlexibleSpace();
-			if (GUILayout.Button(YanKLocalization.L("scDisableScene", "Disable"), GUILayout.Width(90)))
+			// ── Fog ──
+			var start = Slide("Fog Settings", L("scFogStart", "Start"), 0f, 100f, 8f, () => sc.fogLinearStart, v => sc.fogLinearStart = v, free: true);
+			var end = Slide("Fog Settings", L("scFogEnd", "End"), 0f, 100f, 30f, () => sc.fogLinearEnd, v => sc.fogLinearEnd = v, free: true);
+			var density = Slide("Fog Settings", L("scFogDensity", "Density"), 0f, 1f, 0.01f, () => sc.fogDensity, v => sc.fogDensity = v, 3);
+			Follow(() => sc.fogMode == FogMode.Linear, linear =>
 			{
-				TurnOffSceneSettings();
-				GUIUtility.ExitGUI();
-			}
-			EditorGUILayout.EndHorizontal();
+				YanKUI.Show(start, linear);
+				YanKUI.Show(end, linear);
+				YanKUI.Show(density, !linear);
+			});
+			var fog = Section("Toggle Fog", L("scFog", "Fog"), () => sc.fogEnabled, on =>
+				{
+					sc.fogEnabled = on;
+					RenderSettings.fog = on;
+				},
+				// Unity counts the modes from 1.
+				Choices(Choose("Fog Settings", () => (int)sc.fogMode - 1, i => sc.fogMode = (FogMode)(i + 1),
+					L("scFogLinear", "Linear"), L("scFogExp", "Exponential"), L("scFogExp2", "Exponential²"))),
+				YanKUI.Row(L("scColor", "Color"), Paint("Fog Settings", () => sc.fogColor, c => sc.fogColor = c)),
+				start, end, density);
 
-			DrawDarkLightQuickPresets();
+			// ── Floor ──
+			var floor = Section("Toggle Debug Floor", L("scDebugFloor", "Floor"), () => sc.debugFloorEnabled, on =>
+				{
+					sc.debugFloorEnabled = on;
+					if (on) SceneControllerRig.EnsureDebugFloor(sc);
+					else SceneControllerRig.DestroyDebugFloor(sc);
+				},
+				YanKUI.Row(L("scFloorBase", "Base Color"), Paint("Debug Floor Colors", () => sc.debugFloorBaseColor, c =>
+				{
+					sc.debugFloorBaseColor = c;
+					SceneControllerRig.ApplyDebugFloorColors(sc);
+				})),
+				YanKUI.Row(L("scFloorLine", "Line Color"), Paint("Debug Floor Colors", () => sc.debugFloorLineColor, c =>
+				{
+					sc.debugFloorLineColor = c;
+					SceneControllerRig.ApplyDebugFloorColors(sc);
+				})));
 
-			YanKInspectorGUI.DrawStyledSeparator();
-			DrawSkybox();
-			YanKInspectorGUI.DrawStyledSeparator();
-			DrawFog();
-			YanKInspectorGUI.DrawStyledSeparator();
-			DrawDebugFloor();
-			YanKInspectorGUI.DrawStyledSeparator();
-			DrawDirectionalLight();
-			YanKInspectorGUI.DrawStyledSeparator();
-			DrawPointLights();
-			YanKInspectorGUI.DrawStyledSeparator();
-			DrawReflectionProbe();
-			YanKInspectorGUI.DrawStyledSeparator();
-			DrawPostProcessingSection();
+			return Gated("texture", Scroll(YanKUI.Block(YanKUI.Line(shade)), sky, fog, floor, BuildPostProcessing()));
 		}
 
-		private void DrawDarkLightQuickPresets()
+		private static VisualElement Choices(YanKChoice choice)
 		{
-			EditorGUILayout.BeginHorizontal();
-			if (GUILayout.Button(YanKLocalization.L("scSceneDark", "Dark"), EditorStyles.miniButton))
-			{
-				Undo.RecordObject(sc, "Scene Dark Mode");
-				sc.skyboxColor = SceneControllerConstants.DarkBase;
-				sc.fogColor = SceneControllerConstants.DarkBase;
-				sc.ApplySkybox();
-				RenderSettings.fogColor = sc.fogColor;
-				sc.debugFloorBaseColor = SceneControllerConstants.DarkBase;
-				sc.debugFloorLineColor = SceneControllerConstants.DarkLine;
-				SceneControllerRig.ApplyDebugFloorColors(sc);
-			}
-			if (GUILayout.Button(YanKLocalization.L("scSceneLight", "Light"), EditorStyles.miniButton))
-			{
-				Undo.RecordObject(sc, "Scene Light Mode");
-				sc.skyboxColor = SceneControllerConstants.LightBase;
-				sc.fogColor = SceneControllerConstants.LightBase;
-				sc.ApplySkybox();
-				RenderSettings.fogColor = sc.fogColor;
-				sc.debugFloorBaseColor = SceneControllerConstants.LightFloor;
-				sc.debugFloorLineColor = SceneControllerConstants.LightLine;
-				SceneControllerRig.ApplyDebugFloorColors(sc);
-			}
-			EditorGUILayout.EndHorizontal();
+			var line = YanKUI.Line(choice);
+			line.AddToClassList("ysc-above");
+			return line;
 		}
 
-		// ---------------- Enable / disable bookkeeping ----------------
+		/// <summary>A page that only has something on it while the scene settings are on.</summary>
+		private VisualElement Gated(string icon, VisualElement page)
+		{
+			var off = YanKUI.Empty(icon, L("scSceneOff", "The scene uses its own sky, fog and lights."),
+				YanKUI.Primary(null, L("scEnableScene", "Enable Scene Settings"), TurnOnSceneSettings,
+					L("scSceneDisabledHint", "Scene settings are disabled. Click Enable to apply the recommended defaults: a gray skybox, linear fog, a directional light, a debug floor, and Basic post-processing. A snapshot is saved so you can revert the changes.")));
+			Follow(() => sc.sceneSettingsEnabled, on =>
+			{
+				YanKUI.Show(off, !on);
+				YanKUI.Show(page, on);
+			});
+			return YanKUI.Box("yk-page", off, page);
+		}
+
+		// ── Dark and light ──
+
+		private void SetShade(int shade)
+		{
+			bool dark = shade == 0;
+			Change(dark ? "Scene Dark Mode" : "Scene Light Mode", () =>
+			{
+				sc.skyboxColor = dark ? SceneControllerConstants.DarkBase : SceneControllerConstants.LightBase;
+				sc.fogColor = sc.skyboxColor;
+				sc.ApplySkybox();
+				RenderSettings.fogColor = sc.fogColor;
+				sc.debugFloorBaseColor = dark ? SceneControllerConstants.DarkBase : SceneControllerConstants.LightFloor;
+				sc.debugFloorLineColor = dark ? SceneControllerConstants.DarkLine : SceneControllerConstants.LightLine;
+				SceneControllerRig.ApplyDebugFloorColors(sc);
+			});
+		}
+
+		/// <summary>0 dark, 1 light, −1 neither: colours of the user's own.</summary>
+		private int CurrentShade()
+		{
+			bool Is(Color back, Color floor, Color line) =>
+				sc.skyboxColor == back && sc.fogColor == back && sc.debugFloorBaseColor == floor && sc.debugFloorLineColor == line;
+			if (Is(SceneControllerConstants.DarkBase, SceneControllerConstants.DarkBase, SceneControllerConstants.DarkLine)) return 0;
+			return Is(SceneControllerConstants.LightBase, SceneControllerConstants.LightFloor, SceneControllerConstants.LightLine) ? 1 : -1;
+		}
+
+		// ── On and off ──
 
 		private void TurnOnSceneSettings()
 		{
+			if (sc == null) return;
 			// Offer to disable scene-external lights first so the fresh lighting
 			// rig starts from a known blank state.
 			SceneControllerMenu.ScanAndOfferToDisableExternalLights(sc);
@@ -132,10 +156,13 @@ namespace YanK
 				sc.postProcessingEnabled = true;
 				SceneControllerRig.EnsurePostProcessVolume(sc);
 			}
+			EditorUtility.SetDirty(sc);
+			Refresh();
 		}
 
 		private void TurnOffSceneSettings()
 		{
+			if (sc == null) return;
 			Undo.RecordObject(sc, "Disable Scene Settings");
 			sc.sceneSettingsEnabled = false;
 			RestoreSceneSnapshot(sc);
@@ -150,6 +177,8 @@ namespace YanK
 			sc.debugFloorEnabled = false;
 			sc.fogEnabled = false;
 			sc.postProcessingEnabled = false;
+			EditorUtility.SetDirty(sc);
+			Refresh();
 		}
 
 		private static void CaptureSceneSnapshot(SceneController sc)
@@ -192,452 +221,7 @@ namespace YanK
 			RenderSettings.fogDensity = s.fogDensity;
 			RenderSettings.fogStartDistance = s.fogStartDistance;
 			RenderSettings.fogEndDistance = s.fogEndDistance;
-
-			sc.revertSnapshot = null;
-		}
-
-		// ---------------- Skybox ----------------
-
-		private void DrawSkybox()
-		{
-			bool newEnabled = EditorGUILayout.ToggleLeft(
-				YanKLocalization.L("scSkybox", "Skybox"), sc.skyboxEnabled);
-			if (newEnabled != sc.skyboxEnabled)
-			{
-				Undo.RecordObject(sc, "Toggle Skybox");
-				sc.skyboxEnabled = newEnabled;
-				if (newEnabled) sc.ApplySkybox();
-			}
-			if (!sc.skyboxEnabled) return;
-
-			var newKind = (SkyboxKind)EditorGUILayout.EnumPopup(
-				YanKLocalization.L("scSkybox", "Skybox"), sc.skyboxKind);
-			if (newKind != sc.skyboxKind)
-			{
-				Undo.RecordObject(sc, "Change Skybox Kind");
-				sc.skyboxKind = newKind;
-				sc.ApplySkybox();
-			}
-
-			switch (sc.skyboxKind)
-			{
-				case SkyboxKind.Color:
-					var c = EditorGUILayout.ColorField(YanKLocalization.L("scColor", "Color"), sc.skyboxColor);
-					if (c != sc.skyboxColor)
-					{
-						Undo.RecordObject(sc, "Change Skybox Color");
-						sc.skyboxColor = c;
-						sc.ApplySkybox();
-					}
-					break;
-				case SkyboxKind.Procedural:
-					// Uses shipped YSC_Skybox material — no user-facing material slot.
-					EditorGUILayout.HelpBox(
-						YanKLocalization.L("scSkyboxProcHint",
-							"Using built-in YSC_Skybox material (Skybox/Procedural)."),
-						MessageType.None);
-					break;
-				case SkyboxKind.Custom:
-					var newMat = (Material)EditorGUILayout.ObjectField(
-						YanKLocalization.L("scSkyboxCustomMat", "Skybox Material"),
-						sc.skyboxCustomMaterial, typeof(Material), false);
-					if (newMat != sc.skyboxCustomMaterial)
-					{
-						Undo.RecordObject(sc, "Change Skybox Material");
-						sc.skyboxCustomMaterial = newMat;
-						sc.ApplySkybox();
-					}
-					break;
-			}
-		}
-
-		// ---------------- Fog ----------------
-
-		private void DrawFog()
-		{
-			bool newEnabled = EditorGUILayout.ToggleLeft(
-				YanKLocalization.L("scFog", "Fog"), sc.fogEnabled);
-			if (newEnabled != sc.fogEnabled)
-			{
-				Undo.RecordObject(sc, "Toggle Fog");
-				sc.fogEnabled = newEnabled;
-				RenderSettings.fog = newEnabled;
-			}
-			if (!sc.fogEnabled) return;
-
-			var col = EditorGUILayout.ColorField(YanKLocalization.L("scFogColor", "Fog Color"), sc.fogColor);
-			var mode = (FogMode)EditorGUILayout.EnumPopup(YanKLocalization.L("scFogMode", "Mode"), sc.fogMode);
-			float dens = sc.fogDensity;
-			float start = sc.fogLinearStart;
-			float end = sc.fogLinearEnd;
-			if (mode == FogMode.Linear)
-			{
-				start = EditorGUILayout.FloatField(YanKLocalization.L("scFogStart", "Start"), sc.fogLinearStart);
-				end = EditorGUILayout.FloatField(YanKLocalization.L("scFogEnd", "End"), sc.fogLinearEnd);
-			}
-			else
-			{
-				dens = EditorGUILayout.Slider(YanKLocalization.L("scFogDensity", "Density"), sc.fogDensity, 0f, 1f);
-			}
-
-			if (col != sc.fogColor || mode != sc.fogMode ||
-			    SceneControllerMath.Changed(dens, sc.fogDensity) ||
-			    SceneControllerMath.Changed(start, sc.fogLinearStart) ||
-			    SceneControllerMath.Changed(end, sc.fogLinearEnd))
-			{
-				Undo.RecordObject(sc, "Fog Settings");
-				sc.fogColor = col;
-				sc.fogMode = mode;
-				sc.fogDensity = dens;
-				sc.fogLinearStart = start;
-				sc.fogLinearEnd = end;
-			}
-		}
-
-		// ---------------- Debug Floor ----------------
-
-		private void DrawDebugFloor()
-		{
-			bool newEnabled = EditorGUILayout.ToggleLeft(
-				YanKLocalization.L("scDebugFloor", "Debug Floor (100m × 100m)"), sc.debugFloorEnabled);
-			if (newEnabled != sc.debugFloorEnabled)
-			{
-				Undo.RecordObject(sc, "Toggle Debug Floor");
-				sc.debugFloorEnabled = newEnabled;
-				if (newEnabled) SceneControllerRig.EnsureDebugFloor(sc);
-				else SceneControllerRig.DestroyDebugFloor(sc);
-			}
-			if (!sc.debugFloorEnabled) return;
-
-			var baseCol = EditorGUILayout.ColorField(YanKLocalization.L("scFloorBase", "Base Color"), sc.debugFloorBaseColor);
-			var lineCol = EditorGUILayout.ColorField(YanKLocalization.L("scFloorLine", "Line Color"), sc.debugFloorLineColor);
-			if (baseCol != sc.debugFloorBaseColor || lineCol != sc.debugFloorLineColor)
-			{
-				Undo.RecordObject(sc, "Debug Floor Colors");
-				sc.debugFloorBaseColor = baseCol;
-				sc.debugFloorLineColor = lineCol;
-				SceneControllerRig.ApplyDebugFloorColors(sc);
-			}
-		}
-
-		// ---------------- Directional Light ----------------
-
-		private void DrawDirectionalLight()
-		{
-			bool newEnabled = EditorGUILayout.ToggleLeft(
-				YanKLocalization.L("scDirLight", "Directional Light"), sc.dirLightEnabled);
-			if (newEnabled != sc.dirLightEnabled)
-			{
-				Undo.RecordObject(sc, "Toggle Directional Light");
-				sc.dirLightEnabled = newEnabled;
-				if (newEnabled) SceneControllerRig.EnsureDirectionalLight(sc);
-				else SceneControllerRig.DestroyDirectionalLight(sc);
-			}
-			if (!sc.dirLightEnabled) return;
-
-			// H / V sliders stacked; preset row BELOW them (per user request).
-			EditorGUI.BeginChangeCheck();
-			float h = EditorGUILayout.Slider(YanKLocalization.L("scHorizontal", "Horizontal"), sc.dirLightHorizontal, 0f, 360f);
-			float v = EditorGUILayout.Slider(YanKLocalization.L("scVertical", "Vertical"), sc.dirLightVertical, -89f, 89f);
-			if (EditorGUI.EndChangeCheck())
-			{
-				Undo.RecordObject(sc, "Directional Light HV");
-				sc.dirLightHorizontal = h;
-				sc.dirLightVertical = v;
-			}
-
-			DrawDirLightPresetRow();
-
-			GUILayout.Space(4);
-
-			if (_dirWorkflow.addOpen)
-			{
-				var act = SceneControllerPresetUI.DrawAddRow(ref _dirWorkflow.addName);
-				if (act == SceneControllerPresetUI.AddAction.Save)
-				{
-					SaveDirPreset(_dirWorkflow.addName.Trim());
-					_dirWorkflow.addOpen = false;
-					GUIUtility.ExitGUI();
-				}
-				else if (act == SceneControllerPresetUI.AddAction.Cancel)
-				{
-					_dirWorkflow.addOpen = false;
-				}
-			}
-
-			if (_dirWorkflow.removeOpen && !_dirWorkflow.addOpen) DrawDirRemovePanel();
-
-			GUILayout.Space(4);
-
-			// ---- Remaining light knobs ----
-			Color c = EditorGUILayout.ColorField(YanKLocalization.L("scColor", "Color"), sc.dirLightColor);
-			float intensity = EditorGUILayout.Slider(YanKLocalization.L("scIntensity", "Intensity"), sc.dirLightIntensity, 0f, 2f);
-			var shadows = (LightShadows)EditorGUILayout.EnumPopup(YanKLocalization.L("scShadows", "Shadows"), sc.dirLightShadows);
-			float ss = EditorGUILayout.Slider(YanKLocalization.L("scShadowStrength", "Shadow Strength"), sc.dirLightShadowStrength, 0f, 1f);
-
-			if (c != sc.dirLightColor ||
-			    SceneControllerMath.Changed(intensity, sc.dirLightIntensity) ||
-			    shadows != sc.dirLightShadows ||
-			    SceneControllerMath.Changed(ss, sc.dirLightShadowStrength))
-			{
-				Undo.RecordObject(sc, "Directional Light Settings");
-				sc.dirLightColor = c;
-				sc.dirLightIntensity = intensity;
-				sc.dirLightShadows = shadows;
-				sc.dirLightShadowStrength = ss;
-			}
-		}
-
-		private void DrawDirLightPresetRow()
-		{
-			var presets = DirPresets;
-
-			EditorGUILayout.BeginHorizontal();
-			EditorGUILayout.LabelField(
-				YanKLocalization.L("scLightingPreset", "Preset"),
-				GUILayout.Width(60));
-
-			// Label reflects whichever preset currently matches the H/V sliders.
-			string curDirLabel = YanKLocalization.L("scPickPreset", "— Pick preset —");
-			foreach (var p in presets)
-			{
-				if (Mathf.Approximately(p.horizontal, sc.dirLightHorizontal) &&
-				    Mathf.Approximately(p.vertical, sc.dirLightVertical))
-				{
-					curDirLabel = string.Format("{0}  (H {1:0}°, V {2:0}°)", p.name, p.horizontal, p.vertical);
-					break;
-				}
-			}
-
-			var items = new List<YanKSearchableDropdown.Item>(presets.Count);
-			foreach (var p in presets)
-			{
-				items.Add(new YanKSearchableDropdown.Item
-				{
-					label = string.Format("{0}  (H {1:0}°, V {2:0}°)", p.name, p.horizontal, p.vertical),
-					payload = p
-				});
-			}
-			YanKSearchableDropdown.Field(
-				curDirLabel,
-				items,
-				payload =>
-				{
-					var p = (SceneControllerPresets.DirLightPreset)payload;
-					Undo.RecordObject(sc, "Apply Dir Light Preset");
-					sc.dirLightHorizontal = p.horizontal;
-					sc.dirLightVertical = p.vertical;
-				},
-				GUILayout.ExpandWidth(true));
-
-			// Save button is LEFT of Remove per user spec.
-			if (!_dirWorkflow.addOpen)
-			{
-				if (GUILayout.Button(YanKLocalization.L("scAddNewPreset", "Add New"),
-					EditorStyles.miniButton, GUILayout.Width(70)))
-				{
-					_dirWorkflow.OpenAdd(SceneControllerPresets.NextDefaultDirLightPresetName("MyLight"));
-				}
-			}
-			// Hide Remove button while saving.
-			using (new EditorGUI.DisabledScope(_dirWorkflow.addOpen))
-			{
-				if (GUILayout.Button(YanKLocalization.L("scRemove", "Remove"),
-					EditorStyles.miniButton, GUILayout.Width(70)))
-				{
-					_dirWorkflow.ToggleRemove();
-				}
-			}
-			EditorGUILayout.EndHorizontal();
-		}
-
-		private void SaveDirPreset(string requested)
-		{
-			var user = SceneControllerPresets.LoadDirLightPresets();
-			bool overwrite = user.Exists(p => p.name == requested);
-			string finalName = overwrite ? requested : SceneControllerPresets.MakeUniqueDirLightPresetName(requested);
-
-			SceneControllerPresets.AddDirLightPreset(new SceneControllerPresets.DirLightPreset
-			{
-				name = finalName,
-				horizontal = sc.dirLightHorizontal,
-				vertical = sc.dirLightVertical
-			});
-			ReloadDirPresets();
-		}
-
-		private void DrawDirRemovePanel()
-		{
-			var user = SceneControllerPresets.LoadDirLightPresets();
-			var removable = new List<SceneControllerPresetUI.RemoveEntry<string>>(user.Count);
-			foreach (var p in user)
-			{
-				if (p == null || string.IsNullOrEmpty(p.name)) continue;
-				removable.Add(new SceneControllerPresetUI.RemoveEntry<string>(
-					p.name,
-					string.Format("{0}  (H {1:0}°, V {2:0}°)", p.name, p.horizontal, p.vertical)));
-			}
-
-			var action = SceneControllerPresetUI.DrawRemovePanel(
-				removable, _dirWorkflow.removeSel, out var toRemove,
-				YanKLocalization.L("scDirNoUserPresets", "No user presets. Built-ins cannot be removed."));
-
-			if (action == SceneControllerPresetUI.RemoveAction.Confirm)
-			{
-				foreach (var n in toRemove)
-					SceneControllerPresets.RemoveDirLightPreset(n);
-				ReloadDirPresets();
-				_dirWorkflow.CloseAll();
-				GUIUtility.ExitGUI();
-			}
-			else if (action == SceneControllerPresetUI.RemoveAction.Cancel)
-			{
-				_dirWorkflow.CloseAll();
-			}
-		}
-
-		// ---------------- Point Lights ----------------
-
-		private void DrawPointLights()
-		{
-			bool newEnabled = EditorGUILayout.ToggleLeft(
-				YanKLocalization.L("scPointLights", "Rotating Point Lights (5)"), sc.pointLightsEnabled);
-			if (newEnabled != sc.pointLightsEnabled)
-			{
-				Undo.RecordObject(sc, "Toggle Point Lights");
-				sc.pointLightsEnabled = newEnabled;
-				if (newEnabled) SceneControllerRig.EnsurePointLights(sc);
-				else SceneControllerRig.DestroyPointLights(sc);
-			}
-
-			if (!sc.pointLightsEnabled) return;
-
-			bool changed = false;
-
-			for (int i = 0; i < 5; i++)
-			{
-				EditorGUILayout.BeginHorizontal();
-				EditorGUILayout.LabelField($"#{i + 1}", GUILayout.Width(28));
-				var col = EditorGUILayout.ColorField(GUIContent.none, sc.pointLightColors[i], false, false, false, GUILayout.Width(60));
-				float intensity = EditorGUILayout.Slider(sc.pointLightIntensities[i], 0f, 4f);
-				if (col != sc.pointLightColors[i] || SceneControllerMath.Changed(intensity, sc.pointLightIntensities[i]))
-				{
-					sc.pointLightColors[i] = col;
-					sc.pointLightIntensities[i] = intensity;
-					changed = true;
-				}
-				EditorGUILayout.EndHorizontal();
-			}
-
-			GUILayout.Space(4);
-
-			float r = EditorGUILayout.Slider(YanKLocalization.L("scPlRadius", "Radius"), sc.pointLightsRadius, 0.5f, 5f);
-			float ph = EditorGUILayout.Slider(YanKLocalization.L("scPlHeight", "Height"), sc.pointLightsHeight, 0f, 3f);
-			float rs = EditorGUILayout.Slider(YanKLocalization.L("scPlRotSpeed", "Rotation Speed"), sc.pointLightsRotationSpeed, -360f, 360f);
-			var shadows = (LightShadows)EditorGUILayout.EnumPopup(YanKLocalization.L("scPlShadows", "Shadows (all)"), sc.pointLightsShadows);
-			float ss = EditorGUILayout.Slider(YanKLocalization.L("scPlShadowStrength", "Shadow Strength (all)"), sc.pointLightsShadowStrength, 0f, 1f);
-
-			if (SceneControllerMath.Changed(r, sc.pointLightsRadius)) { sc.pointLightsRadius = r; changed = true; }
-			if (SceneControllerMath.Changed(ph, sc.pointLightsHeight)) { sc.pointLightsHeight = ph; changed = true; }
-			if (SceneControllerMath.Changed(rs, sc.pointLightsRotationSpeed)) { sc.pointLightsRotationSpeed = rs; changed = true; }
-			if (shadows != sc.pointLightsShadows) { sc.pointLightsShadows = shadows; changed = true; }
-			if (SceneControllerMath.Changed(ss, sc.pointLightsShadowStrength)) { sc.pointLightsShadowStrength = ss; changed = true; }
-
-			if (changed)
-			{
-				Undo.RecordObject(sc, "Point Lights Settings");
-				SceneControllerRig.RefreshPointLightPositions(sc);
-			}
-		}
-
-		// ---------------- Reflection Probe ----------------
-
-		private List<Cubemap> _cubemaps;
-
-		private void ReloadCubemaps()
-		{
-			_cubemaps = new List<Cubemap>();
-			var guids = AssetDatabase.FindAssets(
-				"t:Cubemap",
-				new[] { "Packages/com.yank.avatartoolbox/Runtime/Cubemaps" });
-			foreach (var g in guids)
-			{
-				var path = AssetDatabase.GUIDToAssetPath(g);
-				var c = AssetDatabase.LoadAssetAtPath<Cubemap>(path);
-				if (c != null) _cubemaps.Add(c);
-			}
-			_cubemaps.Sort((a, b) => string.Compare(a.name, b.name, System.StringComparison.OrdinalIgnoreCase));
-		}
-
-		private void DrawReflectionProbe()
-		{
-			bool newEnabled = EditorGUILayout.ToggleLeft(
-				YanKLocalization.L("scReflProbe", "Reflection Probe"), sc.reflectionProbeEnabled);
-			if (newEnabled != sc.reflectionProbeEnabled)
-			{
-				Undo.RecordObject(sc, "Toggle Reflection Probe");
-				sc.reflectionProbeEnabled = newEnabled;
-				if (newEnabled) SceneControllerRig.EnsureReflectionProbe(sc);
-				else SceneControllerRig.DestroyReflectionProbe(sc);
-			}
-			if (!sc.reflectionProbeEnabled) return;
-
-			// Auto-reload whenever the list is stale (mirrors how PP profiles work).
-			if (_cubemaps == null) ReloadCubemaps();
-
-			// Guard: cubemap asset was deleted while still serialised on the component.
-			if (sc.reflectionProbeCubemap != null && !sc.reflectionProbeCubemap)
-			{
-				sc.reflectionProbeCubemap = null;
-				SceneControllerRig.ApplyReflectionProbe(sc);
-			}
-
-			EditorGUILayout.BeginHorizontal();
-			EditorGUILayout.LabelField(
-				YanKLocalization.L("scReflCubemap", "Cubemap"),
-				GUILayout.Width(60));
-
-			string currentLabel = sc.reflectionProbeCubemap != null
-				? sc.reflectionProbeCubemap.name
-				: YanKLocalization.L("scPickPreset", "\u2014 Pick preset \u2014");
-
-			var items = new List<YanKSearchableDropdown.Item>();
-			foreach (var c in _cubemaps)
-				if (c != null) items.Add(new YanKSearchableDropdown.Item { label = c.name, payload = c });
-
-			YanKSearchableDropdown.Field(currentLabel, items, payload =>
-			{
-				var cube = (Cubemap)payload;
-				Undo.RecordObject(sc, "Change Reflection Cubemap");
-				sc.reflectionProbeCubemap = cube;
-				SceneControllerRig.ApplyReflectionProbe(sc);
-			}, GUILayout.ExpandWidth(true));
-
-			if (GUILayout.Button(YanKLocalization.L("scPing", "Ping"),
-				EditorStyles.miniButton, GUILayout.Width(48)))
-			{
-				if (sc.reflectionProbe != null)
-					EditorGUIUtility.PingObject(sc.reflectionProbe);
-			}
-			EditorGUILayout.EndHorizontal();
-
-			if (_cubemaps.Count == 0)
-			{
-				EditorGUILayout.HelpBox(
-					YanKLocalization.L("scReflNoCubes",
-						"No Cubemaps found in Packages/com.yank.avatartoolbox/Runtime/Cubemaps. " +
-						"Drop HDRIs in that folder and set their Texture Shape to Cube."),
-					MessageType.Info);
-			}
-
-			float newIntensity = EditorGUILayout.Slider(
-				YanKLocalization.L("scReflIntensity", "Intensity"), sc.reflectionProbeIntensity, 0f, 4f);
-			if (!Mathf.Approximately(newIntensity, sc.reflectionProbeIntensity))
-			{
-				Undo.RecordObject(sc, "Reflection Intensity");
-				sc.reflectionProbeIntensity = newIntensity;
-				SceneControllerRig.ApplyReflectionProbe(sc);
-			}
+			// Kept: undo can switch the settings on again, and the next Disable needs it. Enable makes a new one.
 		}
 	}
 }
