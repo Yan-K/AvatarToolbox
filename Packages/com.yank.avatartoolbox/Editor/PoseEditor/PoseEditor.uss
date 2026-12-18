@@ -274,6 +274,11 @@
     display: flex;
 }
 
+/* Unity 2022.3 draws the type's picture in an empty field too, which leaves no room for the words. */
+.pe-field--none .unity-object-field-display__icon {
+    display: none;
+}
+
 .pe-character__mark {
     flex-shrink: 0;
     width: 12px;
@@ -612,6 +617,12 @@
     min-width: 60px;
     width: 60px;
     padding: 0;
+}
+
+/* In Unity 2022.3 it is three times too wide otherwise, with only X to be seen. */
+.pe-vector > .unity-base-field__input {
+    flex-basis: 0;
+    flex-shrink: 1;
 }
 
 /* ── From side to side, ground ── */
