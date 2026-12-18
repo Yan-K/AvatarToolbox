@@ -125,7 +125,8 @@ namespace YanK.PoseEditor
 
             // The strand as it was, swung around its root as a whole.
             Vector3 exact = way;
-            if (_held) way = Trail(way, far / length, kTurnover * gone);
+            // Two bones folded up can't be brought any further: they go with the hand as they are.
+            if (_held && last > 2) way = Trail(way, far / length, kTurnover * gone);
             _swing.Go(line, way, _held ? kTurnover * gone : -1f);
             var swing = _swing.Turn;
             Vector3 right = Vector3.Cross(line, Mathf.Abs(line.y) < 0.9f ? Vector3.up : Vector3.right).normalized, up = Vector3.Cross(right, line);
