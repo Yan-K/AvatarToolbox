@@ -15,6 +15,8 @@ namespace YanK.PoseEditor
         public int Side;
         /// <summary>0 … 3, or −1.</summary>
         public int Limb;
+        /// <summary>The same with all that belongs to an arm or leg: also the collarbone and the fingers.</summary>
+        public int Whole;
         /// <summary>A hand or foot.</summary>
         public bool End;
         /// <summary>The Move tool does something with it.</summary>
@@ -121,7 +123,7 @@ namespace YanK.PoseEditor
             bool trunk = bone == HumanBodyBones.Spine || bone == HumanBodyBones.Chest || bone == HumanBodyBones.UpperChest;
             return _byLink[link.Index] = new PoseNode
             {
-                Link = link, Bone = bone, Side = human ? Humanoid.SideOf(bone) : -1, Limb = limb, End = end, Movable = movable,
+                Link = link, Bone = bone, Side = human ? Humanoid.SideOf(bone) : -1, Limb = limb, Whole = human ? Rig.LimbOf(link) : -1, End = end, Movable = movable,
                 Kind = !human ? PoseKind.Extra : finger ? PoseKind.Finger : Humanoid.IsEye(bone) ? PoseKind.Eye : PoseKind.Body,
                 Key = end || bone == HumanBodyBones.Hips || bone == HumanBodyBones.Head || trunk && movable,
                 Thick = (finger ? 0.009f : ThickOf(bone)) * Rig.Scale,

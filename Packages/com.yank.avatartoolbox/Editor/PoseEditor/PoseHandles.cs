@@ -51,6 +51,10 @@ namespace YanK.PoseEditor
         private GizmoCamera _camera;
         private Vector2 _mouse;
         private int _hovered, _lastNearest, _version = 1;
+        /// <summary>The arm or leg the mouse is near, or −1.</summary>
+        private int _limb = -1;
+        /// <summary>Pixels: so near.</summary>
+        private const float kLimbNear = 14f;
 
         /// <summary>The page the window shows: with <see cref="PoseView.OnlyPage"/> only its part of the body has handles.</summary>
         public PosePage Page
@@ -134,12 +138,14 @@ namespace YanK.PoseEditor
             Watch(e);
             var active = _stage.Active;
             if (active == null) return;
+            int limb = _limb;
             switch (e.type)
             {
                 case EventType.Layout:
                 case EventType.MouseMove:
                     if (e.type == EventType.Layout && GUIUtility.hotControl == 0) active.Rig.RefreshGroups();
                     Measure(view, e);
+                    _limb = FindLimb(e, active);
                     if (Picks)
                     {
                         // Clicks beside a joint pick nothing else in the scene.
@@ -159,9 +165,13 @@ namespace YanK.PoseEditor
                 case EventType.ExecuteCommand:
                     Keys(view, active, e);
                     break;
+                case EventType.MouseLeaveWindow:
+                    // What was lit under it isn't any more.
+                    if (_limb >= 0) view.Repaint();
+                    break;
             }
             Mouse(view, e);
-            if (e.type == EventType.MouseMove && (HandleUtility.nearestControl != _lastNearest || PoseView.NearMouse > 0f))
+            if (e.type == EventType.MouseMove && (HandleUtility.nearestControl != _lastNearest || limb != _limb || PoseView.NearMouse > 0f))
             {
                 _lastNearest = HandleUtility.nearestControl;
                 view.Repaint();
@@ -297,6 +307,7 @@ namespace YanK.PoseEditor
             _camera = new GizmoCamera(eye.position, eye.right, eye.up, eye.forward, flat,
                 2f * (flat ? camera.orthographicSize : Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad)) / Mathf.Max(height, 1f), HandleUtility.WorldToGUIPoint(eye.position + eye.forward * 10f));
             _mouse = e.mousePosition;
+            _inside = new Rect(0f, 0f, camera.pixelWidth / EditorGUIUtility.pixelsPerPoint, height).Contains(_mouse);
 
             for (int i = _figures.Count - 1; i >= 0; i--)
             {
@@ -401,15 +412,45 @@ namespace YanK.PoseEditor
             return hand != null && lower != null && (hand.Gui - lower.Gui).magnitude > 70f;
         }
 
-        /// <summary>Which directions show: those of the limbs with something selected, or all.</summary>
-        private bool ShowsPointer(PoseActor actor, int limb)
+        /// <summary>How much the direction of an elbow or knee shows: that of a limb with something selected, less where the mouse is only near the limb. Or all.</summary>
+        private float ShowsPointer(PoseFigure figure, int limb)
         {
-            if (!Moves || PoseView.Pointers == PointerShow.Off || !OnPage(limb < 2 ? PosePage.Hands : PosePage.Body) && !OnPage(PosePage.Body)) return false;
-            if (PoseView.Pointers == PointerShow.Always || _held.Grip == Grip.Pointer && _held.Index == limb) return true;
-            foreach (int index in _stage.Selection)
-                if (index >= 0 && index < actor.Rig.Links.Count && actor.Rig.Links[index] is Link link && link.IsHuman && Humanoid.LimbOf(link.Bone) == limb) return true;
-            return false;
+            if (!Moves || PoseView.Pointers == PointerShow.Off || !OnPage(limb < 2 ? PosePage.Hands : PosePage.Body) && !OnPage(PosePage.Body)) return 0f;
+            if (PoseView.Pointers == PointerShow.Always || _held.Grip == Grip.Pointer && _held.Index == limb) return 1f;
+            for (int i = 0; i < _stage.Selection.Count; i++)
+                if (figure.NodeOf(_stage.Selection[i]) is PoseNode node && node.Whole == limb) return 1f;
+            return _limb == limb ? 0.6f : 0f;
         }
+
+        private bool _inside;
+
+        /// <summary>The mouse is over the view and holds nothing: what is near it may be lit.</summary>
+        private bool FreeMouse(Event e) => _inside && Picks && !e.alt && !PicksClothes && GUIUtility.hotControl == 0 && _held.Grip == Grip.None;
+
+        /// <summary>The limb the mouse is near, of two the nearer one; −1 for none. On its way to the diamond, and while that is held, it stays the same.</summary>
+        private int FindLimb(Event e, PoseActor actor)
+        {
+            if (_held.Grip != Grip.None && _limb >= 0 && _held.Id == IdOf(actor, kPointer + _limb)) return _limb;
+            if (!FreeMouse(e) || !Moves || PoseView.Pointers != PointerShow.Active || !(FigureFor(actor) is PoseFigure figure)) return -1;
+            if (_limb >= 0 && ShowsPointer(figure, _limb) > 0f && figure.PointerOf(actor, _limb, _version, out var pointer)
+                && Off(figure.ToWorld(pointer.Joint), DiamondOf(actor, figure, _limb, pointer)) <= kLimbNear) return _limb;
+            int near = -1;
+            float least = kLimbNear;
+            for (int limb = 0; limb < 4; limb++)
+            {
+                var l = Humanoid.Limbs[limb];
+                PoseNode upper = figure.NodeOf(l.Upper), lower = figure.NodeOf(l.Lower), end = figure.NodeOf(l.End);
+                if (upper == null || lower == null || end == null) continue;
+                float off = Mathf.Min(Off(upper.At, lower.At), Off(lower.At, end.At));
+                if (off > least) continue;
+                least = off;
+                near = limb;
+            }
+            return near;
+        }
+
+        /// <summary>How far the mouse is from a line in the scene, pixels.</summary>
+        private float Off(Vector3 a, Vector3 b) => _camera.Sees(a) && _camera.Sees(b) ? HandleMath.ToSegment(_mouse, _camera.ToGui(a), _camera.ToGui(b)) : float.MaxValue;
 
         private bool ShowsPins(int limb) => PoseView.Pins && (OnPage(PosePage.Body) || limb < 2 && OnPage(PosePage.Hands));
         private bool ShowsBody => PoseView.Body && (Moves || Turns) && OnPage(PosePage.Body);
@@ -464,8 +505,8 @@ namespace YanK.PoseEditor
             if (primary != null && Moves && primary.Movable && PoseView.Arrows) RegisterMove(primary.Handle, size, MoveAxes(active, primary), rings && Turns);
             if (rings) RegisterRings(active, primary, size);
             for (int limb = 0; limb < 4; limb++)
-                if (ShowsPointer(active, limb) && own.PointerOf(active, limb, _version, out var pointer) && Near(DiamondOf(own, pointer)) > 0f)
-                    HandleUtility.AddControl(IdOf(active, kPointer + limb), Mathf.Max(0f, (_mouse - _camera.ToGui(DiamondOf(own, pointer))).magnitude - kDiamond * PoseView.PointSize));
+                if (ShowsPointer(own, limb) > 0f && own.PointerOf(active, limb, _version, out var pointer) && DiamondOf(active, own, limb, pointer) is Vector3 diamond && Near(diamond) > 0f)
+                    HandleUtility.AddControl(IdOf(active, kPointer + limb), Mathf.Max(0f, (_mouse - _camera.ToGui(diamond)).magnitude - kDiamond * PoseView.PointSize));
             foreach (var node in own.Human) RegisterJoint(active, node, node != primary);
             foreach (var node in own.Extras) RegisterJoint(active, node, node != primary);
         }
@@ -545,6 +586,18 @@ namespace YanK.PoseEditor
             return _camera.Sees(at) && (_stage.Primary == PoseStage.EyeTarget || PoseView.EyeTarget && Near(at) > 0f && (OnPage(PosePage.Face) || OnPage(PosePage.Body)));
         }
 
-        private static Vector3 DiamondOf(PoseFigure figure, in LimbPointer pointer) => figure.ToWorld(pointer.Joint + pointer.Out * (pointer.Length * PoseView.PointerLength));
+        private Vector3 DiamondOf(PoseActor actor, PoseFigure figure, int limb, in LimbPointer pointer) => figure.ToWorld(pointer.Joint + pointer.Out * DiamondFar(actor, figure, limb, pointer));
+
+        /// <summary>
+        /// How far the diamond stands from the elbow or knee, metres in the avatar's space: by the limb's length. Where the arrows of
+        /// that joint show it stands beyond their tips, which would lie over it.
+        /// </summary>
+        private float DiamondFar(PoseActor actor, PoseFigure figure, int limb, in LimbPointer pointer)
+        {
+            if (_held.Grip == Grip.Pointer && _held.Index == limb && _held.Far > 0f) return _held.Far;
+            float far = pointer.Length * 0.35f;
+            if (!PoseView.Arrows || !(Primary(actor, figure) is PoseNode node) || node.Bone != Humanoid.Limbs[limb].Lower) return far;
+            return Mathf.Max(far, HandleSize(node.Handle) * (Turns && PoseView.Rings ? 1.95f : 1.45f) / figure.Unit);
+        }
     }
 }

@@ -239,8 +239,14 @@ namespace YanK.PoseEditor
         {
             if (ShowsBody) DrawBody(actor, figure);
             DrawEyeTarget(actor, figure);
+            DrawPrimary(actor, figure);
             for (int limb = 0; limb < 4; limb++)
-                if (ShowsPointer(actor, limb) && figure.PointerOf(actor, limb, _version, out var pointer)) DrawPointer(actor, figure, limb, pointer);
+                if (ShowsPointer(figure, limb) is float alpha && alpha > 0f && figure.PointerOf(actor, limb, _version, out var pointer)) DrawPointer(actor, figure, limb, pointer, alpha);
+        }
+
+        /// <summary>The arrows and rings of the joint picked last.</summary>
+        private void DrawPrimary(PoseActor actor, PoseFigure figure)
+        {
             if (!(Primary(actor, figure) is PoseNode node)) return;
             float size = HandleSize(node.Handle);
             bool rings = ShowsRings(node, out bool faint);
@@ -253,12 +259,12 @@ namespace YanK.PoseEditor
             }
         }
 
-        private void DrawPointer(PoseActor actor, PoseFigure figure, int limb, in LimbPointer pointer)
+        private void DrawPointer(PoseActor actor, PoseFigure figure, int limb, in LimbPointer pointer, float alpha)
         {
-            Vector3 joint = figure.ToWorld(pointer.Joint), at = DiamondOf(figure, pointer);
+            Vector3 joint = figure.ToWorld(pointer.Joint), at = DiamondOf(actor, figure, limb, pointer);
             if (!_camera.Sees(at)) return;
             bool held = _held.Grip == Grip.Pointer && _held.Index == limb, hovered = held || _hovered == IdOf(actor, kPointer + limb);
-            float alpha = hovered ? 1f : Near(at);
+            alpha = hovered ? 1f : alpha * Near(at);
             if (alpha <= 0f) return;
             var color = held ? PoseView.Selected : hovered ? Lit(PoseView.ColorOf(limb & 1)) : PoseView.ColorOf(limb & 1);
             _over.Line(joint, at, 3.4f * PoseView.LineWidth, Faded(kEdge, 0.6f * alpha));

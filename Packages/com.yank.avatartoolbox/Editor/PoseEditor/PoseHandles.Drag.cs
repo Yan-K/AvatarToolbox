@@ -31,7 +31,10 @@ namespace YanK.PoseEditor
             /// <summary>The line or plane it goes along, the last place of the mouse on it, and how far it has gone.</summary>
             public Vector3 Way, Last3, Gone;
             public TurnDrag Turn;
+            public SwivelDrag Swivel;
             public float Angle, LastAngle, StartAngle;
+            /// <summary>How far the diamond of an elbow's or knee's direction stood from it (<see cref="DiamondFar"/>); it stays there.</summary>
+            public float Far;
             public Quaternion Roll;
             /// <summary>The point asked for, to show when the joint didn't get there.</summary>
             public Vector3? Asked;
@@ -143,8 +146,10 @@ namespace YanK.PoseEditor
                         break;
                     }
                     _held.StartAngle = pointer.Angle;
-                    _held.Turn.Begin(ToAvatar(actor, ray), pointer.Joint, pointer.Axis, LookIn(actor, pointer.Joint), _camera.Orthographic, pointer.Out, pointer.Length * PoseView.PointerLength);
-                    _held.LastAngle = _held.Turn.AngleOf(ToAvatar(actor, ray));
+                    _held.Far = DiamondFar(actor, figure, index, pointer);
+                    Vector3 upper = actor.Rig[Humanoid.Limbs[index].Upper].position, middle = upper + pointer.Axis * Vector3.Dot(pointer.Joint - upper, pointer.Axis);
+                    _held.Swivel.Begin(ToAvatar(actor, ray), e.mousePosition, middle, pointer.Axis, LookIn(actor, middle), pointer.Joint - middle + pointer.Out * _held.Far,
+                        _camera.PixelAt(figure.ToWorld(middle)) / figure.Unit);
                     break;
                 case Grip.Body:
                     _held.From = figure.ToWorld(actor.BodyPoint);
@@ -294,7 +299,7 @@ namespace YanK.PoseEditor
             switch (_held.Grip)
             {
                 case Grip.Pointer:
-                    Wind(ToAvatar(actor, ray), speed);
+                    _held.Angle += _held.Swivel.By(ToAvatar(actor, ray), e.mousePosition) * speed;
                     break;
                 case Grip.Ring:
                 case Grip.BodyTurn:

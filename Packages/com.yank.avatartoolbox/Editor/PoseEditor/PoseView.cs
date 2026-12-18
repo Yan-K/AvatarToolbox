@@ -9,8 +9,8 @@ namespace YanK.PoseEditor
 {
     internal enum GizmoStyle { Lines, Bones, Capsules, Rings, Minimal }
 
-    /// <summary>When an elbow's or knee's direction handle shows: never, while a joint of its limb is selected, always.</summary>
-    internal enum PointerShow { Off, Selected, Always }
+    /// <summary>When an elbow's or knee's direction handle shows: never, while a joint of its arm or leg is selected or the mouse is near it, always.</summary>
+    internal enum PointerShow { Off, Active, Always }
     internal enum NameShow { Off, Hover, Always }
 
     /// <summary>What becomes of handles that lie behind something.</summary>
@@ -67,7 +67,7 @@ namespace YanK.PoseEditor
         private static readonly PoseToggle s_rings = Add(new PoseToggle(G.Show, "Rings", true, () => T("ypeShowRings", "Rotation Rings")));
         private static readonly PoseChoice s_pointers = Add(new PoseChoice(G.Show, "Pointers", 1, 3, () => T("ypeShowPointers", "Elbow / Knee Direction"), () => new[]
         {
-            T("ypeOff", "Off"), T("ypeSelectedLimb", "Selected Limb"), T("ypeAlways", "Always"),
+            T("ypeOff", "Off"), T("ypeActiveLimb", "Active Limb"), T("ypeAlways", "Always"),
         }));
         private static readonly PoseToggle s_body = Add(new PoseToggle(G.Show, "Body", true, () => T("ypeShowBody", "Whole Body Handle")));
         private static readonly PoseToggle s_pins = Add(new PoseToggle(G.Show, "Pins", true, () => T("ypeShowPins", "Pins")));
@@ -155,8 +155,7 @@ namespace YanK.PoseEditor
         public static bool Arrows => s_arrows.Value;
         public static bool Rings => s_rings.Value;
         public static PointerShow Pointers { get => (PointerShow)s_pointers.Value; set => s_pointers.Value = (int)value; }
-        /// <summary>Of the limb's length, from the elbow or knee.</summary>
-        public const float PointerLength = 0.35f;
+
         public static bool Body => s_body.Value;
         /// <summary>With several characters: the handle that moves them all.</summary>
         public static bool Everyone { get => s_everyone.Value; set => s_everyone.Value = value; }
