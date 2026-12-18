@@ -170,7 +170,9 @@ namespace YanK.PoseEditor
                     control = row;
                     break;
             }
-            return Line(setting.Label, control, () => !setting.IsDefault, _ => setting.Reset());
+            var line = Line(setting.Label, control, () => !setting.IsDefault, _ => setting.Reset());
+            _refresh += () => line.EnableInClassList("pe-hidden", PoseView.IsIdle(setting));
+            return line;
         }
 
         private VisualElement Line(PoseSwitch each)

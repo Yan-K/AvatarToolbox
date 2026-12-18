@@ -515,7 +515,7 @@ namespace YanK.PoseEditor
         private static float Bulge(double apart) => 0.64f * (float)Math.Sqrt(Math.Max(0.0, 1.0 - apart));
 
         /// <summary>From one side of a line toward another one, by no more than an angle (radians).</summary>
-        private static Vector3 Around(Vector3 from, Vector3 to, Vector3 line, float most)
+        internal static Vector3 Around(Vector3 from, Vector3 to, Vector3 line, float most)
         {
             float angle = Mathf.Atan2(Vector3.Dot(Vector3.Cross(from, to), line), Vector3.Dot(from, to));
             return (Quaternion.AngleAxis(Mathf.Clamp(angle, -most, most) * Mathf.Rad2Deg, line) * from).normalized;

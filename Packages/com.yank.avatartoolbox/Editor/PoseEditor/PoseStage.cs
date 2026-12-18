@@ -56,6 +56,9 @@ namespace YanK.PoseEditor
         /// <summary>How softly the extra bones bend when they are pulled: 0 … 1.</summary>
         public float Softness = 0.5f;
 
+        /// <summary>How far around the strands beside a pulled one go along: 0 only that one moves … 1 all of them, the farther ones less.</summary>
+        public float ChainsFollow = 0f;
+
         /// <summary>
         /// How far the neck and the head go along when the eyes look at something far aside, or are turned as a whole by hand: 0 not
         /// at all … 1. Back at 0 the heads are as they were posed.
