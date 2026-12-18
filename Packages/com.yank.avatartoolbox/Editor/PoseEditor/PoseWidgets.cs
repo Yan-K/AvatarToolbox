@@ -240,6 +240,7 @@ namespace YanK.PoseEditor
         private readonly TextField _number;
         private NumberStyle _style;
         private readonly VisualElement _left, _right;
+        private readonly Action<string> _typed;
         private bool _typing;
 
         /// <summary>The value the user wants, as a whole; then that the drag is over, or taken back.</summary>
@@ -285,12 +286,17 @@ namespace YanK.PoseEditor
             _number.RegisterCallback<FocusOutEvent>(_ =>
             {
                 _typing = false;
-                Write(_bar.Value);
+                // Not at once: Unity 2022.3 takes what was typed only after this, and would find the old number.
+                _number.schedule.Execute(() => Write(_bar.Value));
             });
             _number.RegisterValueChangedCallback(e =>
             {
                 // Only as it changed from what was shown: a number is rounded, and leaving the field must not round the value.
-                if (e.newValue == e.previousValue || !_style.Read(e.newValue, out float value)) return;
+                if (e.newValue != e.previousValue) _typed(e.newValue);
+            });
+            _typed = text =>
+            {
+                if (!_style.Read(text, out float value)) return;
                 float more = (max - min) * reach;
                 value = Mathf.Clamp(value, min - more, max + more);
                 if (!springs) _bar.Value = value;
@@ -298,7 +304,16 @@ namespace YanK.PoseEditor
                 Ended?.Invoke();
                 // The muscles' limits may have allowed less.
                 _number.SetValueWithoutNotify(_style.Write(_bar.Value));
-            });
+            };
+        }
+
+        /// <summary>
+        /// Takes at once what is typed, before a press on <paramref name="pressed"/> does anything. Its own event comes after that,
+        /// when the row may be for another joint, finger or clip already, or gone.
+        /// </summary>
+        public void Take(VisualElement pressed)
+        {
+            if (_typing && !_number.Contains(pressed) && _number.text != _number.value) _typed(_number.text);
         }
 
         /// <summary>The value to show; not while the user drags it.</summary>

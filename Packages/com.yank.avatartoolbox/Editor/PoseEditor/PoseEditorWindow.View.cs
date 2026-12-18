@@ -80,6 +80,9 @@ namespace YanK.PoseEditor
                 SetWide(e.newRect.width >= kWide);
                 FitFoot();
             });
+            // What is typed counts for what it was typed for, whatever this press chooses.
+            root.RegisterCallback<PointerDownEvent>(e =>
+                (root.focusController?.focusedElement as VisualElement)?.GetFirstAncestorOfType<PoseRow>()?.Take(e.target as VisualElement), TrickleDown.TrickleDown);
             RegisterDrops(root);
             RegisterCommands(root);
         }
