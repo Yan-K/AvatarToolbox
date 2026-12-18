@@ -33,7 +33,6 @@ namespace YanK
 		{
 			public string sourceName;      // Blendshape name from the animation clip
 			public int targetSlotIndex;    // -1 = ignore; otherwise index into `slots`
-			public float sourceValue;      // Cached sampled value (for display)
 		}
 
 		private const string GroupViewAllKey = "__VIEW_ALL__";

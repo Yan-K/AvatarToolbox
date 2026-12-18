@@ -7,10 +7,8 @@ using UnityEngine;
 namespace YanK
 {
 	/// <summary>
-	/// Shared localization helper usable from both EditorWindow and CustomEditor code.
-	/// Uses the same Resources/YATLocalization JSON files and the same EditorPrefs key
-	/// (`YAT_Language`) as <see cref="YanKEditorWindow"/>, so the language selection
-	/// stays in sync across all Yan-K Avatar Toolbox tools.
+	/// The texts of every Yan-K Avatar Toolbox tool, from the Resources/YATLocalization JSON files.
+	/// All tools share one language (the EditorPrefs key `YAT_Language`).
 	/// </summary>
 	public static class YanKLocalization
 	{

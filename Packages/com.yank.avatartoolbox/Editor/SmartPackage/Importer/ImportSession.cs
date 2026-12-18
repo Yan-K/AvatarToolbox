@@ -40,13 +40,9 @@ namespace YanK
 
 	public static class ImportSession
 	{
-		private static bool hasConflictWindowPosition;
-		private static Rect conflictWindowPosition;
-
 		public static void ResetConflictWindowPosition()
 		{
-			hasConflictWindowPosition = false;
-			conflictWindowPosition = default;
+			ConflictDecisionWindow.ResetPosition();
 		}
 
 		private static string L(string key, string defaultValue)
@@ -71,110 +67,6 @@ namespace YanK
 			if (path != root && !path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
 				return;
 			DeleteOwnedTree(path);
-		}
-
-		private enum ConflictDecision
-		{
-			Skip,
-			Overwrite,
-			SkipAll,
-			OverwriteAll
-		}
-
-		private sealed class ConflictDecisionWindow : EditorWindow
-		{
-			private string conflictMessage;
-			private ConflictDecision decision = ConflictDecision.Skip;
-			private Vector2 scroll;
-
-			public static ConflictDecision ShowDialog(string message)
-			{
-				ConflictDecisionWindow window = CreateInstance<ConflictDecisionWindow>();
-				window.titleContent = new GUIContent(L("yspConflictWindowTitle", "Smart Package Conflict"));
-				window.conflictMessage = message;
-				window.minSize = new Vector2(520f, 270f);
-				window.maxSize = new Vector2(760f, 420f);
-				if (hasConflictWindowPosition)
-				{
-					window.position = conflictWindowPosition;
-				}
-				else
-				{
-					Rect main = EditorGUIUtility.GetMainWindowPosition();
-					const float width = 640f;
-					const float height = 330f;
-					window.position = new Rect(
-						main.x + (main.width - width) * 0.5f,
-						main.y + (main.height - height) * 0.5f,
-						width,
-						height);
-				}
-				window.ShowModalUtility();
-				return window.decision;
-			}
-
-			private void OnGUI()
-			{
-				if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape)
-				{
-					Choose(ConflictDecision.Skip);
-					GUIUtility.ExitGUI();
-					return;
-				}
-
-				ConflictDecision? selected = null;
-
-				GUILayout.Space(8f);
-				EditorGUILayout.LabelField(L("yspConflictHeading", "Import conflict"), EditorStyles.boldLabel);
-				GUILayout.Space(4f);
-				scroll = EditorGUILayout.BeginScrollView(scroll, EditorStyles.helpBox);
-				EditorGUILayout.LabelField(conflictMessage ?? string.Empty, EditorStyles.wordWrappedLabel);
-				EditorGUILayout.EndScrollView();
-				GUILayout.Space(8f);
-
-				EditorGUILayout.LabelField(L("yspConflictThis", "This conflict"), EditorStyles.miniBoldLabel);
-				EditorGUILayout.BeginHorizontal();
-				if (GUILayout.Button(L("yspOverwrite", "Overwrite"), GUILayout.Height(28f)))
-					selected = ConflictDecision.Overwrite;
-				if (GUILayout.Button(L("yspSkip", "Skip"), GUILayout.Height(28f)))
-					selected = ConflictDecision.Skip;
-				EditorGUILayout.EndHorizontal();
-
-				EditorGUILayout.LabelField(L("yspConflictRemaining", "This and all remaining conflicts"), EditorStyles.miniBoldLabel);
-				EditorGUILayout.BeginHorizontal();
-				if (GUILayout.Button(L("yspOverwriteAll", "Overwrite All"), GUILayout.Height(28f)))
-					selected = ConflictDecision.OverwriteAll;
-				if (GUILayout.Button(L("yspSkipAll", "Skip All"), GUILayout.Height(28f)))
-					selected = ConflictDecision.SkipAll;
-				EditorGUILayout.EndHorizontal();
-				GUILayout.Space(8f);
-
-				if (selected.HasValue)
-				{
-					Choose(selected.Value);
-					GUIUtility.ExitGUI();
-				}
-			}
-
-			private void Choose(ConflictDecision selected)
-			{
-				decision = selected;
-				RememberPosition();
-				Close();
-			}
-
-			private void OnDisable()
-			{
-				RememberPosition();
-			}
-
-			private void RememberPosition()
-			{
-				if (position.width <= 0f || position.height <= 0f)
-					return;
-				conflictWindowPosition = position;
-				hasConflictWindowPosition = true;
-			}
 		}
 
 		public static ImportRunResult Apply(IEnumerable<LoadedPackage> packages, ConflictPolicy policy)

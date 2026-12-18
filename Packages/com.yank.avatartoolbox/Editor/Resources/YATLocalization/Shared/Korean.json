@@ -4,7 +4,6 @@
     "updateButton": "업데이트",
     "updateButtonTooltip": "새 버전을 사용할 수 있습니다. 클릭하여 다운로드 옵션을 확인하세요.",
     "updateDialogTitle": "업데이트 사용 가능",
-    "updateDownloadPrompt": "업데이트를 다운로드할 위치를 선택하세요:",
     "updateSourceBooth": "Booth",
     "updateSourceVcc": "VCC / ALCOM",
     "updateSourceGitHub": "GitHub",
@@ -18,5 +17,6 @@
     "unsavedSave": "씬에 저장",
     "unsavedRevert": "원래 값으로 되돌리기",
     "unsavedCancel": "취소",
-    "unsavedCloseMessage": "{0}에 저장되지 않은 편집이 있습니다. 저장(Save)하면 씬에 유지되고, 폐기(Discard)하면 원래 값으로 되돌립니다."
+    "unsavedCloseMessage": "{0}에 저장되지 않은 편집이 있습니다. 저장(Save)하면 씬에 유지되고, 폐기(Discard)하면 원래 값으로 되돌립니다.",
+    "uiDismiss": "닫기"
 }

@@ -17,12 +17,8 @@ namespace YanK
 		private AssetTypeFilter assetTypeFilter = new AssetTypeFilter();
 		private RegexExcluder excludeRegex;
 		private HashSet<string> excludeExtSet = new HashSet<string>();
-		private string[] missingDependencies = Array.Empty<string>();
-
-		private Vector2 sourcesScroll;
-		private Vector2 treeScroll;
-		private Vector2 sidebarScroll;
-		private Vector2 exportPreviewScroll;
+		// Not kept over a script reload, which loses the tree it belongs to.
+		[NonSerialized] private string[] missingDependencies = Array.Empty<string>();
 
 		private readonly Dictionary<PackageAssetNode, List<PackageAssetNode>> sortedChildrenCache
 			= new Dictionary<PackageAssetNode, List<PackageAssetNode>>();
@@ -65,8 +61,8 @@ namespace YanK
 		{
 			// After a domain reload (e.g. importing assets that contain scripts) Unity can
 			// restore the bool init flag as true while leaving non-serialized references
-			// like `settings` null. Re-run init in that case so DrawToolbar never
-			// dereferences a null settings — mirrors InitStyles' defensive guard.
+			// like `settings` null. Re-run init in that case so the options never
+			// dereference a null settings.
 			if (exporterInitialized && settings != null) return;
 			exporterInitialized = true;
 
@@ -114,6 +110,7 @@ namespace YanK
 		{
 			selectionStatsDirty = true;
 			exportPreviewDirty = true;
+			exportStates.Clear();
 		}
 
 		private void EnsureSelectionStats()
@@ -246,6 +243,7 @@ namespace YanK
 			RebuildSortedCache();
 			InvalidateVisibility();
 			MarkSelectionDirty();
+			RefreshExport();
 		}
 
 		private static IEnumerable<PackageAssetNode> EnumerateLeaves(PackageAssetNode node)
@@ -261,144 +259,7 @@ namespace YanK
 					yield return l;
 		}
 
-		// --- Tab entry point ---
-
-		private void DrawExporterTab()
-		{
-			EnsureExporterInit();
-
-			DrawToolbar();
-
-			DrawSources();
-
-			GUILayout.Space(4);
-
-			EditorGUILayout.BeginHorizontal();
-			DrawTreePanel();
-			DrawSidebar();
-			EditorGUILayout.EndHorizontal();
-
-			DrawExportLayoutPanel();
-
-			DrawFooter();
-		}
-
-		// --- Sources list (also drop target) ---
-
-		private void DrawSources()
-		{
-			Rect groupRect = EditorGUILayout.BeginVertical(EditorStyles.helpBox, GUILayout.MinHeight(60));
-
-			if (pendingRootPaths.Count == 0)
-			{
-				EditorGUILayout.LabelField(L("yspDropZone", "Drag assets / folders here"), centeredMessageStyle, GUILayout.MinHeight(50));
-			}
-			else
-			{
-				sourcesScroll = EditorGUILayout.BeginScrollView(sourcesScroll, GUILayout.MaxHeight(120));
-				int removeIndex = -1;
-				for (int i = 0; i < pendingRootPaths.Count; i++)
-				{
-					EditorGUILayout.BeginHorizontal();
-					if (GUILayout.Button("✕", EditorStyles.miniButton, GUILayout.Width(22)))
-						removeIndex = i;
-					EditorGUILayout.LabelField(pendingRootPaths[i], EditorStyles.miniLabel);
-					EditorGUILayout.EndHorizontal();
-				}
-				EditorGUILayout.EndScrollView();
-				if (removeIndex >= 0)
-				{
-					pendingRootPaths.RemoveAt(removeIndex);
-					ReloadFromSources();
-				}
-			}
-
-			EditorGUILayout.EndVertical();
-
-			HandleSourcesDrop(groupRect);
-		}
-
-		private void HandleSourcesDrop(Rect rect)
-		{
-			Event evt = Event.current;
-			if (!rect.Contains(evt.mousePosition)) return;
-
-			switch (evt.type)
-			{
-				case EventType.DragUpdated:
-					DragAndDrop.visualMode = DragAndDropVisualMode.Copy;
-					evt.Use();
-					break;
-				case EventType.DragPerform:
-					DragAndDrop.AcceptDrag();
-					bool added = false;
-					foreach (UnityEngine.Object obj in DragAndDrop.objectReferences)
-					{
-						string p = AssetDatabase.GetAssetPath(obj);
-						if (!string.IsNullOrEmpty(p) && !pendingRootPaths.Contains(p))
-						{
-							pendingRootPaths.Add(p);
-							added = true;
-						}
-					}
-					if (added)
-						ReloadFromSources();
-					evt.Use();
-					break;
-			}
-		}
-
-		// --- Toolbar ---
-
-		private void DrawToolbar()
-		{
-			EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
-
-			if (GUILayout.Button(L("yspAddSelection", "Add Selection"), EditorStyles.toolbarButton, GUILayout.Width(110)))
-			{
-				bool added = false;
-				foreach (UnityEngine.Object obj in Selection.objects)
-				{
-					string p = AssetDatabase.GetAssetPath(obj);
-					if (!string.IsNullOrEmpty(p) && !pendingRootPaths.Contains(p))
-					{
-						pendingRootPaths.Add(p);
-						added = true;
-					}
-				}
-				if (added) ReloadFromSources();
-			}
-			if (GUILayout.Button(L("yspClearSources", "Clear"), EditorStyles.toolbarButton, GUILayout.Width(60)))
-			{
-				pendingRootPaths.Clear();
-				ReloadFromSources();
-			}
-
-			GUILayout.FlexibleSpace();
-
-			if (GUILayout.Button(L("yspReload", "Reload"), EditorStyles.toolbarButton, GUILayout.Width(80)))
-				ReloadFromSources();
-			if (DrawColoredToolbarButton(L("yspExport", "Export…"), 90, YSP_AccentColor))
-				DoExport();
-
-			EditorGUILayout.EndHorizontal();
-		}
-
-		private static readonly Color YSP_AccentColor = new Color(0.88f, 0.54f, 0.17f, 1f);
-
-		internal bool DrawColoredToolbarButton(string label, float width)
-		{
-			return DrawColoredToolbarButton(label, width, YSP_AccentColor);
-		}
-
-		internal bool DrawColoredToolbarButton(string label, float width, Color color)
-		{
-			Color prev = GUI.backgroundColor;
-			GUI.backgroundColor = color;
-			bool clicked = GUILayout.Button(label, EditorStyles.toolbarButton, GUILayout.Width(width));
-			GUI.backgroundColor = prev;
-			return clicked;
-		}
+		// --- Selection ---
 
 		private void SetAllLeaves(bool value)
 		{
@@ -415,204 +276,6 @@ namespace YanK
 			foreach (PackageAssetNode c in node.Children)
 				RecomputeAllFromLeaves(c);
 			node.RecomputeFromChildren();
-		}
-
-		// --- Tree panel ---
-
-		private void DrawTreePanel()
-		{
-			EditorGUILayout.BeginVertical(EditorStyles.helpBox, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
-
-			if (rootNode == null || rootNode.Children.Count == 0)
-			{
-				EditorGUILayout.LabelField(L("yspTreeEmpty", "Drop assets above and click Reload."), centeredMessageStyle, GUILayout.MinHeight(160));
-				EditorGUILayout.EndVertical();
-				return;
-			}
-
-			treeScroll = EditorGUILayout.BeginScrollView(treeScroll);
-			DrawNode(rootNode, 0);
-			EditorGUILayout.EndScrollView();
-
-			EditorGUILayout.EndVertical();
-		}
-
-		// --- Sidebar ---
-
-		private void DrawSidebar()
-		{
-			EditorGUILayout.BeginVertical(EditorStyles.helpBox, GUILayout.Width(250));
-			sidebarScroll = EditorGUILayout.BeginScrollView(sidebarScroll);
-
-			// Select all / Deselect all (short labels to fit narrow sidebar)
-			EditorGUILayout.BeginHorizontal();
-			if (GUILayout.Button(L("yspSelectAllShort", "All"), EditorStyles.miniButtonLeft))
-				SetAllLeaves(true);
-			if (GUILayout.Button(L("yspDeselectAllShort", "None"), EditorStyles.miniButtonRight))
-				SetAllLeaves(false);
-			EditorGUILayout.EndHorizontal();
-
-			GUILayout.Space(6);
-
-			// Include Dependencies — toggling re-collects, so reload the tree immediately.
-			bool newIncludeDeps = EditorGUILayout.ToggleLeft(
-				new GUIContent(
-					L("yspIncludeDependencies", "Include Dependencies"),
-					L("yspIncludeDependenciesTip", "When on, automatically collect all assets referenced by your selection. When off, export only the assets you added.")),
-				settings.IncludeDependencies);
-			if (newIncludeDeps != settings.IncludeDependencies)
-			{
-				settings.IncludeDependencies = newIncludeDeps;
-				settings.Save();
-				ReloadFromSources();
-			}
-
-			// Search
-			EditorGUILayout.LabelField(L("yspSearch", "Search"), EditorStyles.boldLabel);
-			string newSearch = EditorGUILayout.TextField(settings.SearchText, searchFieldStyle);
-			if (newSearch != settings.SearchText)
-			{
-				settings.SearchText = newSearch;
-				InvalidateVisibility();
-			}
-
-			GUILayout.Space(6);
-
-			// Sort
-			EditorGUILayout.LabelField(L("yspSort", "Sort"), EditorStyles.boldLabel);
-			string[] sortLabels = {
-				L("yspSortName", "Name"),
-				L("yspSortSize", "Size"),
-				L("yspSortType", "Type")
-			};
-			ExporterSettings.SortMode newSort = (ExporterSettings.SortMode)EditorGUILayout.Popup((int)settings.Sort, sortLabels);
-			bool newAsc = EditorGUILayout.ToggleLeft(L("yspSortAscending", "Ascending"), settings.Ascending);
-			if (newSort != settings.Sort || newAsc != settings.Ascending)
-			{
-				settings.Sort = newSort;
-				settings.Ascending = newAsc;
-				settings.Save();
-				RebuildSortedCache();
-			}
-
-			GUILayout.Space(6);
-
-			// Exclude Extensions (hides matching leaves)
-			EditorGUILayout.BeginHorizontal();
-			EditorGUILayout.LabelField(L("yspExcludeExt", "Exclude Extensions"), EditorStyles.boldLabel);
-			if (GUILayout.Button("↺", EditorStyles.miniButton, GUILayout.Width(22)))
-			{
-				settings.ExcludeExtensionsRaw = ".cs,.shader";
-				settings.Save();
-				RebuildMatchers();
-			}
-			EditorGUILayout.EndHorizontal();
-			string newExt = EditorGUILayout.TextField(settings.ExcludeExtensionsRaw);
-			if (newExt != settings.ExcludeExtensionsRaw)
-			{
-				settings.ExcludeExtensionsRaw = newExt;
-				settings.Save();
-				RebuildMatchers();
-			}
-			EditorGUILayout.LabelField(string.Format(L("yspExcludedCount", "(excluded {0})"), excludedByExtCount), dimLabelStyle);
-
-			GUILayout.Space(6);
-
-			// Exclude Names (Regex)
-			EditorGUILayout.LabelField(L("yspExcludeNamesRegex", "Exclude Names (Regex)"), EditorStyles.boldLabel);
-			string newNames = EditorGUILayout.TextField(settings.ExcludeNamesRaw);
-			if (newNames != settings.ExcludeNamesRaw)
-			{
-				settings.ExcludeNamesRaw = newNames;
-				settings.Save();
-				RebuildMatchers();
-			}
-			EditorGUILayout.LabelField(string.Format(L("yspExcludedCount", "(excluded {0})"), excludedByRegexCount), dimLabelStyle);
-
-			GUILayout.Space(6);
-
-			// Type Filter (tri-state, uses cached counts)
-			EditorGUILayout.LabelField(L("yspTypeFilter", "Type Filter"), EditorStyles.boldLabel);
-			EnsureSelectionStats();
-			if (assetTypeFilter.Counts.Count == 0)
-			{
-				EditorGUILayout.LabelField(L("yspNoTypes", "(no types)"), dimLabelStyle);
-			}
-			else
-			{
-				List<string> keys = new List<string>(assetTypeFilter.Counts.Keys);
-				keys.Sort(StringComparer.OrdinalIgnoreCase);
-				foreach (string ext in keys)
-					DrawTypeFilterTriState(ext);
-			}
-
-			EditorGUILayout.EndScrollView();
-			EditorGUILayout.EndVertical();
-		}
-
-		private void DrawExportLayoutPanel()
-		{
-			GUILayout.Space(4);
-			EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-			EditorGUILayout.LabelField(L("yspExportLayout", "Export Layout"), EditorStyles.boldLabel);
-			string[] layoutLabels = {
-				L("yspCollectionKeepStructure", "Keep Structure"),
-				L("yspCollectionAutoOrganize", "Auto Organize"),
-				L("yspCollectionSingleFolder", "Single Folder")
-			};
-			FolderCollectionMode newMode = (FolderCollectionMode)GUILayout.Toolbar(
-				(int)settings.CollectionMode, layoutLabels, GUILayout.Height(22f));
-			if (newMode != settings.CollectionMode)
-			{
-				settings.CollectionMode = newMode;
-				settings.Save();
-				exportPreviewDirty = true;
-			}
-
-			if (settings.CollectionMode != FolderCollectionMode.KeepStructure)
-			{
-				GUILayout.Space(4);
-				EditorGUILayout.BeginHorizontal();
-				EditorGUILayout.LabelField(L("yspCollectionRoot", "Root folder name"), GUILayout.Width(130f));
-				string newRootName = EditorGUILayout.TextField(folderCollectionRootName);
-				if (newRootName != folderCollectionRootName)
-				{
-					folderCollectionRootName = newRootName;
-					exportPreviewDirty = true;
-				}
-				if (GUILayout.Button(L("yspRefreshPreview", "Refresh Preview"), GUILayout.Width(120f)))
-					exportPreviewDirty = true;
-				EditorGUILayout.EndHorizontal();
-
-				EnsureExportPreview();
-				EditorGUILayout.LabelField(
-					string.Format(L("yspPreviewCount", "{0} entries"), exportPreviewItems.Count),
-					EditorStyles.miniLabel);
-
-				exportPreviewScroll = EditorGUILayout.BeginScrollView(
-					exportPreviewScroll,
-					EditorStyles.helpBox,
-					GUILayout.MinHeight(70f),
-					GUILayout.MaxHeight(140f));
-				if (exportPreviewItems.Count == 0)
-				{
-					EditorGUILayout.LabelField(L("yspPreviewEmpty", "(no preview)"), centeredMessageStyle, GUILayout.MinHeight(48f));
-				}
-				else
-				{
-					for (int i = 0; i < exportPreviewItems.Count; i++)
-					{
-						ExportPreviewItem item = exportPreviewItems[i];
-						EditorGUILayout.SelectableLabel(
-							item.SourcePath + "  →  " + item.TargetPath,
-							EditorStyles.miniLabel,
-							GUILayout.Height(16f));
-					}
-				}
-				EditorGUILayout.EndScrollView();
-			}
-
-			EditorGUILayout.EndVertical();
 		}
 
 		private void EnsureExportPreview()
@@ -639,70 +302,6 @@ namespace YanK
 					TargetPath = remapper.Remap(leaf.FullPath)
 				});
 			}
-		}
-
-		private void DrawTypeFilterTriState(string ext)
-		{
-			int total = 0, checkedCount = 0;
-			if (cachedTypeCounts.TryGetValue(ext, out int[] arr))
-			{
-				total = arr[0];
-				checkedCount = arr[1];
-			}
-
-			bool all = total > 0 && checkedCount == total;
-			bool mixed = checkedCount > 0 && checkedCount < total;
-
-			EditorGUILayout.BeginHorizontal();
-			bool prevMixed = EditorGUI.showMixedValue;
-			EditorGUI.showMixedValue = mixed;
-			bool nv = EditorGUILayout.Toggle(all, GUILayout.Width(16));
-			EditorGUI.showMixedValue = prevMixed;
-			string label = (string.IsNullOrEmpty(ext) ? "(none)" : ext) + "  (" + checkedCount + " / " + total + ")";
-			GUILayout.Label(label);
-			EditorGUILayout.EndHorizontal();
-
-			if (nv != all)
-			{
-				bool value = nv;
-				foreach (PackageAssetNode leaf in EnumerateLeaves(rootNode))
-				{
-					string le = string.IsNullOrEmpty(leaf.Extension) ? "" : leaf.Extension.ToLowerInvariant();
-					if (le == ext) leaf.IsChecked = value;
-				}
-				if (rootNode != null) rootNode.RecomputeFromChildren();
-				MarkSelectionDirty();
-			}
-		}
-
-		// --- Footer ---
-
-		private void DrawFooter()
-		{
-			GUILayout.Space(2);
-			EditorGUILayout.BeginHorizontal(EditorStyles.helpBox);
-
-			EnsureSelectionStats();
-			float megabytes = cachedSelBytes / (1024f * 1024f);
-			string sizeText = megabytes.ToString("0.0") + " MB";
-			string footer = string.Format(
-				L("yspFooterStats", "Selected {0} / {1} — {2}"),
-				cachedSelCount, cachedTotalCount, sizeText);
-
-			EditorGUILayout.LabelField(footer);
-
-			GUILayout.FlexibleSpace();
-
-			if (missingDependencies != null && missingDependencies.Length > 0)
-			{
-				Color p2 = GUI.contentColor;
-				GUI.contentColor = Color.red;
-				EditorGUILayout.LabelField(string.Format(L("yspMissingDepCount", "Missing: {0}"), missingDependencies.Length),
-					GUILayout.Width(120));
-				GUI.contentColor = p2;
-			}
-
-			EditorGUILayout.EndHorizontal();
 		}
 
 		// --- Export ---

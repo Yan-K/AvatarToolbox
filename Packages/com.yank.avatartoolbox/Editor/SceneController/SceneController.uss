@@ -1,0 +1,63 @@
+/* What only Scene Controller has; the rest is in YanKUI.uss, loaded before this. Never give var() a fallback, see there. */
+
+/* The switch that is a block's title. */
+.ysc-check {
+    -unity-font-style: bold;
+}
+
+/* Beside it, at the end of the title. */
+.ysc-mode {
+    flex-shrink: 0;
+    width: 132px;
+    height: 18px;
+    margin: 0;
+}
+
+/* A button that takes the room in its line, with its text on the left: a camera, or what opens a list. */
+.ysc-wide {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    justify-content: flex-start;
+    overflow: hidden;
+}
+
+.ysc-wide > .yk-button__text {
+    flex-grow: 1;
+    min-width: 0;
+    -unity-text-align: middle-left;
+}
+
+.ysc-name {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    height: 21px;
+    margin: 0 0 0 4px;
+}
+
+/* As wide as the names of the rows below it. */
+.ysc-color {
+    flex-shrink: 0;
+    width: 112px;
+    height: 18px;
+    margin: 0 4px 0 0;
+}
+
+/* Buttons are as high as a row: they need some air above and below. */
+.ysc-spaced {
+    margin: 4px 0 3px 0;
+}
+
+.ysc-above {
+    margin-bottom: 3px;
+}
+
+.ysc-note {
+    margin: 2px 0 4px 0;
+    padding: 0;
+    white-space: normal;
+    opacity: 0.6;
+}

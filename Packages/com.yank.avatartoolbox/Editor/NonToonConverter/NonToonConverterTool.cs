@@ -7,20 +7,17 @@ namespace YanK
 	/// <summary>
 	/// Yan-K NonToon Converter — converts lilToon materials to lilxyzw NonToon / NonToonFur.
 	/// </summary>
-	public partial class NonToonConverterTool : YanKEditorWindow
+	public partial class NonToonConverterTool : YanKWindow
 	{
-		protected override string ToolTitleKey    => "ncTitle";
-		protected override string ToolTitleDefault => "Yan-K NonToon Converter";
+		protected override string ToolTitle => L("ncTitle", "Yan-K NonToon Converter");
+		protected override string TabIcon => "Shader Icon";
 
 		[MenuItem("Tools/Yan-K/NonToon Converter")]
-		public static void ShowWindow() =>
-			GetWindow<NonToonConverterTool>("Yan-K NonToon Converter");
+		public static void ShowWindow() => GetWindow<NonToonConverterTool>();
 
 		// ----- persistent simple fields -----
 
 		private readonly List<UnityEngine.Object> roots = new List<UnityEngine.Object>();
-		private Vector2 scrollPosition;
-		private Vector2 rootsScroll;
 		private bool   selectAll;
 		private string searchFilter = "";
 
@@ -29,22 +26,24 @@ namespace YanK
 		protected override void OnEnable()
 		{
 			base.OnEnable();
+			minSize = new Vector2(320f, 420f);
 			LoadOptions();
+			Selection.selectionChanged += RefreshAdd;
+			Undo.undoRedoPerformed += RefreshOutside;
+			EditorApplication.hierarchyChanged += RefreshOutside;
+			EditorApplication.projectChanged += RefreshOutside;
 		}
 
-		// ----- main GUI entry -----
-
-		private void OnGUI()
+		protected override void OnDisable()
 		{
-			InitStyles();
-			DrawHeader();
-			DrawControlPanel();
-			DrawStyledSeparator();
-
-			if (conversionSlots.Count > 0)
-				DrawMaterialList();
-			else
-				DrawEmptyState();
+			base.OnDisable();
+			Selection.selectionChanged -= RefreshAdd;
+			Undo.undoRedoPerformed -= RefreshOutside;
+			EditorApplication.hierarchyChanged -= RefreshOutside;
+			EditorApplication.projectChanged -= RefreshOutside;
 		}
+
+		// A material's shader can change in the Inspector without any of the events above.
+		private void OnFocus() => RefreshOutside();
 	}
 }

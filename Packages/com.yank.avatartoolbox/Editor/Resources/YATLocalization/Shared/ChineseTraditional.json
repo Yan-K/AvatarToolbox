@@ -4,7 +4,6 @@
     "updateButton": "更新",
     "updateButtonTooltip": "有新版本可用。點擊查看下載選項。",
     "updateDialogTitle": "有可用更新",
-    "updateDownloadPrompt": "請選擇更新的下載來源：",
     "updateSourceBooth": "Booth",
     "updateSourceVcc": "VCC / ALCOM",
     "updateSourceGitHub": "GitHub",
@@ -18,5 +17,6 @@
     "unsavedSave": "儲存到場景",
     "unsavedRevert": "還原為原始值",
     "unsavedCancel": "取消",
-    "unsavedCloseMessage": "{0} 有未儲存的編輯。儲存（Save）會保留在場景中；捨棄（Discard）會還原為原始值。"
+    "unsavedCloseMessage": "{0} 有未儲存的編輯。儲存（Save）會保留在場景中；捨棄（Discard）會還原為原始值。",
+    "uiDismiss": "關閉"
 }

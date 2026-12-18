@@ -1,69 +1,52 @@
+using System;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace YanK
 {
+	/// <summary>The Avatar page.</summary>
 	public partial class SceneControllerEditor
 	{
-		private void DrawAvatarSection()
+		private VisualElement BuildAvatar()
 		{
-			GUILayout.Space(4);
+			var reset = YanKUI.Flat("reset", () => Change("Reset Avatar Position", () => sc.ResetAvatarPosition()), L("scReset", "Reset Position"));
+			Follow(IsMoved, reset.SetEnabled);
 
-			using (new EditorGUI.DisabledScope(sc.avatarRoot == null))
+			var offset = new VisualElement();
+			offset.Add(Slide("Avatar Offset", L("scLeftRight", "Left / Right (X)"), -5f, 5f, 0f, () => sc.avatarOffset.x, v => sc.avatarOffset.x = v));
+			offset.Add(Slide("Avatar Offset", L("scUpDown", "Up / Down (Y)"), -5f, 5f, 0f, () => sc.avatarOffset.y, v => sc.avatarOffset.y = v));
+			offset.Add(Slide("Avatar Offset", L("scFrontBack", "Front / Back (Z)"), -5f, 5f, 0f, () => sc.avatarOffset.z, v => sc.avatarOffset.z = v));
+			Follow(() => !sc.autoMoveEnabled, offset.SetEnabled);
+
+			var auto = TitleCheck("Toggle Auto Move", L("scAutoMove", "Auto Move"), () => sc.autoMoveEnabled, on =>
 			{
-				using (new EditorGUI.DisabledScope(sc.autoMoveEnabled))
-				{
-					Vector3 newOffset = sc.avatarOffset;
-					newOffset.x = EditorGUILayout.Slider(YanKLocalization.L("scLeftRight", "Left / Right (X)"), sc.avatarOffset.x, -5f, 5f);
-					newOffset.y = EditorGUILayout.Slider(YanKLocalization.L("scUpDown", "Up / Down (Y)"), sc.avatarOffset.y, -5f, 5f);
-					newOffset.z = EditorGUILayout.Slider(YanKLocalization.L("scFrontBack", "Front / Back (Z)"), sc.avatarOffset.z, -5f, 5f);
+				sc.autoMoveEnabled = on;
+				if (!on) sc.avatarOffset = Vector3.zero;
+			});
+			// Not an EnumField: in 2022.3 it writes the names without spaces.
+			var modes = Enum.GetNames(typeof(AutoMoveMode)).Select(ObjectNames.NicifyVariableName).ToList();
+			var mode = new DropdownField(modes, 0);
+			mode.AddToClassList("ysc-mode");
+			mode.RegisterValueChangedCallback(e => Change("Change Auto Move Mode", () => sc.autoMoveMode = (AutoMoveMode)modes.IndexOf(e.newValue)));
+			Follow(() => (int)sc.autoMoveMode, now => mode.SetValueWithoutNotify(modes[now]));
 
-					if (newOffset != sc.avatarOffset)
-					{
-						Undo.RecordObject(sc, "Avatar Offset");
-						sc.avatarOffset = newOffset;
-					}
-				}
+			var path = new VisualElement();
+			path.Add(Slide("Auto Move Settings", L("scSpeed", "Speed"), 0f, 10f, 1f, () => sc.autoMoveSpeed, v => sc.autoMoveSpeed = v));
+			path.Add(Slide("Auto Move Settings", L("scRadius", "Radius / Amplitude"), 0f, 5f, 0.5f, () => sc.autoMoveRadius, v => sc.autoMoveRadius = v));
+			Follow(() => sc.autoMoveEnabled, path.SetEnabled);
 
-				GUILayout.Space(2);
-				if (GUILayout.Button(YanKLocalization.L("scReset", "Reset Position"), GUILayout.Height(22)))
-				{
-					Undo.RecordObject(sc, "Reset Avatar Position");
-					sc.ResetAvatarPosition();
-				}
-
-				YanKInspectorGUI.DrawStyledSeparator();
-
-				EditorGUILayout.BeginHorizontal();
-				bool newAuto = EditorGUILayout.ToggleLeft(
-					YanKLocalization.L("scAutoMove", "Auto Move"), sc.autoMoveEnabled, GUILayout.Width(120));
-				if (newAuto != sc.autoMoveEnabled)
-				{
-					Undo.RecordObject(sc, "Toggle Auto Move");
-					sc.autoMoveEnabled = newAuto;
-					if (!newAuto) sc.avatarOffset = Vector3.zero;
-				}
-				GUILayout.FlexibleSpace();
-				var newMode = (AutoMoveMode)EditorGUILayout.EnumPopup(sc.autoMoveMode, GUILayout.Width(140));
-				if (newMode != sc.autoMoveMode)
-				{
-					Undo.RecordObject(sc, "Change Auto Move Mode");
-					sc.autoMoveMode = newMode;
-				}
-				EditorGUILayout.EndHorizontal();
-
-				using (new EditorGUI.DisabledScope(!sc.autoMoveEnabled))
-				{
-					float spd = EditorGUILayout.Slider(YanKLocalization.L("scSpeed", "Speed"), sc.autoMoveSpeed, 0f, 10f);
-					float rad = EditorGUILayout.Slider(YanKLocalization.L("scRadius", "Radius / Amplitude"), sc.autoMoveRadius, 0f, 5f);
-					if (SceneControllerMath.Changed(spd, sc.autoMoveSpeed) || SceneControllerMath.Changed(rad, sc.autoMoveRadius))
-					{
-						Undo.RecordObject(sc, "Auto Move Settings");
-						sc.autoMoveSpeed = spd;
-						sc.autoMoveRadius = rad;
-					}
-				}
-			}
+			var page = Scroll(
+				YanKUI.Block(YanKUI.Title(L("scPosition", "Position"), reset), offset),
+				YanKUI.Block(YanKUI.Box("yk-title", auto, YanKUI.Space(), mode), path));
+			Follow(() => sc.avatarRoot != null, page.contentContainer.SetEnabled);
+			return page;
 		}
+
+		/// <summary>Whether a reset would do anything: it also stops Auto Move and takes the camera's pan back.</summary>
+		private bool IsMoved() =>
+			sc.autoMoveEnabled || sc.avatarOffset != Vector3.zero || sc.cameraPivotOffset != Vector3.zero ||
+			sc.avatarRoot != null && sc.avatarHomeCaptured && sc.avatarRoot.transform.position != sc.avatarHomePosition;
 	}
 }

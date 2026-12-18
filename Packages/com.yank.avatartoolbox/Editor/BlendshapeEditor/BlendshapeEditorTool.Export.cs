@@ -1,40 +1,30 @@
+using System;
 using UnityEngine;
+using UnityEngine.UIElements;
 using UnityEditor;
-using System.Collections.Generic;
 using System.IO;
 
 namespace YanK
 {
 	public partial class BlendshapeEditorTool
 	{
-		// Drawn as content inside DrawAnimationTab (no foldout, no outer GroupBox).
-		private void DrawExportContent()
+		[NonSerialized] private YanKChoice exportModes;
+
+		private VisualElement BuildExport()
 		{
-			// Exporting while previewing would capture preview values; lock it.
-			GUI.enabled = !inPreview;
-
-			int count = CountForExport(exportMode);
-			GUI.enabled = !inPreview && count > 0 && targetRenderer != null;
-			if (GUILayout.Button(L("bseExportButton", "Export..."), GUILayout.Height(24)))
-				ExportAnimationClip();
-			GUI.enabled = !inPreview;
-
-			GUILayout.Space(2);
-
-			string[] modeNames =
+			exportModes = new YanKChoice(
+				L("bseExportAll", "All"),
+				L("bseExportNonZero", "Non-Zero"),
+				L("bseExportModified", "Modified"),
+				L("bseCustomMode", "Custom"));
+			exportModes.At((int)ExportMode.CustomSelected).tooltip = L("bseExportCustomTip", "The ticked blendshapes.");
+			exportModes.Picked += index =>
 			{
-				L("bseExportAll", "All Blendshapes"),
-				L("bseExportNonZero", "Non-Zero Only"),
-				L("bseExportModified", "Modified Only"),
-				L("bseCustomMode", "Custom"),
+				exportMode = (ExportMode)index;
+				exportModes.Set(index);
+				RefreshFoot();
 			};
-			int current = (int)exportMode;
-			int newMode = GUILayout.Toolbar(current, modeNames, GUILayout.Height(22));
-			if (newMode != current) exportMode = (ExportMode)newMode;
-
-			EditorGUILayout.LabelField(string.Format(L("bseExportCount", "Blendshapes to export: {0}"), count), dimLabelStyle);
-
-			GUI.enabled = true;
+			return YanKUI.Line(exportModes);
 		}
 
 		private int CountForExport(ExportMode mode)

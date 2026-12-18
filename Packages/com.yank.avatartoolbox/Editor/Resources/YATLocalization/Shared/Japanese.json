@@ -4,7 +4,6 @@
     "updateButton": "更新",
     "updateButtonTooltip": "新しいバージョンがあります。クリックしてダウンロード方法を確認してください。",
     "updateDialogTitle": "アップデートがあります",
-    "updateDownloadPrompt": "アップデートのダウンロード先を選択してください：",
     "updateSourceBooth": "Booth",
     "updateSourceVcc": "VCC / ALCOM",
     "updateSourceGitHub": "GitHub",
@@ -18,5 +17,6 @@
     "unsavedSave": "シーンに保存",
     "unsavedRevert": "元の値に戻す",
     "unsavedCancel": "キャンセル",
-    "unsavedCloseMessage": "{0} に未保存の編集があります。保存（Save）するとシーンに残り、破棄（Discard）すると元の値に戻ります。"
+    "unsavedCloseMessage": "{0} に未保存の編集があります。保存（Save）するとシーンに残り、破棄（Discard）すると元の値に戻ります。",
+    "uiDismiss": "閉じる"
 }

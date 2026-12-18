@@ -43,7 +43,6 @@ namespace YanK
 		// ----- state -----
 
 		private ConverterOptions options;
-		private bool             advancedFoldout;
 		private OutputMode       outputMode;
 		private string           customOutputFolder = "";
 
@@ -56,7 +55,6 @@ namespace YanK
 		private const string NC_CopyZWrite         = "NC_CopyZWrite";
 		private const string NC_CopyBlend          = "NC_CopyBlend";
 		private const string NC_ForceRenderingMode = "NC_ForceRenderingMode";
-		private const string NC_AdvancedFoldout    = "NC_AdvancedFoldout";
 		private const string NC_OutputMode         = "NC_OutputMode";
 		private const string NC_OutputFolder       = "NC_OutputFolder";
 		private const string NC_BakeMainTex        = "NC_BakeMainTex";
@@ -83,8 +81,6 @@ namespace YanK
 			options.BakeEmission       = EditorPrefs.GetBool(NC_BakeEmission,       true);
 			options.BakeNormalMap      = EditorPrefs.GetBool(NC_BakeNormalMap,      true);
 			options.BakeMasks          = EditorPrefs.GetBool(NC_BakeMasks,          true);
-			// Default expanded
-			advancedFoldout            = EditorPrefs.GetBool(NC_AdvancedFoldout,    true);
 			outputMode                 = (OutputMode)EditorPrefs.GetInt(NC_OutputMode, 0);
 			customOutputFolder         = EditorPrefs.GetString(NC_OutputFolder, "");
 		}
@@ -96,7 +92,6 @@ namespace YanK
 		private void SetCopyZWrite(bool v)         { if (options.CopyZWrite == v) return; options.CopyZWrite = v; EditorPrefs.SetBool(NC_CopyZWrite, v); }
 		private void SetCopyBlend(bool v)          { if (options.CopyBlend == v) return; options.CopyBlend = v; EditorPrefs.SetBool(NC_CopyBlend, v); }
 		private void SetForceRenderingMode(ForceMode v) { if (options.ForceRenderingMode == v) return; options.ForceRenderingMode = v; EditorPrefs.SetInt(NC_ForceRenderingMode, (int)v); }
-		private void SetAdvancedFoldout(bool v)    { if (advancedFoldout == v) return; advancedFoldout = v; EditorPrefs.SetBool(NC_AdvancedFoldout, v); }
 		private void SetOutputMode(OutputMode v)   { if (outputMode == v) return; outputMode = v; EditorPrefs.SetInt(NC_OutputMode, (int)v); }
 		private void SetCustomOutputFolder(string v) { if (customOutputFolder == v) return; customOutputFolder = v; EditorPrefs.SetString(NC_OutputFolder, v); }
 		private void SetBakeMainTex(bool v)        { if (options.BakeMainTex == v) return; options.BakeMainTex = v; EditorPrefs.SetBool(NC_BakeMainTex, v); }

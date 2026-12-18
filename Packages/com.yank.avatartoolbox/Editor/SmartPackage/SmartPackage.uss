@@ -1,0 +1,299 @@
+/* What only Smart Package has; everything else is in YanKUI.uss. */
+
+/* ── Export: sources ── */
+
+.sp-sources {
+    align-items: flex-start;
+}
+
+.sp-source {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    height: 20px;
+}
+
+.sp-source > .yk-button {
+    height: 18px;
+}
+
+/* ── Export: page ── */
+
+/* The options come first, so on the right when both stand side by side. */
+.sp-page--wide {
+    flex-direction: row-reverse;
+}
+
+.sp-main {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    min-height: 0;
+}
+
+.sp-bar {
+    flex-shrink: 0;
+    padding: 0 8px 4px 8px;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--yk-border);
+}
+
+.sp-none {
+    flex-grow: 1;
+    margin: 0;
+    padding: 0;
+    opacity: 0.6;
+    -unity-text-align: middle-center;
+}
+
+.sp-options .yk-block {
+    padding: 4px 0;
+}
+
+.sp-options__scroll {
+    flex-shrink: 1;
+}
+
+.sp-page--wide > .sp-options {
+    width: 240px;
+    padding: 0 8px;
+    border-bottom-width: 0;
+    border-left-width: 1px;
+    border-left-color: var(--yk-border);
+}
+
+/* Beside the tree they are always open. */
+.sp-page--wide > .sp-options > .yk-title {
+    display: none;
+}
+
+.sp-page--wide > .sp-options > .yk-fold__body {
+    display: flex;
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-height: 0;
+}
+
+.sp-page--wide .sp-options__scroll {
+    flex-grow: 1;
+    flex-basis: 0;
+}
+
+/* Room by the length of each name. */
+.sp-options .yk-segment--wide > .yk-button {
+    flex-basis: auto;
+}
+
+.sp-field {
+    height: 20px;
+    margin: 0;
+}
+
+.sp-field__hint {
+    position: absolute;
+    left: 5px;
+    right: 4px;
+    top: 0;
+    bottom: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0.5;
+    -unity-text-align: middle-left;
+}
+
+.sp-count {
+    flex-shrink: 0;
+    margin: 0 0 0 4px;
+    padding: 0;
+    opacity: 0.6;
+}
+
+/* Some of a type's files are ticked. */
+.sp-chip--some {
+    border-color: rgb(76, 155, 232);
+}
+
+.sp-problem {
+    flex-shrink: 0;
+    margin: 0 0 0 4px;
+    padding: 0;
+    color: rgb(230, 160, 60);
+}
+
+.yk-light .sp-problem {
+    color: rgb(150, 90, 0);
+}
+
+/* ── Export: preview of the target paths ── */
+
+.sp-path {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    height: 20px;
+    padding: 0 8px;
+}
+
+/* The end of a path tells files apart, so the start is what is left out. What is left can come out
+   a little wider than measured: hence the room on the right. */
+.sp-path__part {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    margin: 0;
+    padding: 0 8px 0 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    -unity-text-overflow-position: start;
+}
+
+.sp-path > .yk-icon {
+    margin: 0 4px;
+    opacity: 0.6;
+}
+
+/* ── Rows of both trees ── */
+
+.sp-row {
+    height: 20px;
+    padding: 0 6px 0 4px;
+    border-left-width: 0;
+}
+
+/* The same in focus or not, and readable on it in both themes. */
+.sp-row.unity-collection-view__item--selected {
+    background-color: rgba(61, 122, 230, 0.3);
+    color: var(--unity-colors-default-text);
+}
+
+.sp-row--package {
+    background-color: var(--yk-panel);
+    border-bottom-width: 1px;
+    border-bottom-color: var(--yk-border);
+}
+
+.sp-row--package > .yk-name {
+    -unity-font-style: bold;
+}
+
+/* Gives way first, so that deep rows keep their box, name and badge in a narrow window. */
+.sp-row > .sp-row__indent {
+    flex-grow: 0;
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+.sp-row > .sp-row__fold {
+    width: 16px;
+    height: 18px;
+}
+
+.sp-row > .sp-row__fold--none {
+    visibility: hidden;
+}
+
+.sp-row > .yk-check {
+    width: 16px;
+    margin-right: 4px;
+}
+
+.sp-row > .sp-row__picture {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    margin-right: 4px;
+}
+
+.sp-row > .yk-name {
+    flex-basis: 0;
+    min-width: 36px;
+}
+
+.sp-row > .sp-row__count {
+    margin-left: 6px;
+    font-size: 11px;
+}
+
+.sp-row > .sp-row__close {
+    width: 18px;
+    height: 18px;
+    margin-left: 4px;
+}
+
+/* White on these is readable whatever the theme. */
+.sp-badge {
+    flex-shrink: 0;
+    height: 15px;
+    margin: 0 0 0 4px;
+    padding: 0 5px;
+    border-radius: 3px;
+    font-size: 10px;
+    white-space: nowrap;
+    color: rgb(255, 255, 255);
+    background-color: rgb(190, 44, 44);
+    -unity-text-align: middle-center;
+}
+
+.sp-badge--new {
+    background-color: rgb(46, 125, 50);
+}
+
+.sp-badge--identical {
+    background-color: rgb(40, 98, 185);
+}
+
+.sp-badge--update {
+    background-color: rgb(160, 90, 0);
+}
+
+/* ── Conflict and result windows ── */
+
+.sp-message {
+    margin: 0;
+    padding: 8px;
+    white-space: normal;
+}
+
+.sp-result {
+    flex-shrink: 0;
+    margin: 0 0 0 4px;
+    padding: 0;
+    -unity-font-style: bold;
+}
+
+.sp-failure {
+    flex-shrink: 0;
+    height: 50px;
+    padding: 3px 8px;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--yk-border);
+}
+
+.sp-failure__path {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    -unity-text-overflow-position: start;
+}
+
+/* Two lines; the rest is in its tooltip. */
+.sp-failure__reason {
+    flex-grow: 1;
+    flex-shrink: 1;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    white-space: normal;
+    font-size: 11px;
+    opacity: 0.75;
+}
