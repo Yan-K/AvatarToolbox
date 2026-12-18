@@ -16,8 +16,8 @@ namespace YanK.PoseEditor
     [Overlay(typeof(SceneView), "YanK.PoseEditor.Toolbar", "Pose Editor", true, defaultDockZone = DockZone.LeftColumn, defaultDockPosition = DockPosition.Bottom, defaultLayout = Layout.HorizontalToolbar)]
     internal sealed class PoseToolbar : ToolbarOverlay, ITransientOverlay
     {
-        /// <summary>The user's switch. Not among <see cref="PoseView.All"/>: no preset brings a closed toolbar back.</summary>
-        public static readonly PoseToggle Shown = new PoseToggle(PoseSettingGroup.Show, "SceneToolbar", true, () => T("ypeSceneToolbar", "Toolbar"));
+        /// <summary>The user's switch. Not among <see cref="PoseView.All"/>: <see cref="PoseView.ResetAll"/> doesn't bring a closed toolbar back.</summary>
+        public static readonly PoseToggle Shown = new PoseToggle(PoseSettingGroup.View, "SceneToolbar", true, () => T("ypeShowSceneToolbar", "Scene Toolbar"));
 
         public PoseToolbar() : base(PoseEditTool.Id, PoseModeTool.Id, PoseSymmetryTool.Id, PoseStartTool.Id, PoseOnlyTool.Id, PoseViewTool.Id) { }
 

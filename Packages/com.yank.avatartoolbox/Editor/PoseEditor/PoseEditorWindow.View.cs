@@ -163,7 +163,7 @@ namespace YanK.PoseEditor
         /// <summary>Gets the menus in place of the user, for tests: an open menu stops the whole editor.</summary>
         internal static Action<GenericMenu> MenuTaker = null;
 
-        private static void Drop(GenericMenu menu, VisualElement under) => Drop(menu, under.worldBound);
+        internal static void Drop(GenericMenu menu, VisualElement under) => Drop(menu, under.worldBound);
         private static void Drop(GenericMenu menu, Vector2 at) => Drop(menu, new Rect(at, Vector2.zero));
 
         private static void Drop(GenericMenu menu, Rect place)
@@ -227,7 +227,7 @@ namespace YanK.PoseEditor
             }
             else
             {
-                _viewPanel = new PoseViewPanel(_viewButton, OnlySwitch, StartSwitch);
+                _viewPanel = new PoseViewPanel(_viewButton, OnlySwitch);
                 _viewPanel.Closed += ToggleViewPanel;
                 rootVisualElement.Add(_viewPanel);
             }

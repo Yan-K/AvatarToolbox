@@ -9,7 +9,7 @@ using UnityEngine;
 namespace YanK.PoseEditor
 {
     /// <summary>Which joints of the extra bones show in the Scene view. First: the first of every chain, and all of those with something selected.</summary>
-    internal enum ExtraShow { Off, First, Selected, All }
+    internal enum ExtraShow { Off, First, All }
 
     /// <summary>Mesh: skinned by a mesh. Unused: no mesh has weights on it. Copy: an outfit's own hips, spine, arms …, which stand where the avatar's are.</summary>
     internal enum ExtraKind { Mesh, Unused, Copy }
@@ -532,7 +532,7 @@ namespace YanK.PoseEditor
         {
             var chain = link.Chain;
             if (chain == null || !chain.Shown || show == ExtraShow.Off) return false;
-            return show == ExtraShow.All || chain.Open || show == ExtraShow.First && chain.Bones[0] == link.Index;
+            return show == ExtraShow.All || chain.Open || chain.Bones[0] == link.Index;
         }
 
         /// <summary>The joints of several chains, for selecting them: the first joint of the last chain comes last, and so has the handles.</summary>

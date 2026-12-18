@@ -335,13 +335,13 @@ namespace YanK.PoseEditor
         }
 
         /// <summary>How much a joint shows where it is: 1, or less at the edge of the circle around the mouse.</summary>
-        private float Near(PoseNode node) => Near(node.Handle, node.Gui, node.Depth);
+        private float Near(PoseNode node) => Near(node.Handle, node.Gui);
 
-        private float Near(Vector3 at) => Near(at, _camera.ToGui(at), _camera.DepthOf(at));
+        private float Near(Vector3 at) => Near(at, _camera.ToGui(at));
 
-        private float Near(Vector3 at, Vector2 gui, float depth)
+        private float Near(Vector3 at, Vector2 gui)
         {
-            if (!_camera.Sees(at) || PoseView.FarCamera > 0f && depth > PoseView.FarCamera) return 0f;
+            if (!_camera.Sees(at)) return 0f;
             // All that the box goes over shows, also where the mouse isn't any more.
             return IsBoxing && PoseBox.Has(Box, gui) ? 1f : HandleMath.Nearness((gui - _mouse).magnitude, PoseView.NearMouse);
         }
@@ -382,7 +382,7 @@ namespace YanK.PoseEditor
         {
             switch (node.Kind)
             {
-                case PoseKind.Finger: return _fingers[node.Side] && OnPage(PosePage.Hands);
+                case PoseKind.Finger: return _fingers[node.Side];
                 case PoseKind.Eye: return PoseView.Joints && OnPage(PosePage.Face);
             }
             if (!PoseView.Joints) return false;
@@ -392,11 +392,11 @@ namespace YanK.PoseEditor
             return node.Bone == HumanBodyBones.Head || node.Bone == HumanBodyBones.Neck || node.Bone == HumanBodyBones.Jaw;
         }
 
-        /// <summary>Fingers only show where there is room for them, unless the user wants them always.</summary>
-        private static bool ShowsFingers(PoseFigure figure, int side)
+        /// <summary>Fingers only show where there is room for them, unless the user wants them always, and on the Body page only if they are to.</summary>
+        private bool ShowsFingers(PoseFigure figure, int side)
         {
-            if (!PoseView.Fingers) return false;
-            if (!PoseView.FingersAuto) return true;
+            if (!OnPage(PosePage.Hands) && !(_page == PosePage.Body && PoseView.BodyFingers)) return false;
+            if (!PoseView.HideSmall) return true;
             PoseNode hand = figure.Limbs[side], lower = figure.NodeOf(Humanoid.Limbs[side].Lower);
             return hand != null && lower != null && (hand.Gui - lower.Gui).magnitude > 70f;
         }

@@ -196,15 +196,13 @@ namespace YanK.PoseEditor
 
         // ── The menu of the toolbar ──
 
-        /// <summary>The looks and what shows; numbers and colours are in the eye's panel.</summary>
+        /// <summary>What the eye's panel always shows, and the extra bones; the rest is in the panel.</summary>
         internal void DropViewMenu(VisualElement under)
         {
             var menu = new GenericMenu();
-            foreach (var preset in PoseView.Presets) Add(menu, Item(string.Empty, preset.Name), preset.Apply);
-            menu.AddSeparator(string.Empty);
             foreach (var setting in PoseView.All)
             {
-                if (setting.Group != PoseSettingGroup.Style && setting.Group != PoseSettingGroup.Show) continue;
+                if (setting.Advanced && !PoseView.HasControl(setting)) continue;
                 if (setting is PoseToggle toggle) Add(menu, Item(string.Empty, toggle.Label), () => toggle.Value = !toggle.Value, true, toggle.Value);
                 else if (setting is PoseChoice choice)
                     for (int i = 0; i < choice.Names.Length; i++)
