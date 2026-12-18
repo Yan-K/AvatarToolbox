@@ -567,12 +567,8 @@ namespace YanK.PoseEditor
         private GenericMenu ExtraViewMenu()
         {
             var menu = new GenericMenu();
-            foreach (string key in new[] { "Extras", "ExtraAll", "ExtrasWorn" })
-            {
-                var toggle = (PoseToggle)Find(key);
-                if (key == "ExtrasWorn") menu.AddSeparator(string.Empty);
-                Add(menu, Item(toggle.Label), () => toggle.Value = !toggle.Value, true, toggle.Value);
-            }
+            var worn = (PoseToggle)Find("ExtrasWorn");
+            Add(menu, Item(worn.Label), () => worn.Value = !worn.Value, true, worn.Value);
             Add(menu, Item(T("ypeExtraForget", "Reset Shown Bones")), () => _groups.Forget(), _groups != null && !_groups.IsForgotten);
             return menu;
         }

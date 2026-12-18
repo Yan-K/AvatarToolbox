@@ -9,8 +9,8 @@ namespace YanK.PoseEditor
 {
     internal enum GizmoStyle { Lines, Bones, Capsules, Rings, Minimal }
 
-    /// <summary>When an elbow's or knee's direction handle shows: never, while a joint of its limb is selected, always.</summary>
-    internal enum PointerShow { Off, Selected, Always }
+    /// <summary>When an elbow's or knee's direction handle shows: never, while a joint of its arm or leg is selected or the mouse is near it, always.</summary>
+    internal enum PointerShow { Off, Active, Always }
     internal enum NameShow { Off, Hover, Always }
 
     /// <summary>What becomes of handles that lie behind something.</summary>
@@ -57,7 +57,7 @@ namespace YanK.PoseEditor
         private static readonly PoseSlider s_handleSize = Add(new PoseSlider(G.Look, "HandleSize", 1f, 0.4f, 2f, "×", () => T("ypeHandleSize", "Arrow and Ring Size")));
         private static readonly PoseSlider s_opacity = Add(new PoseSlider(G.Look, "Opacity", 100f, 10f, 100f, "%", () => T("ypeOpacity", "Opacity")));
         private static readonly PoseSlider s_coveredOpacity = Add(new PoseSlider(G.Look, "CoveredOpacity", 25f, 0f, 100f, "%", () => T("ypeOpacityBehind", "Opacity When Behind")));
-        private static readonly PoseSlider s_otherStrands = Later(new PoseSlider(G.Look, "OtherStrands", 25f, 0f, 100f, "%", () => T("ypeOtherStrands", "Other Strands")));
+        private static readonly PoseSlider s_otherStrands = Add(new PoseSlider(G.Look, "OtherStrands", 25f, 0f, 100f, "%", () => T("ypeOtherStrands", "Other Strands")));
         private static readonly PoseSlider s_nearMouse = Add(new PoseSlider(G.Look, "NearMouse", 0f, 0f, 400f, "px", () => T("ypeNearMouse", "Show Near Mouse")));
 
         // ── What shows ──
@@ -67,7 +67,7 @@ namespace YanK.PoseEditor
         private static readonly PoseToggle s_rings = Add(new PoseToggle(G.Show, "Rings", true, () => T("ypeShowRings", "Rotation Rings")));
         private static readonly PoseChoice s_pointers = Add(new PoseChoice(G.Show, "Pointers", 1, 3, () => T("ypeShowPointers", "Elbow / Knee Direction"), () => new[]
         {
-            T("ypeOff", "Off"), T("ypeSelectedLimb", "Selected Limb"), T("ypeAlways", "Always"),
+            T("ypeOff", "Off"), T("ypeActiveLimb", "Active Limb"), T("ypeAlways", "Always"),
         }));
         private static readonly PoseToggle s_body = Add(new PoseToggle(G.Show, "Body", true, () => T("ypeShowBody", "Whole Body Handle")));
         private static readonly PoseToggle s_pins = Add(new PoseToggle(G.Show, "Pins", true, () => T("ypeShowPins", "Pins")));
@@ -105,9 +105,9 @@ namespace YanK.PoseEditor
         private static readonly PoseSwatch s_left = Add(new PoseSwatch(G.Colors, "ColorLeft", 0x4C9BE8, () => T("ypeColorLeft", "Left"), Sides));
         private static readonly PoseSwatch s_right = Add(new PoseSwatch(G.Colors, "ColorRight", 0xEC7A6E, () => T("ypeColorRight", "Right"), Sides));
         private static readonly PoseSwatch s_middle = Add(new PoseSwatch(G.Colors, "ColorMiddle", 0xF0C45A, () => T("ypeColorMiddle", "Middle"), Sides));
-        private static readonly PoseToggle s_modeColors = Later(new PoseToggle(G.Colors, "ModeColors", true, () => T("ypeModeColors", "Color by IK / FK")));
-        private static readonly PoseSwatch s_ik = Later(new PoseSwatch(G.Colors, "ColorIk", 0x9CE63C, () => T("ypeIk", "IK"), Modes));
-        private static readonly PoseSwatch s_fk = Later(new PoseSwatch(G.Colors, "ColorFk", 0xE85CFF, () => T("ypeFk", "FK"), Modes));
+        private static readonly PoseToggle s_modeColors = Add(new PoseToggle(G.Colors, "ModeColors", true, () => T("ypeModeColors", "Color by IK / FK")));
+        private static readonly PoseSwatch s_ik = Add(new PoseSwatch(G.Colors, "ColorIk", 0x9CE63C, () => T("ypeIk", "IK"), Modes));
+        private static readonly PoseSwatch s_fk = Add(new PoseSwatch(G.Colors, "ColorFk", 0xE85CFF, () => T("ypeFk", "FK"), Modes));
         private static readonly PoseSwatch s_selected = Add(new PoseSwatch(G.Colors, "ColorSelected", 0xFFFFFF, () => T("ypeColorSelected", "Selected")));
         private static readonly PoseSwatch s_extra = Add(new PoseSwatch(G.Colors, "ColorExtra", 0x8CE094, () => T("ypeColorExtra", "Extra Bones")));
         private static readonly PoseSwatch[] s_actors =
@@ -129,11 +129,11 @@ namespace YanK.PoseEditor
         public static bool Joints { get => s_joints.Value; set => s_joints.Value = value; }
         /// <summary>The fingers have handles on the Body page too.</summary>
         public static bool BodyFingers { get => s_bodyFingers.Value; set => s_bodyFingers.Value = value; }
-        /// <summary>What has no room on the screen doesn't show: the fingers of a hand far away.</summary>
+        /// <summary>What has no room on the screen doesn't show: the fingers of a hand far away, strands a few pixels long, joints that would lie on each other.</summary>
         public static bool HideSmall { get => s_hideSmall.Value; set => s_hideSmall.Value = value; }
         /// <summary>The extra bones show at all.</summary>
         public static bool Extras { get => s_extras.Value; set => s_extras.Value = value; }
-        /// <summary>With <see cref="Extras"/>: all their joints, not just the first of each chain.</summary>
+        /// <summary>With <see cref="Extras"/>: all their joints, not just one of each chain.</summary>
         public static bool ExtraAll { get => s_extraAll.Value; set => s_extraAll.Value = value; }
         /// <summary>The two above as one.</summary>
         public static ExtraShow ExtraShow
@@ -155,8 +155,7 @@ namespace YanK.PoseEditor
         public static bool Arrows => s_arrows.Value;
         public static bool Rings => s_rings.Value;
         public static PointerShow Pointers { get => (PointerShow)s_pointers.Value; set => s_pointers.Value = (int)value; }
-        /// <summary>Of the limb's length, from the elbow or knee.</summary>
-        public const float PointerLength = 0.35f;
+
         public static bool Body => s_body.Value;
         /// <summary>With several characters: the handle that moves them all.</summary>
         public static bool Everyone { get => s_everyone.Value; set => s_everyone.Value = value; }
@@ -290,7 +289,5 @@ namespace YanK.PoseEditor
             return setting;
         }
 
-        /// <summary>An option nothing goes by yet: in no panel. Once something does, <see cref="Add"/> in its place.</summary>
-        private static TSetting Later<TSetting>(TSetting setting) where TSetting : PoseSetting => setting;
     }
 }

@@ -16,6 +16,8 @@ namespace YanK.PoseEditor
             public int Actor;
             /// <summary>The joint it belongs to, or −1.</summary>
             public int Link;
+            /// <summary>Pressed on nothing, but with a strand lit: the joint of it a click selects, or −1.</summary>
+            public int Beside;
             /// <summary>The mouse has gone far enough to mean it.</summary>
             public bool Moving;
             /// <summary>The click has had its effect at the press.</summary>
@@ -31,7 +33,10 @@ namespace YanK.PoseEditor
             /// <summary>The line or plane it goes along, the last place of the mouse on it, and how far it has gone.</summary>
             public Vector3 Way, Last3, Gone;
             public TurnDrag Turn;
+            public SwivelDrag Swivel;
             public float Angle, LastAngle, StartAngle;
+            /// <summary>How far the diamond of an elbow's or knee's direction stood from it (<see cref="DiamondFar"/>); it stays there.</summary>
+            public float Far;
             public Quaternion Roll;
             /// <summary>The point asked for, to show when the joint didn't get there.</summary>
             public Vector3? Asked;
@@ -95,14 +100,24 @@ namespace YanK.PoseEditor
             var grip = WhatIs(id, out var actor, out int index);
             if (grip == Grip.None || grip != Grip.Empty && actor == null) return;
             Measure(view, e);
+            int again = e.clickCount == 2 && HowOf(e) == Picking.Only && grip != Grip.Joint ? _strandPressed : -1;
+            if (again >= 0) grip = WhatIs(id = kDefaultId, out actor, out index);
+            int beside = grip != Grip.Empty ? -1 : again >= 0 ? again : _litNode?.Link.Index ?? -1;
+            _strandPressed = grip == Grip.Joint && actor == _stage.Active && !actor.Rig.Links[index].IsHuman ? index : beside;
             _held = new Held
             {
-                Grip = grip, Id = id, Index = index, Actor = actor != null ? actor.Id : -1, Link = -1, Pressed = e.mousePosition, Last = e.mousePosition,
+                Grip = grip, Id = id, Index = index, Actor = actor != null ? actor.Id : -1, Link = -1, Beside = beside, Pressed = e.mousePosition, Last = e.mousePosition,
                 Front = InternalEditorUtility.isApplicationActive, Turns = Turns || Tools.current == Tool.Move, Roll = Quaternion.identity, Axes = Quaternion.identity,
             };
             GUIUtility.hotControl = id;
             e.Use();
-            if (grip == Grip.Empty) return;
+            if (grip == Grip.Empty)
+            {
+                if (again < 0) return;
+                _stage.SelectChain(actor, again);
+                _held.Done = true;
+                return;
+            }
 
             var figure = FigureOf(actor);
             var ray = _camera.RayAt(e.mousePosition);
@@ -143,8 +158,10 @@ namespace YanK.PoseEditor
                         break;
                     }
                     _held.StartAngle = pointer.Angle;
-                    _held.Turn.Begin(ToAvatar(actor, ray), pointer.Joint, pointer.Axis, LookIn(actor, pointer.Joint), _camera.Orthographic, pointer.Out, pointer.Length * PoseView.PointerLength);
-                    _held.LastAngle = _held.Turn.AngleOf(ToAvatar(actor, ray));
+                    _held.Far = DiamondFar(actor, figure, index, pointer);
+                    Vector3 upper = actor.Rig[Humanoid.Limbs[index].Upper].position, middle = upper + pointer.Axis * Vector3.Dot(pointer.Joint - upper, pointer.Axis);
+                    _held.Swivel.Begin(ToAvatar(actor, ray), e.mousePosition, middle, pointer.Axis, LookIn(actor, middle), pointer.Joint - middle + pointer.Out * _held.Far,
+                        _camera.PixelAt(figure.ToWorld(middle)) / figure.Unit);
                     break;
                 case Grip.Body:
                     _held.From = figure.ToWorld(actor.BodyPoint);
@@ -257,16 +274,20 @@ namespace YanK.PoseEditor
             }
         }
 
-        /// <summary>The button came up where it went down.</summary>
+        /// <summary>
+        /// The button came up where it went down: with a strand lit there it is that one's joint. Beside everything it selects nothing;
+        /// with Shift or Ctrl, which only change what is selected, all stays.
+        /// </summary>
         private void Click(Event e)
         {
-            if (_held.Done || !(_stage.Find(_held.Actor) is PoseActor actor) || LinkHeld(actor) < 0) return;
-            _stage.Select(actor, LinkHeld(actor), EditorGUI.actionKey ? Picking.Toggle : e.shift ? Picking.Add : Picking.Only);
+            if (_held.Done) return;
+            if (_stage.Find(_held.Actor) is PoseActor actor && LinkHeld(actor) >= 0) _stage.Select(actor, LinkHeld(actor), HowOf(e));
+            else if (_held.Grip == Grip.Empty && _held.Id == kDefaultId && HowOf(e) == Picking.Only) _stage.ClearSelection();
         }
 
-        /// <summary>The link of the joint held, also by its pin; or −1.</summary>
-        private int LinkHeld(PoseActor actor) =>
-            _held.Grip == Grip.Joint ? _held.Index : _held.Grip == Grip.Pin ? actor.Rig.LinkOf(Humanoid.Limbs[_held.Index].End)?.Index ?? -1 : -1;
+        /// <summary>The link of the joint held, also by its pin, or beside its strand; or −1.</summary>
+        private int LinkHeld(PoseActor actor) => _held.Grip == Grip.Empty ? _held.Beside
+            : _held.Grip == Grip.Joint ? _held.Index : _held.Grip == Grip.Pin ? actor.Rig.LinkOf(Humanoid.Limbs[_held.Index].End)?.Index ?? -1 : -1;
 
         // ── Drag ──
 
@@ -293,7 +314,7 @@ namespace YanK.PoseEditor
             switch (_held.Grip)
             {
                 case Grip.Pointer:
-                    Wind(ToAvatar(actor, ray), speed);
+                    _held.Angle += _held.Swivel.By(ToAvatar(actor, ray), e.mousePosition) * speed;
                     break;
                 case Grip.Ring:
                 case Grip.BodyTurn:

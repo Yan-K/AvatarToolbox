@@ -497,8 +497,10 @@ namespace YanK.PoseEditor
         {
             if (!PointerOf(limb, out var was)) return;
             var l = Humanoid.Limbs[limb];
-            // A straight limb's doesn't stick out; taken as if by a tenth of its length, it turns with the drag instead of jumping there.
-            float sticks = Mathf.Max(Vector3.Dot(was.Joint - Rig[l.Upper].position, was.Out), was.Length * 0.1f);
+            // A straight limb's doesn't stick out; taken as if by three tenths of its length, it turns with the drag instead of jumping there.
+            // From a tenth on it is as far as it really is.
+            float sticks = Vector3.Dot(was.Joint - Rig[l.Upper].position, was.Out);
+            sticks = Mathf.Max(sticks, was.Length * 0.3f - sticks * 2f);
             Vector3 way = was.Out * sticks + Vector3.ProjectOnPlane(target - was.Joint, was.Axis);
             if (way.sqrMagnitude > 1e-6f) Point(limb, Solver.PointingTo(l, way), was.Angle);
         }

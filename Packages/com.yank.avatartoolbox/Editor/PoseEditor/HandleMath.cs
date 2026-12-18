@@ -187,14 +187,20 @@ namespace YanK.PoseEditor
 
         private static float Side(Vector2 point, Vector2 a, Vector2 b) => (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
 
+        /// <summary>
+        /// How little a strand of hair is meant, for the one with the least to be picked: pixels from the mouse, and up to 60 for one that
+        /// lies behind another. <paramref name="behind"/>: by how much, 1 is enough for all 60. <paramref name="kept"/>: it is the one now.
+        /// </summary>
+        public static float StrandScore(float off, float behind, bool kept) => off + 60f * Mathf.Clamp01(behind) - (kept ? 4f : 0f);
+
         /// <summary>1 near the mouse, 0 farther off than <paramref name="limit"/>, fading in between. No limit: always 1.</summary>
         public static float Nearness(float distance, float limit) => limit <= 0f ? 1f : Mathf.Clamp01((limit - distance) / (limit * 0.3f));
     }
 
     /// <summary>
-    /// The mouse as an angle around an axis: for rings and for the handle of an elbow's direction. Seen from the side, where
-    /// the circle is hardly more than a line, the mouse moves over a cylinder around the axis instead, on the side that was
-    /// grabbed. Which of both is decided at the start and stays so for the whole drag.
+    /// The mouse as an angle around an axis, for rings. Seen from the side, where the circle is hardly more than a line, the
+    /// mouse moves over a cylinder around the axis instead, on the side that was grabbed. Which of both is decided at the start
+    /// and stays so for the whole drag.
     /// </summary>
     internal struct TurnDrag
     {
@@ -266,5 +272,65 @@ namespace YanK.PoseEditor
             float shift = Mathf.Atan2(off, _far), angle = Mathf.Asin(Mathf.Min(1f, off * _far / Mathf.Sqrt(_far * _far + off * off)));
             return _back ? angle + shift : angle - shift;
         }
+    }
+
+    /// <summary>
+    /// The mouse as the angle of an elbow's or knee's direction. The elbow itself goes around the line from shoulder to hand, so the
+    /// circle of its handle has its middle on that line, and not in the elbow. What is grabbed never goes faster than the mouse, from
+    /// wherever it is seen: near the middle of the circle, where a pixel would be many degrees, it is slower.
+    /// </summary>
+    internal struct SwivelDrag
+    {
+        /// <summary>Pixels: a smaller circle turns as slowly as one of this size.</summary>
+        private const float kLeast = 60f;
+
+        private Vector3 _centre, _axis, _look, _side, _last;
+        private float _radius, _pixels;
+        private Vector2 _mouse;
+        private bool _flat, _back;
+
+        /// <summary>
+        /// <paramref name="centre"/>: on the axis. <paramref name="grabbed"/>: the way from there to what is dragged, across the axis.
+        /// <paramref name="look"/>: from the camera to the centre. <paramref name="pixel"/>: the length that covers a GUI pixel there.
+        /// </summary>
+        public void Begin(Ray ray, Vector2 mouse, Vector3 centre, Vector3 axis, Vector3 look, Vector3 grabbed, float pixel)
+        {
+            _centre = centre;
+            _axis = axis.normalized;
+            _look = look.normalized;
+            _radius = Mathf.Max(grabbed.magnitude, 1e-5f);
+            _pixels = Mathf.Max(_radius / Mathf.Max(pixel, 1e-9f), kLeast);
+            _mouse = mouse;
+            // Its circle is seen as one, or too much from its edge: then only what goes across the axis on the screen counts.
+            _flat = Mathf.Abs(Vector3.Dot(_axis, _look)) >= 0.5f;
+            _side = Vector3.Cross(_axis, -_look).normalized;
+            _back = Vector3.Dot(grabbed.normalized, _look) > 0.1f;
+            if (!Find(ray, out _last)) _last = _centre + grabbed;
+        }
+
+        /// <summary>Degrees since the last time.</summary>
+        public float By(Ray ray, Vector2 mouse)
+        {
+            // Where the mouse isn't on it, the next place that is counts from the last one that was.
+            if (!Find(ray, out var now)) return 0f;
+            // In short steps, so it makes no difference how many events the way came in: back along it ends where it began.
+            int steps = _flat ? Mathf.Clamp(Mathf.CeilToInt((now - _last).magnitude / _radius * 20f), 1, 64) : 1;
+            float most = (mouse - _mouse).magnitude / _pixels / steps, turned = 0f;
+            Vector3 from = _last - _centre, step = (now - _last) / steps;
+            for (int i = 0; i < steps; i++)
+            {
+                Vector3 to = from + step;
+                float turn = _flat
+                    ? HandleMath.AngleAround(from, to, _axis) * Mathf.Deg2Rad * Mathf.Min(1f, Mathf.Min(from.magnitude, to.magnitude) / _radius)
+                    : Vector3.Dot(step, _side) / _radius * (_back ? -1f : 1f);
+                turned += Mathf.Clamp(turn, -most, most);
+                from = to;
+            }
+            _last = now;
+            _mouse = mouse;
+            return turned * Mathf.Rad2Deg;
+        }
+
+        private bool Find(Ray ray, out Vector3 point) => HandleMath.OnPlane(ray, _centre, _flat ? _axis : _look, out point);
     }
 }

@@ -212,6 +212,7 @@ namespace YanK.PoseEditor
                 MakeButton(null, T("ypeFk", "FK"), () => Use(Tool.Rotate), T("ypeFkTip", "Turn joints. (E)")),
                 MakeButton(null, T("ypeBoth", "Both"), () => Use(Tool.Transform), T("ypeBothTip", "Both. (Y)")),
             };
+            for (int i = 0; i < 3; i++) _toolButtons[i].Add(new PoseModeMark(i));
             _symmetryButton = MakeButton("symmetry", T("ypeSymmetry", "Symmetry"), () => PoseView.Symmetry = !PoseView.Symmetry, T("ypeSymmetryTip", "The other arm or leg does the same."));
             Button camera = null;
             camera = MakeButton("camera", null, () => Drop(CameraMenu(), camera), T("ypeCameraTip", "Look from…"));
