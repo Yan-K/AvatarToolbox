@@ -1,0 +1,289 @@
+/* Never give var() a fallback: in Unity 2022.3 a variable that exists then resolves to nothing. */
+:root {
+    --pe-border: var(--unity-colors-default-border);
+    --pe-panel: var(--unity-colors-inspector_titlebar-background);
+    --pe-accent: var(--unity-colors-highlight-background);
+    --pe-accent-hover: rgb(58, 114, 176);
+}
+
+.pe-root {
+    flex-grow: 1;
+    overflow: hidden;
+}
+
+.pe-hidden {
+    display: none;
+}
+
+.pe-space {
+    flex-grow: 1;
+}
+
+.pe-row {
+    flex-direction: row;
+    align-items: center;
+    margin: 1px 0;
+}
+
+/* ── Header ── */
+
+.pe-header {
+    flex-shrink: 0;
+    padding: 6px 8px;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--pe-border);
+    background-color: var(--pe-panel);
+}
+
+.pe-field {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 0;
+}
+
+.pe-field > .unity-base-field__label {
+    min-width: 56px;
+    width: 56px;
+}
+
+/* The starts line up with the fields above them. */
+.pe-starts {
+    margin: 2px 0 0 58px;
+}
+
+.pe-message {
+    margin-top: 4px;
+    color: rgb(230, 160, 60);
+    white-space: normal;
+}
+
+/* ── Buttons ── */
+
+.pe-button {
+    flex-shrink: 1;
+    height: 20px;
+    margin: 0 4px 0 0;
+    padding: 0 7px;
+}
+
+.pe-save {
+    height: 24px;
+}
+
+.pe-button--grow {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+}
+
+.pe-button--last {
+    margin-right: 0;
+}
+
+.pe-on {
+    color: rgb(255, 255, 255);
+    background-color: var(--pe-accent);
+}
+
+.pe-on:hover {
+    background-color: var(--pe-accent-hover);
+}
+
+.pe-icon-button {
+    flex-shrink: 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    height: 20px;
+    margin: 0;
+    padding: 0 6px;
+}
+
+.pe-icon-button > Image {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+}
+
+.pe-icon-button > Label {
+    margin-left: 2px;
+    padding: 0;
+}
+
+.pe-segment {
+    flex-direction: row;
+    flex-shrink: 0;
+    margin: 0 8px;
+}
+
+.pe-segment > .pe-icon-button {
+    border-radius: 0;
+    border-right-width: 0;
+}
+
+.pe-segment > .pe-segment__first {
+    border-top-left-radius: 3px;
+    border-bottom-left-radius: 3px;
+}
+
+.pe-segment > .pe-segment__last {
+    border-right-width: 1px;
+    border-top-right-radius: 3px;
+    border-bottom-right-radius: 3px;
+}
+
+.pe-primary {
+    flex-shrink: 0;
+    min-width: 84px;
+    height: 24px;
+    margin: 0;
+    -unity-font-style: bold;
+    color: rgb(255, 255, 255);
+    background-color: var(--pe-accent);
+}
+
+.pe-primary:hover {
+    background-color: var(--pe-accent-hover);
+}
+
+.pe-primary:disabled {
+    color: rgba(255, 255, 255, 0.5);
+}
+
+/* ── Tools ── */
+
+.pe-tools {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    padding: 5px 8px;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--pe-border);
+}
+
+.pe-edit {
+    min-width: 44px;
+    height: 20px;
+    margin: 0;
+    -unity-font-style: bold;
+}
+
+/* ── Body ── */
+
+.pe-scroll {
+    flex-grow: 1;
+}
+
+.pe-picker {
+    align-items: center;
+    padding: 8px 0 6px 0;
+}
+
+.pe-section {
+    padding: 6px 8px;
+    border-top-width: 1px;
+    border-top-color: var(--pe-border);
+}
+
+.pe-title {
+    flex-grow: 1;
+    flex-shrink: 1;
+    overflow: hidden;
+    padding: 0;
+    -unity-font-style: bold;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* A title and three sliders: picking another bone moves nothing below. */
+.pe-selected {
+    min-height: 94px;
+}
+
+.pe-slider {
+    margin: 1px 0;
+}
+
+.pe-slider > .unity-base-field__label {
+    min-width: 76px;
+    width: 76px;
+}
+
+.pe-slider .unity-base-slider__text-field {
+    width: 44px;
+}
+
+/* Right hand, finger, left hand: as you face the avatar, like the body above. */
+.pe-hand-row {
+    flex-direction: row;
+    align-items: center;
+    height: 20px;
+}
+
+.pe-hand-row > Slider {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+    margin: 0;
+}
+
+.pe-hand-row > Label {
+    width: 56px;
+    -unity-text-align: middle-center;
+}
+
+.pe-hand-heads {
+    flex-direction: row;
+    margin-bottom: 3px;
+}
+
+.pe-hand-heads > Button {
+    flex-grow: 1;
+    flex-basis: 0;
+    height: 20px;
+    margin: 0;
+}
+
+.pe-eyes {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+}
+
+.pe-pad {
+    width: 132px;
+    height: 84px;
+    flex-shrink: 0;
+    margin-right: 10px;
+    border-width: 1px;
+    border-color: var(--pe-border);
+    border-radius: 3px;
+    background-color: var(--unity-colors-input_field-background);
+}
+
+/* ── Footer ── */
+
+.pe-footer {
+    flex-shrink: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 5px 8px 6px 8px;
+    border-top-width: 1px;
+    border-top-color: var(--pe-border);
+    background-color: var(--pe-panel);
+}
+
+.pe-footer__edits {
+    flex-direction: row;
+    flex-grow: 1;
+    margin: 1px 0;
+}
+
+.pe-footer__save {
+    flex-direction: row;
+    align-items: center;
+    margin: 1px 0;
+}

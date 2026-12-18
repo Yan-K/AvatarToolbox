@@ -23,10 +23,14 @@ namespace YanK
 			"BlendshapeEditor",
 			"SceneController",
 			"SmartPackage",
-			"NonToonConverter"
+			"NonToonConverter",
+			"PoseEditor"
 		};
 
 		internal const string LanguagePrefKey = "YAT_Language";
+
+		/// <summary>Another language was picked, in whichever tool. IMGUI tools see it when they draw; UI Toolkit ones rebuild on this.</summary>
+		public static event Action LanguageChanged;
 
 		private static readonly List<string> _languages = new List<string>();
 		private static Dictionary<string, string> _strings = new Dictionary<string, string>();
@@ -57,6 +61,7 @@ namespace YanK
 				_selectedIndex = value;
 				EditorPrefs.SetInt(LanguagePrefKey, _selectedIndex);
 				LoadStrings();
+				LanguageChanged?.Invoke();
 			}
 		}
 

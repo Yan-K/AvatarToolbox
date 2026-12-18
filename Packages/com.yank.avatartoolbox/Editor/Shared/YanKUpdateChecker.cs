@@ -10,8 +10,8 @@ namespace YanK
 	/// <summary>
 	/// Checks GitHub releases + the community VPM listing for a newer Yan-K Avatar Toolbox
 	/// version than the one currently installed, and drives the yellow "Update" button shown
-	/// in every Yan-K tool header (<see cref="YanKEditorWindow.DrawHeader"/> and
-	/// <see cref="YanKInspectorGUI.DrawHeaderRow"/>).
+	/// in every Yan-K tool header (<see cref="YanKEditorWindow.DrawHeader"/>,
+	/// <see cref="YanKInspectorGUI.DrawHeaderRow"/> and <see cref="YanKHeader"/>).
 	/// </summary>
 	public static class YanKUpdateChecker
 	{
@@ -30,6 +30,9 @@ namespace YanK
 		public enum CheckState { Idle, Checking, Done, Offline, Failed }
 
 		public static CheckState State { get; private set; } = CheckState.Idle;
+
+		/// <summary>A check finished or a version was skipped: ask <see cref="ShouldShowButton"/> again.</summary>
+		public static event Action Changed;
 
 		private static string _currentVersion;
 		private static string _latestVersion;
@@ -141,6 +144,7 @@ namespace YanK
 		{
 			if (string.IsNullOrEmpty(_latestVersion)) return;
 			EditorPrefs.SetString(PrefSkippedVersion, _latestVersion);
+			Changed?.Invoke();
 		}
 
 		/// <summary>Draws the yellow "Update" button; caller is responsible for gating with <see cref="ShouldShowButton"/>.</summary>
@@ -239,6 +243,7 @@ namespace YanK
 
 			// Repaint any open Yan-K windows so the button appears without needing user input.
 			InternalEditorUtility.RepaintAllViews();
+			Changed?.Invoke();
 		}
 
 		// ------------------------------------------------------------------
