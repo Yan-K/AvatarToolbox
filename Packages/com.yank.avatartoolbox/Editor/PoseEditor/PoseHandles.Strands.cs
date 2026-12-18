@@ -29,6 +29,7 @@ namespace YanK.PoseEditor
             {
                 bool open = strand.Chain.Open;
                 _strandOpen |= open;
+                strand.Chain.Follows = actor.FollowOf(strand.Chain);
                 strand.Here = shows != ExtraShow.Off && strand.Chain.Shown;
                 foreach (var node in strand.Nodes) node.Alpha = 0f;
                 if (!strand.Here && !open) continue;
@@ -71,7 +72,8 @@ namespace YanK.PoseEditor
         private static bool Crowded(PoseNode node, PoseNode before, PoseNode last) =>
             PoseView.HideSmall && before != null && node != last && ((node.Gui - before.Gui).sqrMagnitude < 81f || (node.Gui - last.Gui).sqrMagnitude < 81f);
 
-        private float Dimmed(PoseStrand strand) => _strandOpen && !strand.Chain.Open ? PoseView.OtherStrands : 1f;
+        /// <summary>Those that go along with the one that is pulled step back the less the farther they go.</summary>
+        private float Dimmed(PoseStrand strand) => _strandOpen && !strand.Chain.Open ? Mathf.Lerp(PoseView.OtherStrands, 1f, strand.Chain.Follows) : 1f;
 
         // ── The one under the mouse ──
 

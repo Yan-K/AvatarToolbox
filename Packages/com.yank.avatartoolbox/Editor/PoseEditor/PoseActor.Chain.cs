@@ -38,15 +38,17 @@ namespace YanK.PoseEditor
         {
             if (link.IsHuman) return HandleOf(link.Bone);
             if (link.Chain == null || link.IsBody) return link.Copy.position;
-            var pull = PullOf(link);
-            return pull.ByTip ? link.Copy.TransformPoint(pull.Tip) : link.Copy.position;
+            return HandleOf(link, PullOf(link));
         }
+
+        private static Vector3 HandleOf(Link link, Pull pull) => pull.ByTip ? link.Copy.TransformPoint(pull.Tip) : link.Copy.position;
 
         /// <summary>
         /// Moves a joint's handle to a point (avatar space). Extra bones: the strand bends from its root on, its bones stay as
         /// long as they are, and <see cref="PoseStage.Softness"/> says how it does so; further away than it is long, it points there.
         /// A strand that branches off another one bends by itself, and what hangs on the bones that turn goes along. With Symmetry
-        /// for the extra bones the strand on the other side bends like its mirror image.
+        /// for the extra bones the strand on the other side bends like its mirror image. With <see cref="PoseStage.ChainsFollow"/> those
+        /// beside it go along.
         /// </summary>
         public void Move(Link link, Vector3 target)
         {
@@ -57,19 +59,28 @@ namespace YanK.PoseEditor
                 return;
             }
             var pull = PullOf(link);
-            if (!Stage.GoesOn(this, "bend", link.Index)) pull.Chain.Release();
+            bool goesOn = Stage.GoesOn(this, "bend", link.Index);
             Begin("bend", link.Index);
-            if ((HandleOf(link) - target).sqrMagnitude > 1e-12f) Bend(link, pull, target);
+            if (!goesOn)
+            {
+                pull.Chain.Release();
+                FindNeighbours(link, pull);
+            }
+            if ((HandleOf(link) - target).sqrMagnitude > 1e-12f)
+            {
+                BendNeighbours(pull, target);
+                Bend(link, pull, target);
+            }
             Finish(-1, 0);
         }
 
-        /// <summary>Bends any strand, as it stands, so that the handle of its last joint comes to a target. Part of the edit under way.</summary>
-        private void Bend(Link link, Pull pull, Vector3 target)
+        /// <summary>Bends any strand, as it stands, so that the handle of its last joint comes to a target, and with Symmetry the one on the other side. Part of the edit under way.</summary>
+        private void Bend(Link link, Pull pull, Vector3 target, bool mirrors = true)
         {
             var chain = pull.Chain;
             chain.Clear();
             foreach (var each in pull.Turns) chain.Add(each.Copy.position);
-            chain.Add(HandleOf(link));
+            chain.Add(HandleOf(link, pull));
             chain.Reach(target, BodyBy(pull), Stage.Softness);
             for (int i = 0; i < pull.Turns.Count; i++)
             {
@@ -81,11 +92,12 @@ namespace YanK.PoseEditor
                     continue;
                 }
                 // The ones above have turned it along already.
-                Vector3 next = i + 1 < pull.Turns.Count ? pull.Turns[i + 1].Copy.position : HandleOf(link);
+                Vector3 next = i + 1 < pull.Turns.Count ? pull.Turns[i + 1].Copy.position : HandleOf(link, pull);
                 Vector3 was = (next - each.Copy.position).normalized, way = (chain[i + 1] - chain[i]).normalized;
                 if (was == Vector3.zero || way == Vector3.zero || (was - way).sqrMagnitude < 1e-13f) continue;
                 Put(each, Quaternion.FromToRotation(was, way) * each.Copy.rotation);
             }
+            if (!mirrors || !Stage.Symmetry || !Stage.SymmetryExtras) return;
             foreach (var each in pull.Turns)
                 if (Pose.IndexOf(each.Path) >= 0) TurnPartner(each, pull.Own);
         }
@@ -96,11 +108,12 @@ namespace YanK.PoseEditor
             return pull;
         }
 
-        private Pull FindPull(Link link)
+        /// <param name="top">Where the strand begins, or null: as high up as it goes.</param>
+        private Pull FindPull(Link link, Link top = null)
         {
             var pull = new Pull();
             var strand = Rig.ChainOf(link);
-            for (var each = link; each != null && strand.Contains(each.Index); each = each.Parent) pull.Turns.Add(each);
+            for (var each = link; each != null && strand.Contains(each.Index); each = each == top ? null : each.Parent) pull.Turns.Add(each);
             pull.Turns.Reverse();
             pull.ByTip = !strand.Exists(i => Rig.Links[i].Parent == link);
             if (pull.ByTip) pull.Works = FindTip(link, pull.Turns.Count > 1, out pull.Tip);
@@ -112,11 +125,18 @@ namespace YanK.PoseEditor
             foreach (var each in pull.Turns) pull.Own.Add(each.Index);
             pull.Body = pull.Turns.Count > 0 ? pull.Turns[0].Parent : null;
             while (pull.Body != null && !pull.Body.IsBody) pull.Body = pull.Body.Parent;
-            // Along an arm or a leg, or up the middle; not out to a leg from the hips, where a skirt hangs. The head ends there.
-            if (pull.Body != null && pull.Body.Bone != HumanBodyBones.Head)
-                foreach (var each in Rig.Links)
-                    if (each.IsBody && each.Parent == pull.Body && Rig.SideOf(each) == Rig.SideOf(pull.Body)) pull.Limbs.Add(each);
+            if (pull.Body != null) pull.Limbs.AddRange(LimbsOf(pull.Body));
             return pull;
+        }
+
+        /// <summary>The parts a part of the body goes on to: along an arm or a leg, or up the middle; not out to a leg from the hips, where a skirt hangs. The head ends there.</summary>
+        private List<Link> LimbsOf(Link body)
+        {
+            var limbs = new List<Link>();
+            if (body.Bone != HumanBodyBones.Head)
+                foreach (var each in Rig.Links)
+                    if (each.IsBody && each.Parent == body && Rig.SideOf(each) == Rig.SideOf(body)) limbs.Add(each);
+            return limbs;
         }
 
         /// <summary>The middle of the body where a strand hangs on it: of the bones there the point nearest to its root.</summary>

@@ -61,6 +61,8 @@ namespace YanK.PoseEditor
         public bool Shown;
         /// <summary>One of its joints is selected (<see cref="ExtraGroups.Mark"/>).</summary>
         public bool Open;
+        /// <summary>How far it goes along with the one that is being pulled, 0 … 1 (<see cref="PoseActor.FollowOf"/>).</summary>
+        public float Follows;
         /// <summary>The pose turns one of its bones (<see cref="ExtraGroups.ReadEdited"/>).</summary>
         public bool Edited;
     }
@@ -108,6 +110,30 @@ namespace YanK.PoseEditor
                 if (less.Length == name.Length || less.Length == 0) yield break;
                 yield return name = less;
             }
+        }
+
+        private static readonly Regex s_word = new Regex(@"[A-Z][a-z]{2,}|[a-z]{3,}|[A-Z]{3,}|[^\x00-\x7F]+", RegexOptions.Compiled);
+        private static readonly HashSet<string> s_places = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { "left", "right", "front", "back", "side", "top", "upper", "up", "lower", "low", "down", "middle", "mid", "center", "centre", "inner", "outer", "in", "out", "end", "root" };
+
+        /// <summary>
+        /// Whether two chains may be of one kind by their names: "Skirt_F_01" and "SkirtSide.L" are, "Skirt_F_01" and "Tail" aren't.
+        /// A name that only says where it is ("Front", "L_02") may be of any.
+        /// </summary>
+        public static bool IsAlike(ExtraChain a, ExtraChain b)
+        {
+            List<string> words = WordsOf(a.Name), others = WordsOf(b.Name);
+            // "skirtfront" and "skirtback" too.
+            return words.Count == 0 || others.Count == 0 || words.Exists(w => others.Exists(o => string.Equals(w, o, StringComparison.OrdinalIgnoreCase)
+                || w.Length >= 4 && o.Length >= 4 && string.Compare(w, 0, o, 0, 4, StringComparison.OrdinalIgnoreCase) == 0));
+        }
+
+        private static List<string> WordsOf(string name)
+        {
+            var words = new List<string>();
+            foreach (Match word in s_word.Matches(name))
+                if (!s_places.Contains(word.Value)) words.Add(word.Value);
+            return words;
         }
 
         // ── Copies of the body's own bones ──
