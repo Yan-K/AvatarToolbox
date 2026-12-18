@@ -19,7 +19,7 @@ namespace YanK.PoseEditor
         /// <summary>The user's switch. Not among <see cref="PoseView.All"/>: <see cref="PoseView.ResetAll"/> doesn't bring a closed toolbar back.</summary>
         public static readonly PoseToggle Shown = new PoseToggle(PoseSettingGroup.View, "SceneToolbar", true, () => T("ypeShowSceneToolbar", "Scene Toolbar"));
 
-        public PoseToolbar() : base(PoseEditTool.Id, PoseModeTool.Id, PoseSymmetryTool.Id, PoseStartTool.Id, PoseOnlyTool.Id, PoseViewTool.Id) { }
+        public PoseToolbar() : base(PoseEditTool.Id, PoseModeTool.Id, PoseSymmetryTool.Id, PoseResetTool.Id, PoseStartTool.Id, PoseOnlyTool.Id, PoseViewTool.Id) { }
 
         /// <summary>Asked by the Scene view with every event.</summary>
         public bool visible => Shown.Value && PoseEditorWindow.Editing != null;
@@ -40,37 +40,6 @@ namespace YanK.PoseEditor
                 PoseView.Changed -= refresh;
                 ToolManager.activeToolChanged -= refresh;
             });
-        }
-    }
-
-    /// <summary>
-    /// The colour of IK, of FK or of both along the lower edge of the button for it, in the window and in the Scene view: what the same
-    /// colour around the joints means. Not there while the joints don't have it.
-    /// </summary>
-    internal sealed class PoseModeMark : VisualElement
-    {
-        /// <param name="mode">0 IK, 1 FK, 2 both.</param>
-        public PoseModeMark(int mode)
-        {
-            pickingMode = PickingMode.Ignore;
-            style.position = Position.Absolute;
-            style.left = style.right = style.bottom = 0f;
-            style.height = 2f;
-            style.flexDirection = FlexDirection.Row;
-            for (int i = 0; i < 2; i++)
-                if (mode == i || mode == 2) Add(new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1f }, userData = i });
-            RegisterCallback<AttachToPanelEvent>(_ =>
-            {
-                PoseView.Changed += Refresh;
-                Refresh();
-            });
-            RegisterCallback<DetachFromPanelEvent>(_ => PoseView.Changed -= Refresh);
-        }
-
-        private void Refresh()
-        {
-            style.display = PoseView.ModeColors ? DisplayStyle.Flex : DisplayStyle.None;
-            foreach (var half in Children()) half.style.backgroundColor = (int)half.userData == 0 ? PoseView.ColorIk : PoseView.ColorFk;
         }
     }
 
@@ -177,7 +146,6 @@ namespace YanK.PoseEditor
             {
                 var tool = kTools[i];
                 Add(_modes[i] = new EditorToolbarToggle());
-                _modes[i].Add(new PoseModeMark(i));
                 _modes[i].RegisterValueChangedCallback(_ =>
                 {
                     Tools.current = tool;
@@ -200,6 +168,29 @@ namespace YanK.PoseEditor
         {
             if (_modes[i].text != text) _modes[i].text = text;
             _modes[i].tooltip = tip;
+        }
+    }
+
+    /// <summary>Back to one of the poses it can start in, all of it or a part: the window's menu.</summary>
+    [EditorToolbarElement(Id, typeof(SceneView))]
+    internal sealed class PoseResetTool : EditorToolbarDropdown
+    {
+        public const string Id = "YanK.PoseEditor.Toolbar/Reset";
+
+        public PoseResetTool()
+        {
+            // Its own picture would have to be a texture. Before the arrow.
+            var picture = new PoseIcon("reset", 16f);
+            picture.style.flexShrink = 0f;
+            picture.style.alignSelf = Align.Center;
+            Insert(0, picture);
+            clicked += () => PoseEditorWindow.Editing?.DropResetMenu(this);
+            PoseToolbar.Follow(this, () =>
+            {
+                tooltip = T("ypeReset", "Reset");
+                SetEnabled(PoseEditorWindow.Editing != null && PoseEditorWindow.Editing.CanReset);
+                picture.MarkDirtyRepaint();
+            });
         }
     }
 
