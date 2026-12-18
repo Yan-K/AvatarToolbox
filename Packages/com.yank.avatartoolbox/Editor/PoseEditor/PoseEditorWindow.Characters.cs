@@ -49,7 +49,7 @@ namespace YanK.PoseEditor
             // The one worked on stays in sight, whatever makes the row longer or shorter. The scroll view finds out first how far it goes.
             _characters.RegisterCallback<GeometryChangedEvent>(Follow);
             _characters.contentContainer.RegisterCallback<GeometryChangedEvent>(Follow);
-            _addButton = Flat("plus", () => SetAdding(true), T("ypeAddCharacterTip", "Add Character. Right-click: those in the scene"));
+            _addButton = Flat("plus", () => SetAdding(true), T("ypeAddCharacterTip", "Add Character. Right-click: those in the scene."));
             OnRight(_addButton, () => Drop(AddMenu(), _addButton));
             _viewButton = MakeButton(null, null, ToggleViewPanel, T("ypeViewTip", "What shows in the Scene view"));
             _viewButton.Add(Eye());
@@ -268,7 +268,7 @@ namespace YanK.PoseEditor
                 else
                 {
                     if (added) RefreshState();
-                    Say(T("ypeMissingAvatarTip", "Its avatar isn't in the scene."));
+                    Say(T("ypeMissingAvatarTip", "Its avatar isn't in the scene"));
                 }
                 return;
             }

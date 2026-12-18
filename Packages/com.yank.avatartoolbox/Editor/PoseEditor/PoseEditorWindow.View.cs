@@ -92,9 +92,10 @@ namespace YanK.PoseEditor
             foreach (var page in _pageViews) page.Wide = wide;
         }
 
-        /// <summary>All texts anew.</summary>
+        /// <summary>All texts anew. A problem was told in the language before.</summary>
         private void OnLanguage()
         {
+            _problem = null;
             if (IsBuilt) CreateGUI();
         }
 
@@ -200,9 +201,9 @@ namespace YanK.PoseEditor
             more = MakeButton("down", null, () => Drop(ResetMenu(), more), T("ypeResetPartsTip", "Reset to the loaded pose, or only a part"), 9f);
             more.AddToClassList("pe-segment__arrow");
             _starts = Segment(
-                MakeButton(null, T("ypeScene", "Scene"), () => Actor?.LoadScene(), T("ypeScenePoseTip", "Start from the avatar as it stands in the scene.")),
-                MakeButton(null, T("ypeBind", "Bind"), () => Actor?.LoadBind(), T("ypeBindPoseTip", "Start from the pose the meshes were skinned in.")),
-                MakeButton(null, T("ypeTPose", "T-Pose"), () => Actor?.LoadTPose(), T("ypeTPoseTip", "Start from the avatar asset's T-pose.")), more);
+                MakeButton(null, T("ypeScene", "Scene"), () => Actor?.LoadScene(), T("ypeScenePoseTip", "Start from the avatar as it stands in the scene")),
+                MakeButton(null, T("ypeBind", "Bind"), () => Actor?.LoadBind(), T("ypeBindPoseTip", "Start from the pose the meshes were skinned in")),
+                MakeButton(null, T("ypeTPose", "T-Pose"), () => Actor?.LoadTPose(), T("ypeTPoseTip", "Start from the avatar asset's T-Pose")), more);
             return Box("pe-line", _clipField, _frameBox, _starts);
         }
 
@@ -211,12 +212,12 @@ namespace YanK.PoseEditor
             _editButton = MakeButton("power", T("ypeEdit", "Edit"), () => SetEditing(_stage == null), T("ypeEditTip", "Pose the avatar in the Scene view. Off, it stands as in the scene."));
             _toolButtons = new[]
             {
-                MakeButton(null, T("ypeIk", "IK"), () => Use(Tool.Move), T("ypeIkTip", "Drag joints: hands, feet, elbows, knees, hips, chest, head, fingertips. (W)")),
-                MakeButton(null, T("ypeFk", "FK"), () => Use(Tool.Rotate), T("ypeFkTip", "Turn joints. (E)")),
-                MakeButton(null, T("ypeBoth", "Both"), () => Use(Tool.Transform), T("ypeBothTip", "Both. (Y)")),
+                MakeButton(null, T("ypeIk", "IK"), () => Use(Tool.Move), T("ypeIkTip", "Drag joints: hands, feet, elbows, knees, hips, chest, head, fingertips (W)")),
+                MakeButton(null, T("ypeFk", "FK"), () => Use(Tool.Rotate), T("ypeFkTip", "Turn joints (E)")),
+                MakeButton(null, T("ypeBoth", "Both"), () => Use(Tool.Transform), T("ypeBothTip", "Both (Y)")),
             };
             for (int i = 0; i < 3; i++) _toolButtons[i].Add(new PoseModeMark(i));
-            _symmetryButton = MakeButton("symmetry", T("ypeSymmetry", "Symmetry"), () => PoseView.Symmetry = !PoseView.Symmetry, T("ypeSymmetryTip", "The other arm or leg does the same."));
+            _symmetryButton = MakeButton("symmetry", T("ypeSymmetry", "Symmetry"), () => PoseView.Symmetry = !PoseView.Symmetry, T("ypeSymmetryTip", "The other arm or leg does the same"));
             Button camera = null;
             camera = MakeButton("camera", null, () => Drop(CameraMenu(), camera), T("ypeCameraTip", "Look from…"));
             camera.Add(Arrow());
@@ -283,12 +284,12 @@ namespace YanK.PoseEditor
             }
             else if (twice)
             {
-                _noticeText.text = T("ypeCountsTwice", "The clip includes the distance between characters: it counts twice.");
+                _noticeText.text = T("ypeCountsTwice", "The clip includes the distance between characters: it counts twice");
                 button.text = T("ypeCountOnce", "Count Once");
             }
             else if (lost)
             {
-                _noticeText.text = T("ypeLostPose", "The last pose wasn't saved.");
+                _noticeText.text = T("ypeLostPose", "The last pose wasn't saved");
                 button.text = T("ypeBringBack", "Bring Back");
             }
             _notice.tooltip = _problem ?? (_left is PoseAutosave.LeftOver over ? string.Join("\n", over.Names) : null);

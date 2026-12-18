@@ -161,12 +161,12 @@ namespace YanK.PoseEditor
         {
             _selectedDots = new SideDots();
             _selectedTitle = Text(null, "pe-title__text");
-            _selectedPin = Flat("pin", () => TogglePin(SelectedLimb), T("ypePinTip", "Keeps the hand or foot in place while the body moves."));
+            _selectedPin = Flat("pin", () => TogglePin(SelectedLimb), T("ypePinTip", "Keeps the hand or foot in place while the body moves"));
             _selectedFlat = Flat("ground", () =>
             {
                 if (SelectedLimb >= 2) Actor.FlattenFoot(SelectedLimb);
             }, T("ypeFlatFootTip", "Foot flat on the ground"));
-            _selectedReset = Flat("reset", () => Actor?.Reset(_stage.SelectedParts), T("ypeResetBoneTip", "Back to how it was loaded."));
+            _selectedReset = Flat("reset", () => Actor?.Reset(_stage.SelectedParts), T("ypeResetBoneTip", "Back to how it was loaded"));
             _selectedRows = Box("pe-selected__rows");
             _more = new PoseRow(new Label(T("ypeStart", "Start")), new Label(T("ypeMore", "More")), -1f, 1f, 0f, NumberStyle.Amount, true, true) { tooltip = T("ypeMoreTip", "Nearer to the loaded pose, or further away from it") };
             _more.AddToClassList("pe-more");
@@ -469,11 +469,11 @@ namespace YanK.PoseEditor
                 return button;
             }
 
-            var ground = MakeButton("ground", T("ypeGround", "Ground"), () => Actor?.Ground(), T("ypeGroundTip", "Puts the lowest part of the body on the ground."));
+            var ground = MakeButton("ground", T("ypeGround", "Ground"), () => Actor?.Ground(), T("ypeGroundTip", "Puts the lowest part of the body on the ground"));
             OnRight(ground, () => Drop(GroundMenu(), ground));
             _sideButtons = new[] { Side(1), Side(0) };
             return _toolsBlock = Block(Box("pe-tools", _sideButtons[0], _sideButtons[1],
-                MakeButton("symmetry", T("ypeMirror", "Mirror"), () => Actor?.Mirror(), T("ypeMirrorTip", "Turns the whole pose left to right.")), ground));
+                MakeButton("symmetry", T("ypeMirror", "Mirror"), () => Actor?.Mirror(), T("ypeMirrorTip", "Turns the whole pose left to right")), ground));
         }
 
         private GenericMenu GroundMenu()

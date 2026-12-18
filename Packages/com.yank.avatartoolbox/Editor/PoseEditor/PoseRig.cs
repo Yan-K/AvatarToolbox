@@ -83,9 +83,9 @@ namespace YanK.PoseEditor
         public static string Problem(Animator animator)
         {
             if (animator == null) return null;
-            if (EditorUtility.IsPersistent(animator)) return PoseText.T("ypeNotInScene", "Use an avatar in the scene.");
+            if (EditorUtility.IsPersistent(animator)) return PoseText.T("ypeNotInScene", "Use an avatar in the scene");
             bool human = animator.avatar != null && animator.avatar.isValid && animator.avatar.isHuman;
-            return human ? null : PoseText.T("ypeNotHumanoid", "The avatar has to be a Humanoid.");
+            return human ? null : PoseText.T("ypeNotHumanoid", "The avatar has to be a Humanoid");
         }
 
         private PoseRig(Animator animator)

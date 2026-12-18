@@ -173,7 +173,7 @@ namespace YanK.PoseEditor
                 _frames.Ended += _window.EndDrag;
                 // Its number is dragged too: that isn't for the order.
                 _frames.RegisterCallback<PointerDownEvent>(e => e.StopPropagation());
-                _mirror = Flat("symmetry", () => _window.MirrorMix(_index), T("ypeMixMirrorTip", "Takes the other pose left to right."));
+                _mirror = Flat("symmetry", () => _window.MirrorMix(_index), T("ypeMixMirrorTip", "Mirrors the pose that is mixed in"));
                 var remove = Flat("plus", () => _window.RemoveMix(_index), T("ypeRemove", "Remove"), 11f);
                 remove.AddToClassList("pe-notice__close");
                 foreach (var piece in new VisualElement[] { _name, _frames, _mirror, _amount, remove }) Add(piece);
@@ -258,7 +258,7 @@ namespace YanK.PoseEditor
             foreach (var clip in clips)
                 if (PoseSource.Of(Actor, clip) is PoseSource source) sources.Add(source);
                 else without.Add(clip.name);
-            Say(without.Count > 0 ? string.Format(T("ypeNoPoseToMix", "There is no pose in \"{0}\"."), string.Join("\", \"", without)) : null);
+            Say(without.Count > 0 ? string.Format(T("ypeNoPoseToMix", "No pose in: {0}"), string.Join(", ", without)) : null);
             AddSources(sources);
         }
 

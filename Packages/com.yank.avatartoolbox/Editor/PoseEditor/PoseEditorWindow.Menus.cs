@@ -130,7 +130,7 @@ namespace YanK.PoseEditor
 
         private void Paste(bool mirrored)
         {
-            if (_stage != null && !Comparing && !Dragging && !_stage.Paste(mirrored)) Say(T("ypeNothingCopied", "No pose was copied."));
+            if (_stage != null && !Comparing && !Dragging && !_stage.Paste(mirrored)) Say(T("ypeNothingCopied", "No pose was copied"));
         }
 
         private void Focus(Link link)

@@ -438,6 +438,12 @@
     -unity-font-style: bold;
 }
 
+/* Unity 6000.0 measures bold Chinese and Korean too narrow, and ends them in "…" where there is room. */
+.pe-tabs > .pe-tab > .pe-button__text {
+    overflow: visible;
+    text-overflow: clip;
+}
+
 .pe-light .pe-tabs > .pe-tab.pe-on {
     color: rgb(0, 0, 0);
     background-color: rgba(255, 255, 255, 0.4);
@@ -868,6 +874,7 @@
 .pe-foot__send > .pe-segment__first {
     flex-shrink: 1;
     min-width: 0;
+    padding: 0 5px;
     overflow: hidden;
 }
 
