@@ -12,6 +12,7 @@ namespace YanK.PoseEditor
     {
         private readonly Board _both, _left, _right;
         private Vector2 _leftGaze, _rightGaze;
+        private (Vector2 low, Vector2 high) _leftRange = (-Vector2.one, Vector2.one), _rightRange = (-Vector2.one, Vector2.one);
 
         /// <summary>
         /// One drag, or one arrow key held down: started, moved (read <see cref="Gaze"/>), ended. One step to undo.
@@ -33,7 +34,7 @@ namespace YanK.PoseEditor
             SetLinked(true);
         }
 
-        /// <summary>x to the avatar's right, y up, −1 … 1. Side −1: between the two.</summary>
+        /// <summary>x to the avatar's right, y up; −1 and 1 are the avatar's own limits. Side −1: between the two.</summary>
         public Vector2 Gaze(int side) => side == 0 ? _leftGaze : side == 1 ? _rightGaze : (_leftGaze + _rightGaze) / 2f;
 
         public void SetGaze(Vector2 left, Vector2 right)
@@ -41,6 +42,15 @@ namespace YanK.PoseEditor
             if (_leftGaze == left && _rightGaze == right) return;
             _leftGaze = left;
             _rightGaze = right;
+            foreach (var child in Children()) child.MarkDirtyRepaint();
+        }
+
+        /// <summary>How far each eye goes, in the same unit: what the edges of the boards are. The avatar's own limits show as a frame inside them.</summary>
+        public void SetRange((Vector2 low, Vector2 high) left, (Vector2 low, Vector2 high) right)
+        {
+            if (_leftRange == left && _rightRange == right) return;
+            _leftRange = left;
+            _rightRange = right;
             foreach (var child in Children()) child.MarkDirtyRepaint();
         }
 
@@ -63,7 +73,6 @@ namespace YanK.PoseEditor
 
         private void Move(int side, Vector2 gaze)
         {
-            gaze = new Vector2(Mathf.Clamp(gaze.x, -1f, 1f), Mathf.Clamp(gaze.y, -1f, 1f));
             SetGaze(side == 1 ? _leftGaze : gaze, side == 0 ? _rightGaze : gaze);
             Dragged?.Invoke(side);
         }
@@ -73,7 +82,9 @@ namespace YanK.PoseEditor
             private const float kEdge = 12f;
             private readonly GazeBoard _owner;
             private readonly int _side;
-            private Vector2 _last, _free, _leftFrom, _rightFrom;
+            private Vector2 _last, _leftFrom, _rightFrom;
+            /// <summary>Where the stick is dragged to, as <see cref="Place"/> has it, also past the edges.</summary>
+            private Vector2 _free;
             private int _pointer;
             private bool _hot, _dragging, _byKey;
 
@@ -109,18 +120,38 @@ namespace YanK.PoseEditor
             }
 
             private Vector2 Half => new Vector2(Mathf.Max(1f, contentRect.width / 2f - kEdge), Mathf.Max(1f, contentRect.height / 2f - kEdge));
-            private Vector2 Knob => contentRect.center - Vector2.Scale(Shown, Half);
+            private Vector2 Knob => PointOf(Place);
 
-            private Vector2 Shown
+            /// <summary>Where the stick is on the board: −1 … 1 from edge to edge, x to the avatar's right, y up.</summary>
+            private Vector2 Place => Inside(PlaceOf(_owner.Gaze(_side)));
+
+            /// <summary>Both eyes together go no further than either of them can.</summary>
+            private (Vector2 low, Vector2 high) Range
             {
                 get
                 {
-                    Vector2 gaze = _owner.Gaze(_side);
-                    return new Vector2(Mathf.Clamp(gaze.x, -1f, 1f), Mathf.Clamp(gaze.y, -1f, 1f));
+                    var (left, right) = (_owner._leftRange, _owner._rightRange);
+                    return _side == 0 ? left : _side == 1 ? right : (Vector2.Max(left.low, right.low), Vector2.Min(left.high, right.high));
                 }
             }
 
-            private Vector2 GazeAt(Vector2 at)
+            // Each way has a scale of its own, so that straight ahead is the middle.
+            private Vector2 PlaceOf(Vector2 gaze)
+            {
+                var (low, high) = Range;
+                return new Vector2(gaze.x / (gaze.x < 0f ? -low.x : high.x), gaze.y / (gaze.y < 0f ? -low.y : high.y));
+            }
+
+            private Vector2 GazeOf(Vector2 place)
+            {
+                var (low, high) = Range;
+                return new Vector2(place.x * (place.x < 0f ? -low.x : high.x), place.y * (place.y < 0f ? -low.y : high.y));
+            }
+
+            private static Vector2 Inside(Vector2 place) => new Vector2(Mathf.Clamp(place.x, -1f, 1f), Mathf.Clamp(place.y, -1f, 1f));
+            private Vector2 PointOf(Vector2 place) => contentRect.center - Vector2.Scale(place, Half);
+
+            private Vector2 PlaceAt(Vector2 at)
             {
                 Vector2 off = contentRect.center - at, half = Half;
                 return new Vector2(off.x / half.x, off.y / half.y);
@@ -149,8 +180,13 @@ namespace YanK.PoseEditor
                 // Off the stick, it jumps under the mouse; on it, it waits to be dragged.
                 if ((at - Knob).magnitude <= 10f) return;
                 Begin();
-                _free = GazeAt(at);
-                _owner.Move(_side, _free);
+                Put(PlaceAt(at));
+            }
+
+            private void Put(Vector2 place)
+            {
+                _free = place;
+                _owner.Move(_side, GazeOf(Inside(place)));
             }
 
             private void Drag(PointerMoveEvent e)
@@ -163,9 +199,9 @@ namespace YanK.PoseEditor
                 }
                 if (at == _last) return;
                 if (!_dragging) Begin();
-                _free += (GazeAt(at) - GazeAt(_last)) * (e.shiftKey ? 0.2f : 1f);
+                Vector2 by = (PlaceAt(at) - PlaceAt(_last)) * (e.shiftKey ? 0.2f : 1f);
                 _last = at;
-                _owner.Move(_side, _free);
+                Put(_free + by);
             }
 
             private void Key(KeyDownEvent e)
@@ -187,9 +223,7 @@ namespace YanK.PoseEditor
                         Begin();
                         _byKey = true;
                     }
-                    Vector2 to = _free - way * (e.shiftKey ? 0.01f : 0.05f);
-                    _free = new Vector2(Mathf.Clamp(to.x, -1f, 1f), Mathf.Clamp(to.y, -1f, 1f));
-                    _owner.Move(_side, _free);
+                    Put(Inside(_free - way * (e.shiftKey ? 0.01f : 0.05f)));
                 }
                 else if (IsDelete(e.keyCode)) _owner.Recenter(_side);
                 else return;
@@ -199,7 +233,7 @@ namespace YanK.PoseEditor
             private void Begin()
             {
                 _dragging = true;
-                _free = Shown;
+                _free = Place;
                 _leftFrom = _owner._leftGaze;
                 _rightFrom = _owner._rightGaze;
                 MarkDirtyRepaint();
@@ -235,13 +269,26 @@ namespace YanK.PoseEditor
                 Vector2 middle = new Vector2(Mathf.Round(r.center.x) + 0.5f, Mathf.Round(r.center.y) + 0.5f);
                 void Across(float x, Color color) => painter.Line(new Vector2(x, r.yMin + 5f), new Vector2(x, r.yMax - 5f), color, 1f);
                 void Along(float y, Color color) => painter.Line(new Vector2(r.xMin + 5f, y), new Vector2(r.xMax - 5f, y), color, 1f);
-                for (float t = 0.25f; t < 1f; t += 0.5f)
+                var (low, high) = Range;
+                bool past = low.x < -1f || low.y < -1f || high.x > 1f || high.y > 1f;
+                for (float t = 0.25f; t < 1f && !past; t += 0.5f)
                 {
                     Across(Mathf.Lerp(r.xMin, r.xMax, t), PoseColors.Grid);
                     Along(Mathf.Lerp(r.yMin, r.yMax, t), PoseColors.Grid);
                 }
                 Across(middle.x, PoseColors.Cross);
                 Along(middle.y, PoseColors.Cross);
+                if (past)
+                {
+                    // The avatar's own limits. As you face it, its right is on the left.
+                    Vector2 from = Whole(PointOf(Inside(PlaceOf(Vector2.one)))), to = Whole(PointOf(Inside(PlaceOf(-Vector2.one))));
+                    Vector2 Whole(Vector2 point) => new Vector2(Mathf.Round(point.x) + 0.5f, Mathf.Round(point.y) + 0.5f);
+                    void Side(float ax, float ay, float bx, float by) => painter.Line(new Vector2(ax, ay), new Vector2(bx, by), PoseColors.Cross, 1f);
+                    Side(from.x, from.y, to.x, from.y);
+                    Side(from.x, to.y, to.x, to.y);
+                    Side(from.x, from.y, from.x, to.y);
+                    Side(to.x, from.y, to.x, to.y);
+                }
 
                 Color color = PoseColors.Of(_side), stick = color;
                 stick.a = 0.6f;

@@ -132,7 +132,7 @@ namespace YanK.PoseEditor
         public Vector3 hips;
         public Quaternion hipsTurn = Quaternion.identity;
         public Pin[] pins = new Pin[4];
-        public bool aimEyes, edited;
+        public bool aimEyes, gazed, edited;
 
         public bool Shows
         {
@@ -153,7 +153,7 @@ namespace YanK.PoseEditor
 
         public void CopyFrom(PoseMix other)
         {
-            (on, hips, hipsTurn, aimEyes, edited) = (other.on, other.hips, other.hipsTurn, other.aimEyes, other.edited);
+            (on, hips, hipsTurn, aimEyes, gazed, edited) = (other.on, other.hips, other.hipsTurn, other.aimEyes, other.gazed, other.edited);
             from.CopyFrom(other.from);
             Array.Copy(other.pins, pins, 4);
             // Never the other one's own: each changes by itself from then on.
@@ -173,20 +173,20 @@ namespace YanK.PoseEditor
         public Pin[] pins = new Pin[4];
         public AnimationClip clip;
         public int frame;
-        public bool own, aimEyes;
+        public bool own, aimEyes, gazed;
 
         public void Take(PoseActorData data)
         {
             on = true;
             Copy(data.pose, pose, data.start, start, data.kept, kept, data.pins, pins);
-            (clip, frame, own, aimEyes) = (data.clip, data.frame, data.own, data.aimEyes);
+            (clip, frame, own, aimEyes, gazed) = (data.clip, data.frame, data.own, data.aimEyes, data.gazed);
         }
 
         public void GiveTo(PoseActorData data)
         {
             on = false;
             Copy(pose, data.pose, start, data.start, kept, data.kept, pins, data.pins);
-            (data.clip, data.frame, data.own, data.aimEyes) = (clip, frame, own, aimEyes);
+            (data.clip, data.frame, data.own, data.aimEyes, data.gazed) = (clip, frame, own, aimEyes, gazed);
             data.edited = true;
         }
 

@@ -45,7 +45,7 @@ namespace YanK.PoseEditor
         public readonly PoseSolver Solver;
         private readonly PoseData _from = new PoseData();
         private readonly Pin[] _pinsFrom = new Pin[4];
-        private (bool aims, EyeAim aim, Vector3 target, Transform item, int actor, bool edited, bool reset, bool lost) _restFrom;
+        private (bool aims, EyeAim aim, Vector3 target, Transform item, int actor, bool gazed, bool edited, bool reset, bool lost) _restFrom;
         private readonly PoseMix _mixFrom = new PoseMix();
         /// <summary>Where the collarbones leaned when the edit started (<see cref="PoseSolver.Lean"/>).</summary>
         private readonly Quaternion[] _lean = new Quaternion[2];
@@ -87,7 +87,7 @@ namespace YanK.PoseEditor
             if (!data.edited) data.saved.CopyFrom(data.pose);
             _from.CopyFrom(data.pose);
             Array.Copy(data.pins, _pinsFrom, 4);
-            _restFrom = (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.edited, data.reset, data.lost.on);
+            _restFrom = (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.gazed, data.edited, data.reset, data.lost.on);
             if (data.mix.on) _mixFrom.CopyFrom(data.mix);
             else _mixFrom.on = false;
         }
@@ -99,7 +99,7 @@ namespace YanK.PoseEditor
             if (data == null) return;
             data.pose.CopyFrom(_from);
             Array.Copy(_pinsFrom, data.pins, 4);
-            (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.edited, data.reset, data.lost.on) = _restFrom;
+            (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.gazed, data.edited, data.reset, data.lost.on) = _restFrom;
             if (_mixFrom.on) data.mix.CopyFrom(_mixFrom);
             else data.mix.End();
         }
@@ -204,13 +204,18 @@ namespace YanK.PoseEditor
         internal void SolveHead()
         {
             var data = Data;
-            if (!data.aimEyes)
+            if (!data.LeadsHead)
             {
                 // Without a target the head stays as it is.
                 data.pose.LetGo();
                 return;
             }
             if (Stage.HeadFollows <= 0f && !data.pose.IsLed) return;
+            if (!data.aimEyes)
+            {
+                Solver.LeadFree(data.pose, Stage.HeadFollows);
+                return;
+            }
             if (LookTarget(out Vector3 point)) data.eyeTarget = point;
             Solver.Lead(data.pose, data.eyeTarget, Stage.HeadFollows);
         }
@@ -255,7 +260,7 @@ namespace YanK.PoseEditor
             data.clip = clip;
             data.frame = frame;
             data.own = data.apart = false;
-            data.aimEyes = false;
+            data.aimEyes = data.gazed = false;
             data.edited = false;
             data.loaded = true;
             Rig.Set(Pose);
@@ -366,7 +371,7 @@ namespace YanK.PoseEditor
                 Pose.SetExtra(link.Path, link.Copy.localRotation.normalized);
                 return;
             }
-            if (Humanoid.IsEye(link.Bone)) Data.aimEyes = false;
+            if (Humanoid.IsEye(link.Bone)) Data.aimEyes = Data.gazed = false;
             Solver.Rotate(Pose, link.Bone, rotation);
         }
 
@@ -584,7 +589,7 @@ namespace YanK.PoseEditor
             Begin("muscle", muscle, "Pose");
             Solver.SetMuscle(Pose, muscle, value);
             var bone = Humanoid.BoneOf(muscle);
-            if (Humanoid.IsEye(bone)) Data.aimEyes = false;
+            if (Humanoid.IsEye(bone)) Data.aimEyes = Data.gazed = false;
             Finish(Humanoid.SideOf(muscle), Bit(Humanoid.LimbOf(bone)));
         }
 
@@ -666,13 +671,16 @@ namespace YanK.PoseEditor
             return false;
         }
 
-        /// <summary>The way both eyes look: x −1 … 1 to the avatar's right, y up.</summary>
+        /// <summary>The way both eyes look: x to the avatar's right, y up; −1 and 1 are the avatar's own limits.</summary>
         public Vector2 Gaze => PoseSolver.GazeOf(Pose);
 
         /// <summary>The way one eye looks: 0 left, 1 right.</summary>
         public Vector2 GazeOf(int side) => PoseSolver.GazeOf(Pose, side);
 
-        /// <summary>Turns both eyes, and lets go of their target.</summary>
+        /// <summary>How far that eye can be turned: no further than its limits while those are kept.</summary>
+        public (Vector2 low, Vector2 high) GazeRange(int side) => Solver.GazeRange(side);
+
+        /// <summary>Turns both eyes, and lets go of their target. The head goes along if it follows them.</summary>
         public void SetGaze(Vector2 way) => SetGaze(-1, way);
 
         /// <summary>Turns one eye (0 left, 1 right) or with −1 both, and lets go of their target.</summary>
@@ -683,6 +691,7 @@ namespace YanK.PoseEditor
             else PoseSolver.Gaze(Pose, side, way);
             Rig.Settle(Pose, Rig.Hips.position, Rig.Hips.rotation);
             Data.aimEyes = false;
+            Data.gazed = true;
             Finish(-1, 0);
         }
 
@@ -716,11 +725,21 @@ namespace YanK.PoseEditor
             Begin("aim", 0, "Eye Target");
             var data = Data;
             data.aimEyes = on;
+            data.gazed = false;
             data.eyeAim = aim;
             data.eyeObject = target;
             data.eyeActor = actor;
             if (on && aim == EyeAim.Point) data.eyeTarget = Solver.Look().GetPoint(0.6f * Rig.Scale);
             Finish(-1, 0);
+            Stage.End();
+        }
+
+        /// <summary>The eyes stay on the point their target is at now, whatever it does from then on, and wherever the character moves or turns. One Undo step.</summary>
+        public void FixEyeTarget()
+        {
+            if (!(EyePoint is Vector3 point)) return;
+            Stage.End();
+            MoveEyeTarget(point);
             Stage.End();
         }
 

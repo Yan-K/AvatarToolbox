@@ -36,7 +36,7 @@ namespace YanK.PoseEditor
         private int _drag;
         private bool _limits;
         private float _headFollows;
-        /// <summary>How far heads follow may have changed, or poses came back from another time: those with a target are looked after again.</summary>
+        /// <summary>How far heads follow may have changed, or poses came back from another time: those that go along with their eyes are looked after again.</summary>
         private bool _headsDue;
         /// <summary>Avatars are being moved in the scene: the characters remember the poses they had before.</summary>
         private bool _carried;
@@ -57,8 +57,8 @@ namespace YanK.PoseEditor
         public float Softness = 0.5f;
 
         /// <summary>
-        /// How far the neck and the head go along when the eyes look at something far aside: 0 not at all … 1. Only while the eyes
-        /// have a target. Back at 0 the heads are as they were posed.
+        /// How far the neck and the head go along when the eyes look at something far aside, or are turned as a whole by hand: 0 not
+        /// at all … 1. Back at 0 the heads are as they were posed.
         /// </summary>
         public float HeadFollows
         {
@@ -221,7 +221,7 @@ namespace YanK.PoseEditor
                 return;
             }
             foreach (var actor in _actors)
-                if (actor.EyesMoved() || _headsDue && actor.Data.aimEyes) _touched.Add(actor);
+                if (actor.EyesMoved() || _headsDue && actor.Data.LeadsHead) _touched.Add(actor);
             _headsDue = false;
             if (_touched.Count == 0) return;
             // What hangs on a head that turns is found to have moved the next time.

@@ -39,7 +39,7 @@ namespace YanK.PoseEditor
             /// <summary>Under its hips on the ground it stands on, and the way that ground lies and points. World space.</summary>
             public Vector3 Place, Eyes;
             public Quaternion Ground;
-            public bool AimEyes;
+            public bool AimEyes, Gazed;
             public EyeAim EyeAim;
             public Transform EyeObject;
             public int EyeActor;
@@ -58,7 +58,7 @@ namespace YanK.PoseEditor
             }
             return new Role
             {
-                Source = PoseSource.Of(this), Pins = pins, Rig = Rig, Place = ToWorld(BodyPoint), Ground = ToWorld(Quaternion.identity), AimEyes = data.aimEyes,
+                Source = PoseSource.Of(this), Pins = pins, Rig = Rig, Place = ToWorld(BodyPoint), Ground = ToWorld(Quaternion.identity), AimEyes = data.aimEyes, Gazed = data.gazed,
                 EyeAim = data.eyeAim, EyeObject = data.eyeObject, EyeActor = data.eyeActor, Eyes = ToWorld(data.eyeTarget),
             };
         }
@@ -81,7 +81,7 @@ namespace YanK.PoseEditor
             float size = (ToWorld(Vector3.up) - ToWorld(Vector3.zero)).magnitude;
             Vector3 at = role.Place + role.Ground * Vector3.up * (Rig.Hips.position.y * size);
             Rig.Settle(data.pose, ToAvatar(at), ToAvatar(role.Ground * Rig.Hips.rotation).normalized);
-            (data.aimEyes, data.eyeAim, data.eyeObject, data.eyeActor, data.eyeTarget) = (role.AimEyes, role.EyeAim, role.EyeObject, role.EyeActor, ToAvatar(role.Eyes));
+            (data.aimEyes, data.eyeAim, data.eyeObject, data.eyeActor, data.eyeTarget, data.gazed) = (role.AimEyes, role.EyeAim, role.EyeObject, role.EyeActor, ToAvatar(role.Eyes), role.Gazed);
             _moved = 0;
             for (int i = 0; i < 4; i++)
             {

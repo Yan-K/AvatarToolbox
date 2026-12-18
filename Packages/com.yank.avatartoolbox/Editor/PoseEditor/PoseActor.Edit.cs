@@ -228,6 +228,7 @@ namespace YanK.PoseEditor
             mix.from.CopyFrom(data.pose);
             Array.Copy(data.pins, mix.pins, 4);
             mix.aimEyes = data.aimEyes;
+            mix.gazed = data.gazed;
             mix.edited = data.edited;
             Rig.Set(data.pose);
             mix.hips = Rig.Hips.position;
@@ -249,6 +250,7 @@ namespace YanK.PoseEditor
             var mix = data.mix;
             Array.Copy(mix.pins, data.pins, 4);
             data.aimEyes = mix.aimEyes;
+            data.gazed = mix.gazed;
             if (Stage.ShouldersFollow > 0f)
             {
                 // The collarbones go on from how they leaned before the mix, not before this drag.
@@ -299,6 +301,7 @@ namespace YanK.PoseEditor
                 Measure(_start);
             }
             Data.aimEyes = _restFrom.aims;
+            Data.gazed = _restFrom.gazed;
             var (moved, touched) = Blend(_from, ref hips, ref turn, _start, parts, -amount);
             int side = parts.Side;
             // What Symmetry copies to the other side isn't known yet.
@@ -329,7 +332,10 @@ namespace YanK.PoseEditor
             {
                 if (whole) Data.KeepLost();
                 lost = whole && HasLost;
-                return TakeOver(goal, parts);
+                int moved = TakeOver(goal, parts);
+                // Eyes put back take back what they have turned the head.
+                if (_restFrom.gazed && !Data.gazed) Solver.Unlead(Pose);
+                return moved;
             }, () =>
             {
                 var data = Data;
@@ -546,7 +552,7 @@ namespace YanK.PoseEditor
                 carried = kLimbs;
             }
             any |= BlendExtras(pose, from, goal, strength, by);
-            if (eyes) data.aimEyes = false;
+            if (eyes) data.aimEyes = data.gazed = false;
 
             Rig.Set(pose);
             if (!any) return default;

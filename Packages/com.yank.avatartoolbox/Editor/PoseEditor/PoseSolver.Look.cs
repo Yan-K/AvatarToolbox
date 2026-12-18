@@ -19,8 +19,8 @@ namespace YanK.PoseEditor
 
         private readonly float[] _posed = new float[LedMuscles.Length];
         private Func<int, float, float> _withinPosed;
-        /// <summary>The way the face points, in the head's space; zero until it is asked for.</summary>
-        private Vector3 _face;
+        /// <summary>Turns from the avatar's space to the head's with all muscles at 0, where it looks straight ahead; null until it is asked for.</summary>
+        private Quaternion? _upright;
 
         /// <summary>
         /// Turns the neck and the head toward what the eyes look at, as far as that is further aside than the eyes go by
@@ -30,26 +30,65 @@ namespace YanK.PoseEditor
         /// </summary>
         public void Lead(PoseData pose, Vector3 target, float strength)
         {
-            Transform head = _rig[HumanBodyBones.Head], neck = _rig[HumanBodyBones.Neck];
+            Transform head = _rig[HumanBodyBones.Head];
             if (head == null) return;
-            FindFace(pose, head);
-            if (pose.IsLed)
-            {
-                for (int i = 0; i < LedMuscles.Length; i++)
-                    if (LedMuscles[i] >= 0) pose.muscles[LedMuscles[i]] -= pose.Led(i);
-                pose.LetGo();
-                _rig.Settle(pose, _rig.Hips.position, _rig.Hips.rotation);
-            }
+            Unlead(pose);
             if (strength <= 0f) return;
 
-            Vector3 way = head.rotation * _face, to = target - (_rig.HasEyes ? Look().origin : head.position);
+            Vector3 way = WayOf(pose, head) * Vector3.forward, to = target - (_rig.HasEyes ? Look().origin : head.position);
             if (to.sqrMagnitude < 1e-8f) return;
             float angle = Vector3.Angle(way, to);
             float turn = angle <= kFurthest ? angle - EyesAlone : (kFurthest - EyesAlone) * (180f - angle) / (180f - kFurthest);
-            turn *= Mathf.Clamp01(strength);
-            Vector3 axis = Vector3.Cross(way, to).normalized;
-            if (turn < 1e-3f || axis == Vector3.zero) return;
+            TurnHead(pose, head, Vector3.Cross(way, to).normalized, turn * Mathf.Clamp01(strength));
+        }
 
+        /// <summary>
+        /// The same for eyes that look at nothing but were turned in the head by hand: the head goes the way they do, by
+        /// <paramref name="strength"/> times as much, and takes them along. Right ahead it is as it was posed.
+        /// </summary>
+        public void LeadFree(PoseData pose, float strength)
+        {
+            Transform head = _rig[HumanBodyBones.Head];
+            if (head == null) return;
+            Unlead(pose);
+            Vector2 eyes = EyesIn(pose);
+            TurnHead(pose, head, WayOf(pose, head) * new Vector3(-eyes.y, eyes.x, 0f).normalized, eyes.magnitude * Mathf.Clamp01(strength));
+        }
+
+        /// <summary>The head as it was posed, without what the eyes turn it.</summary>
+        public void Unlead(PoseData pose)
+        {
+            if (!pose.IsLed) return;
+            for (int i = 0; i < LedMuscles.Length; i++)
+                if (LedMuscles[i] >= 0) pose.muscles[LedMuscles[i]] -= pose.Led(i);
+            pose.LetGo();
+            _rig.Settle(pose, _rig.Hips.position, _rig.Hips.rotation);
+        }
+
+        /// <summary>Degrees the eyes are turned in the head, the middle of both: to the avatar's right, and up.</summary>
+        private Vector2 EyesIn(PoseData pose)
+        {
+            var sum = Vector2.zero;
+            int count = 0;
+            for (int side = 0; side < 2; side++)
+            {
+                if (_rig[EyeOf(side)] == null) continue;
+                count++;
+                foreach (int m in Humanoid.MusclesOf(EyeOf(side)))
+                {
+                    float angle = Angles.DegreesOf(m, pose.muscles[m]);
+                    if (Humanoid.ShortName(m) == "Down-Up") sum.y += angle;
+                    else sum.x += side == 0 ? -angle : angle;
+                }
+            }
+            return count > 0 ? sum / count : sum;
+        }
+
+        /// <summary>Turns the neck and the head around an axis, the neck its part of the way, and remembers how much of them that is.</summary>
+        private void TurnHead(PoseData pose, Transform head, Vector3 axis, float turn)
+        {
+            if (turn < 1e-3f || axis == Vector3.zero) return;
+            var neck = _rig[HumanBodyBones.Neck];
             for (int i = 0; i < LedMuscles.Length; i++) _posed[i] = LedMuscles[i] >= 0 ? pose.muscles[LedMuscles[i]] : 0f;
             float share = neck != null ? kNeck : 0f;
             if (neck != null) neck.rotation = Quaternion.AngleAxis(turn * share, axis) * neck.rotation;
@@ -69,13 +108,16 @@ namespace YanK.PoseEditor
             return Mathf.Clamp(value, Mathf.Min(-1f, was), Mathf.Max(1f, was));
         }
 
-        /// <summary>With all muscles at 0 a head looks straight ahead.</summary>
-        private void FindFace(PoseData pose, Transform head)
+        /// <summary>How the head is turned: what is forward, right and up for the face, whichever way the bone lies.</summary>
+        private Quaternion WayOf(PoseData pose, Transform head)
         {
-            if (_face != Vector3.zero) return;
-            _rig.Set(new PoseData());
-            _face = Quaternion.Inverse(head.rotation) * Vector3.forward;
-            _rig.Set(pose);
+            if (_upright == null)
+            {
+                _rig.Set(new PoseData());
+                _upright = Quaternion.Inverse(head.rotation);
+                _rig.Set(pose);
+            }
+            return head.rotation * _upright.Value;
         }
     }
 }
