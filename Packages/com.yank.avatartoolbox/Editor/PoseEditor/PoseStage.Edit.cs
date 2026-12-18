@@ -9,6 +9,35 @@ namespace YanK.PoseEditor
         /// <summary>The selected joints, or the whole body when none are.</summary>
         public PoseMask SelectedParts => _selection.Count > 0 ? PoseMask.Of(Active, _selection) : PoseMask.All;
 
+        private static readonly BodyPart[] kLimbs = { BodyPart.WholeLeftArm, BodyPart.WholeRightArm, BodyPart.WholeLeftLeg, BodyPart.WholeRightLeg };
+
+        /// <summary>
+        /// What <see cref="PoseActor.CopySide"/> is to copy: the selected joints, or everything when none are. With
+        /// <paramref name="reach"/>, for IK, each stands for all that moves with it: a hand or an elbow for the arm from the
+        /// shoulder to the hand, a joint of a finger for the finger, one of a strand for the strand down to there.
+        /// </summary>
+        public PoseMask SideParts(bool reach)
+        {
+            if (_selection.Count == 0) return PoseMask.All;
+            var parts = new PoseMask();
+            foreach (int index in _selection)
+            {
+                // The eyes' target is on no side.
+                if (index < 0) continue;
+                var link = Active.Rig.Links[index];
+                int limb = link.IsHuman && reach ? Active.Rig.LimbOf(link) : -1;
+                if (limb >= 0) parts.Set(Humanoid.IsFinger(link.Bone) ? PoseMask.PartOf(link.Bone) : kLimbs[limb], 1f);
+                else parts.Set(link, 1f);
+                if (link.IsHuman || !reach || !Active.CanMove(link)) continue;
+                var strand = Active.Rig.ChainOf(link);
+                for (var each = link.Parent; each != null && strand.Contains(each.Index); each = each.Parent) parts.Set(each, 1f);
+            }
+            return parts;
+        }
+
+        /// <summary>Whether something selected has another side to go to: not the head or the spine alone. Without a selection everything goes.</summary>
+        public bool HasSides => _selection.Count == 0 || _selection.Exists(i => i >= 0 && Active.Rig.SideOf(Active.Rig.Links[i]) >= 0);
+
         /// <summary>Copies the selected joints of the active character, or its whole pose.</summary>
         public void Copy() => Copy(SelectedParts);
 

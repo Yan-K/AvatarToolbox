@@ -75,7 +75,11 @@ namespace YanK.PoseEditor
             root.AddToClassList("pe-ready");
             // Copy and paste go to what has the focus.
             root.focusable = true;
-            root.RegisterCallback<GeometryChangedEvent>(e => SetWide(e.newRect.width >= kWide));
+            root.RegisterCallback<GeometryChangedEvent>(e =>
+            {
+                SetWide(e.newRect.width >= kWide);
+                FitFoot();
+            });
             RegisterDrops(root);
             RegisterCommands(root);
         }
@@ -189,10 +193,13 @@ namespace YanK.PoseEditor
             _clipField.RegisterValueChangedCallback(e => LoadClip(e.newValue as AnimationClip));
             _frameBox = new FrameBox();
             _frameBox.Picked += LoadFrame;
+            Button more = null;
+            more = MakeButton("down", null, () => Drop(ResetMenu(), more), T("ypeResetPartsTip", "Reset to the loaded pose, or only a part"), 9f);
+            more.AddToClassList("pe-segment__arrow");
             _starts = Segment(
                 MakeButton(null, T("ypeScene", "Scene"), () => Actor?.LoadScene(), T("ypeScenePoseTip", "Start from the avatar as it stands in the scene.")),
                 MakeButton(null, T("ypeBind", "Bind"), () => Actor?.LoadBind(), T("ypeBindPoseTip", "Start from the pose the meshes were skinned in.")),
-                MakeButton(null, T("ypeTPose", "T-Pose"), () => Actor?.LoadTPose(), T("ypeTPoseTip", "Start from the avatar asset's T-pose.")));
+                MakeButton(null, T("ypeTPose", "T-Pose"), () => Actor?.LoadTPose(), T("ypeTPoseTip", "Start from the avatar asset's T-pose.")), more);
             return Box("pe-line", _clipField, _frameBox, _starts);
         }
 
@@ -259,7 +266,7 @@ namespace YanK.PoseEditor
         private void RefreshNotice()
         {
             if (!IsBuilt) return;
-            bool plain = _problem == null && _left == null && Actor != null, twice = plain && CountsTwice, lost = plain && !twice && Actor.HasLost;
+            bool plain = _problem == null && _left == null && Actor != null && !_adding, twice = plain && CountsTwice, lost = plain && !twice && Actor.HasLost;
             Show(_notice, _problem != null || _left != null || twice || lost);
             _notice.EnableInClassList("pe-notice--problem", _problem != null);
             Show(_noticeButton, _problem == null);
@@ -339,7 +346,7 @@ namespace YanK.PoseEditor
             for (int i = 0; i < kPages.Length; i++)
             {
                 SetOn(_tabButtons[i], kPages[i] == page);
-                Show(_pageViews[i], kPages[i] == page && !IsEmpty);
+                Show(_pageViews[i], kPages[i] == page && !ShowsEmpty);
             }
             RefreshPage();
         }
@@ -369,22 +376,30 @@ namespace YanK.PoseEditor
         private void RefreshState()
         {
             if (!IsBuilt) return;
-            bool on = Actor != null, empty = IsEmpty;
+            if (IsEmpty) _adding = false;
+            bool on = Actor != null, empty = ShowsEmpty;
             SetOn(_editButton, on);
             _editButton.SetEnabled(Avatar != null && !Playing);
             SetOn(_symmetryButton, PoseView.Symmetry);
-            _clipField.SetEnabled(on);
-            _starts.SetEnabled(on);
+            _clipField.SetEnabled(on && !empty);
+            _starts.SetEnabled(on && !empty);
             _tabs.SetEnabled(!empty);
             foreach (var page in _pageViews) page.contentContainer.SetEnabled(on);
             for (int i = 0; i < kPages.Length; i++) Show(_pageViews[i], kPages[i] == _page && !empty);
-            RefreshEmpty();
+            Show(_empty, empty);
             BuildTabsOfCharacters();
             RefreshFoot();
             TakeBones();
             OnSelected();
             Refresh();
             RefreshScene();
+        }
+
+        /// <summary>A joint picked in the Scene view while the empty page is open: its character is meant.</summary>
+        private void OnPicked()
+        {
+            if (_adding && _stage.Primary != PoseStage.Nothing) SetAdding(false);
+            else OnSelected();
         }
 
         /// <summary>Other joints are selected: what shows them, and the rows of the one picked last.</summary>
@@ -401,7 +416,7 @@ namespace YanK.PoseEditor
         {
             hasUnsavedChanges = _doc != null && _doc.Edited;
             if (!IsBuilt) return;
-            var clip = Data?.clip;
+            var clip = _adding ? null : Data?.clip;
             if (_clipField.value != clip) _clipField.SetValueWithoutNotify(clip);
             int frames = PoseClip.Frames(clip);
             _frameBox.Set(frames > 0 ? Data.frame : 0, Actor != null ? frames : 0);

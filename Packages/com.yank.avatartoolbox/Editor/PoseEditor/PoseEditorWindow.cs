@@ -66,7 +66,6 @@ namespace YanK.PoseEditor
             SceneView.duringSceneGui += OnScene;
             EditorApplication.update += Tick;
             EditorApplication.playModeStateChanged += OnPlayMode;
-            EditorApplication.hierarchyChanged += OnHierarchy;
             UnityEditor.Selection.selectionChanged += OnSelection;
             Undo.undoRedoPerformed += OnUndoRedo;
             PoseView.Changed += OnOptions;
@@ -81,7 +80,6 @@ namespace YanK.PoseEditor
             SceneView.duringSceneGui -= OnScene;
             EditorApplication.update -= Tick;
             EditorApplication.playModeStateChanged -= OnPlayMode;
-            EditorApplication.hierarchyChanged -= OnHierarchy;
             UnityEditor.Selection.selectionChanged -= OnSelection;
             Undo.undoRedoPerformed -= OnUndoRedo;
             PoseView.Changed -= OnOptions;
@@ -155,8 +153,9 @@ namespace YanK.PoseEditor
             _handles.RightClicked += OnSceneMenu;
             _stage.Changed += Refresh;
             _stage.Changed += _autosave.Touch;
-            _stage.Selected += OnSelected;
+            _stage.Selected += OnPicked;
             _stage.ActorsChanged += RefreshState;
+            _stage.Compared += RefreshFoot;
             if (!_stage.Preview.Start())
             {
                 Say(T("ypeOtherPreview", "Another preview is running."));
@@ -250,7 +249,6 @@ namespace YanK.PoseEditor
         /// <summary>A bone picked in the Hierarchy is picked here too; with no avatar yet, so is an avatar.</summary>
         private void OnSelection()
         {
-            RefreshAddTip();
             if (_stage == null)
             {
                 if (Avatar == null && !_emptied && FromSelection() is Animator animator) SetAvatar(animator);
@@ -262,11 +260,6 @@ namespace YanK.PoseEditor
             var link = owner?.Rig.Find(active);
             if (link != null && (link.IsHuman || link.Skinned)) _stage.Select(owner, link.Index);
             else _stage.ClearSelection();
-        }
-
-        private void OnHierarchy()
-        {
-            if (_doc != null && _doc.actors.Count == 0) RefreshEmpty();
         }
     }
 }

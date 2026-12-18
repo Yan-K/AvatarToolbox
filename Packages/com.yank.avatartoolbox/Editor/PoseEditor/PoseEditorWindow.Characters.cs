@@ -13,26 +13,29 @@ namespace YanK.PoseEditor
     /// <summary>The characters: their tabs, adding and taking them off, what is dragged into the window, and the page without any.</summary>
     public sealed partial class PoseEditorWindow
     {
-        private const int kListed = 8;
-
-        /// <summary>One tab. The character worked on has an object field in it, to put another avatar in its place.</summary>
+        /// <summary>One tab. The character worked on has an object field in it, to put another avatar in its place; so has the empty page, for its first.</summary>
         private sealed class CharacterTab : VisualElement
         {
+            /// <summary>−1: the empty page.</summary>
             public int Id = -1;
             public PoseField Field;
             public Label Name;
-            public VisualElement Edited, Dot;
+            public VisualElement Edited, Dot, Close;
         }
 
         [NonSerialized] private ScrollView _characters;
         [NonSerialized] private Button _addButton;
-        [NonSerialized] private VisualElement _empty, _emptyList;
+        [NonSerialized] private VisualElement _empty;
         private readonly List<CharacterTab> _characterTabs = new List<CharacterTab>();
         [NonSerialized] private string _tabsForm;
         /// <summary>The user took the last character off: what they click in the Hierarchy next isn't meant for the window.</summary>
         [NonSerialized] private bool _emptied;
 
+        /// <summary>The empty page is open beside the characters, for the next one. Only the window's: nothing is in the document for it.</summary>
+        [NonSerialized] private bool _adding;
+
         private bool IsEmpty => _doc == null || _doc.actors.Count == 0;
+        private bool ShowsEmpty => IsEmpty || _adding;
 
         // ── The tabs ──
 
@@ -47,8 +50,8 @@ namespace YanK.PoseEditor
             void Follow(GeometryChangedEvent e) => _characters.schedule.Execute(ScrollToActive);
             _characters.RegisterCallback<GeometryChangedEvent>(Follow);
             _characters.contentContainer.RegisterCallback<GeometryChangedEvent>(Follow);
-            _addButton = Flat("plus", AddSelected, null);
-            RefreshAddTip();
+            _addButton = Flat("plus", () => SetAdding(true), T("ypeAddCharacterTip", "Add Character. Right-click: those in the scene"));
+            OnRight(_addButton, () => Drop(AddMenu(), _addButton));
             _viewButton = MakeButton(null, null, ToggleViewPanel, T("ypeViewTip", "What shows in the Scene view"));
             _viewButton.Add(Eye());
             _viewButton.Add(Arrow());
@@ -56,30 +59,33 @@ namespace YanK.PoseEditor
         }
 
         /// <summary>
-        /// A tab for every character, or without any an empty field as the way in. The elements stay while there are as many with
-        /// the same one active: Unity's object picker goes on giving its choices to the field it was opened from.
+        /// A tab for every character, and one for the empty page with an empty field as the way in. The elements stay while there are
+        /// as many with the same one active: Unity's object picker goes on giving its choices to the field it was opened from.
         /// </summary>
         private void BuildTabsOfCharacters()
         {
-            string form = IsEmpty ? "1" : string.Concat(_doc.actors.Select(FormOf));
+            string form = TabsForm;
             if (form != _tabsForm || _characterTabs.Count == 0 || _characterTabs[0].parent == null)
             {
                 _tabsForm = form;
                 _characters.Clear();
                 _characterTabs.Clear();
-                if (IsEmpty) _characterTabs.Add(MakeTab(null, true));
-                else
-                    foreach (var data in _doc.actors) _characterTabs.Add(MakeTab(data, _doc.actors.Count == 1));
+                if (!IsEmpty)
+                    foreach (var data in _doc.actors) _characterTabs.Add(MakeTab(data, !_adding && _doc.actors.Count == 1));
+                if (ShowsEmpty) _characterTabs.Add(MakeTab(null, IsEmpty));
                 foreach (var tab in _characterTabs) _characters.Add(tab);
             }
             _characters.schedule.Execute(ScrollToActive);
             for (int i = 0; i < _characterTabs.Count; i++)
             {
                 var tab = _characterTabs[i];
-                var data = IsEmpty ? null : _doc.actors[i];
+                var data = IsEmpty || i >= _doc.actors.Count ? null : _doc.actors[i];
                 tab.Id = data != null ? data.id : -1;
                 string name = data != null ? NameOf(data) : null;
                 tab.tooltip = name;
+                // Without any character there is nothing to go back to.
+                Show(tab.Close, !IsEmpty);
+                tab.Close.tooltip = data != null ? T("ypeRemove", "Remove") : T("ypeCancel", "Cancel");
                 if (tab.Field == null) tab.Name.text = name;
                 else
                 {
@@ -90,8 +96,12 @@ namespace YanK.PoseEditor
             RefreshCharacters();
         }
 
-        /// <summary>What a tab is made of.</summary>
-        private string FormOf(PoseActorData data) => (data == Data ? "1" : "0") + (data.hidden ? "h" : "") + (data.locked ? "l" : "");
+        /// <summary>What the tabs are made of.</summary>
+        private string TabsForm => (IsEmpty ? string.Empty : string.Concat(_doc.actors.Select(FormOf))) + (ShowsEmpty ? "1" : string.Empty);
+        private string FormOf(PoseActorData data) => (IsOpen(data) ? "1" : "0") + (data.hidden ? "h" : "") + (data.locked ? "l" : "");
+
+        /// <summary>Its is the tab with the field: the character worked on, or null for the empty page.</summary>
+        private bool IsOpen(PoseActorData data) => data == null || data == Data && !_adding;
 
         private void ScrollToActive()
         {
@@ -102,13 +112,23 @@ namespace YanK.PoseEditor
         {
             var tab = new CharacterTab { Edited = Box("pe-character__edited"), Dot = Box("pe-dot") };
             tab.AddToClassList("pe-character");
-            tab.EnableInClassList("pe-character--on", data == null || data == Data);
+            tab.EnableInClassList("pe-character--on", IsOpen(data));
             tab.EnableInClassList("pe-character--alone", alone);
             VisualElement inner = tab;
-            if (data == null || data == Data)
+            if (IsOpen(data))
             {
                 tab.Field = new PoseField(typeof(Animator), true, T("ypeNoAvatar", "No Avatar"));
-                tab.Field.RegisterValueChangedCallback(e => SetAvatar(e.newValue as Animator));
+                tab.Field.RegisterValueChangedCallback(e =>
+                {
+                    var avatar = e.newValue as Animator;
+                    if (tab.Id >= 0) SetAvatar(avatar);
+                    else if (avatar != null)
+                    {
+                        AddCharacters(new[] { avatar });
+                        // One that can't be posed.
+                        if (tab.Id < 0) tab.Field.SetValueWithoutNotify(null);
+                    }
+                });
                 tab.Add(tab.Field);
                 inner = tab.Field.Display;
                 if (!alone) inner.Insert(0, tab.Dot);
@@ -119,11 +139,14 @@ namespace YanK.PoseEditor
                 tab.Add(tab.Name = Text(null, "pe-name"));
                 tab.RegisterCallback<ClickEvent>(_ => Activate(tab.Id));
             }
-            if (data == null) return tab;
-            if (data.hidden) inner.Add(Mark(Eye(false)));
-            if (data.locked) inner.Add(Mark(new Image { image = EditorGUIUtility.IconContent("InspectorLock").image, scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore }));
+            if (data != null && data.hidden) inner.Add(Mark(Eye(false)));
+            if (data != null && data.locked) inner.Add(Mark(new Image { image = EditorGUIUtility.IconContent("InspectorLock").image, scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore }));
             inner.Add(tab.Edited);
-            var close = Flat("plus", () => Remove(tab.Id), T("ypeRemove", "Remove"), 10f);
+            var close = tab.Close = Flat("plus", () =>
+            {
+                if (tab.Id >= 0) Remove(tab.Id);
+                else SetAdding(false);
+            }, null, 10f);
             close.AddToClassList("pe-character__close");
             // Not a click on the field or tab under it.
             close.RegisterCallback<PointerDownEvent>(e => e.StopPropagation());
@@ -134,6 +157,7 @@ namespace YanK.PoseEditor
             {
                 if (e.button != 1) return;
                 e.StopPropagation();
+                if (tab.Id < 0) return;
                 var menu = new GenericMenu();
                 CharacterItems(menu, tab.Id);
                 Drop(menu, (Vector2)e.position);
@@ -172,6 +196,8 @@ namespace YanK.PoseEditor
                 Add(menu, Item(T("ypeSwapPoses", "Swap Poses With") + "/", NameOf(each)), () => _stage?.Swap(_stage.Find(id), _stage.Find(other)), actor != null && _stage.Find(other) != null && !Comparing);
             }
             menu.AddSeparator(string.Empty);
+            Add(menu, Item(T("ypeApplyScene", "Apply Pose to Scene")), () => ApplyToScene(_stage?.Find(id)), actor != null && !Comparing);
+            menu.AddSeparator(string.Empty);
             Add(menu, Item(T("ypeShowInHierarchy", "Show in Hierarchy")), () => EditorGUIUtility.PingObject(data.animator), data.animator != null);
             Add(menu, Item(T("ypeRemove", "Remove")), () => Remove(id));
         }
@@ -192,18 +218,23 @@ namespace YanK.PoseEditor
         /// <summary>The colours and the marks of what isn't saved.</summary>
         private void RefreshCharacters()
         {
-            if (IsEmpty || _characterTabs.Count != _doc.actors.Count) return;
+            if (_characterTabs.Count == 0 || _characterTabs.Count != (IsEmpty ? 0 : _doc.actors.Count) + (ShowsEmpty ? 1 : 0)) return;
             // Undo hides and locks too.
-            if (string.Concat(_doc.actors.Select(FormOf)) != _tabsForm)
+            if (TabsForm != _tabsForm)
             {
                 BuildTabsOfCharacters();
                 return;
             }
             foreach (var tab in _characterTabs)
             {
-                var data = _doc.Find(tab.Id);
-                if (data == null) continue;
-                Show(tab.Edited, data.edited);
+                var data = IsEmpty ? null : _doc.Find(tab.Id);
+                Show(tab.Edited, data != null && data.edited);
+                Show(tab.Dot, data != null);
+                if (data == null)
+                {
+                    tab.style.borderBottomColor = StyleKeyword.Null;
+                    continue;
+                }
                 var color = PoseView.ActorColor(tab.Id);
                 tab.Dot.style.backgroundColor = color;
                 if (tab.Field != null && _characterTabs.Count > 1) tab.style.borderBottomColor = color;
@@ -214,10 +245,22 @@ namespace YanK.PoseEditor
 
         private void Activate(int id)
         {
+            bool added = _adding;
+            _adding = false;
+            if (added && Data?.id == id)
+            {
+                // Only the empty page goes: what was selected stays.
+                RefreshState();
+                return;
+            }
             if (_stage != null)
             {
                 if (_stage.Find(id) is PoseActor actor) _stage.Activate(actor);
-                else Say(T("ypeMissingAvatarTip", "Its avatar isn't in the scene."));
+                else
+                {
+                    if (added) RefreshState();
+                    Say(T("ypeMissingAvatarTip", "Its avatar isn't in the scene."));
+                }
                 return;
             }
             _doc.active = id;
@@ -280,10 +323,11 @@ namespace YanK.PoseEditor
                 return;
             }
             var bad = next.Find(a => PoseRig.Problem(a) != null);
-            Say(bad != null ? bad.name + ": " + PoseRig.Problem(bad) : null);
+            string problem = bad != null ? bad.name + ": " + PoseRig.Problem(bad) : null;
+            Say(problem);
             next.RemoveAll(a => PoseRig.Problem(a) != null);
             if (next.Count == 0) return;
-            _emptied = false;
+            _emptied = _adding = false;
             if (_stage != null)
             {
                 _stage.Add(next);
@@ -291,6 +335,7 @@ namespace YanK.PoseEditor
             }
             foreach (var avatar in next) _doc.Add(avatar);
             SetEditing(true);
+            if (problem != null) Say(problem);
         }
 
         private void Remove(int id)
@@ -327,8 +372,6 @@ namespace YanK.PoseEditor
             }
         }
 
-        private List<Animator> SelectedToAdd() => AvatarsOf(UnityEditor.Selection.gameObjects).Where(a => IsAvatar(a) && !_doc.actors.Exists(d => d.animator == a)).Distinct().ToList();
-
         /// <summary>The humanoid avatars of the open scenes that aren't here yet.</summary>
         private List<Animator> SceneAvatars()
         {
@@ -340,15 +383,18 @@ namespace YanK.PoseEditor
             return found;
         }
 
-        /// <summary>The avatars selected in the Hierarchy; without any, a list of those in the scene.</summary>
-        private void AddSelected()
+        /// <summary>Opens or closes the empty page. What is worked on stays as it is in the Scene view.</summary>
+        private void SetAdding(bool on)
         {
-            var selected = SelectedToAdd();
-            if (selected.Count > 0)
-            {
-                AddCharacters(selected);
-                return;
-            }
+            on &= !IsEmpty;
+            if (_adding == on) return;
+            _adding = on;
+            RefreshState();
+        }
+
+        /// <summary>Those in the scene.</summary>
+        private GenericMenu AddMenu()
+        {
             var menu = new GenericMenu();
             var there = SceneAvatars();
             foreach (var avatar in there)
@@ -357,36 +403,10 @@ namespace YanK.PoseEditor
                 Add(menu, Item(string.Empty, each.name), () => AddCharacters(new[] { each }));
             }
             if (there.Count == 0) menu.AddDisabledItem(Item(T("ypeNoOtherAvatar", "No Other Humanoid in the Scene")));
-            Drop(menu, _addButton);
+            return menu;
         }
 
-        private void RefreshAddTip()
-        {
-            if (_addButton == null || _doc == null) return;
-            var selected = SelectedToAdd();
-            _addButton.tooltip = selected.Count == 0 ? T("ypeAddCharacter", "Add Character") : T("ypeAddCharacter", "Add Character") + ": " + string.Join(", ", selected.Select(a => a.name));
-        }
-
-        // ── Without any ──
-
-        private VisualElement BuildEmpty()
-        {
-            _emptyList = Box("pe-empty__list");
-            return _empty = Box("pe-empty", new PoseIcon("avatar", 56f), Text(T("ypeDropAvatar", "Drop an avatar here"), "pe-empty__text"), _emptyList);
-        }
-
-        private void RefreshEmpty()
-        {
-            if (!IsBuilt) return;
-            Show(_empty, IsEmpty);
-            if (!IsEmpty) return;
-            _emptyList.Clear();
-            foreach (var avatar in SceneAvatars().Take(kListed))
-            {
-                var each = avatar;
-                _emptyList.Add(MakeButton(null, each.name, () => AddCharacters(new[] { each })));
-            }
-        }
+        private VisualElement BuildEmpty() => _empty = Box("pe-empty", new PoseIcon("avatar", 56f), Text(T("ypeDropAvatar", "Drop an avatar here"), "pe-empty__text"));
 
         // ── Dragged into the window ──
 
@@ -430,7 +450,7 @@ namespace YanK.PoseEditor
         {
             var dragged = DragAndDrop.objectReferences;
             avatars = Playing ? new List<Animator>() : AvatarsOf(dragged).Distinct().ToList();
-            clip = avatars.Count == 0 && !Playing && Avatar != null ? dragged.OfType<AnimationClip>().FirstOrDefault() : null;
+            clip = avatars.Count == 0 && !Playing && !_adding && Avatar != null ? dragged.OfType<AnimationClip>().FirstOrDefault() : null;
             return avatars.Count > 0 || clip != null;
         }
     }

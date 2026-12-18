@@ -301,6 +301,10 @@
     display: flex;
 }
 
+.pe-character:hover .pe-character__close.pe-hidden {
+    display: none;
+}
+
 .pe-character:hover .pe-character__edited {
     display: none;
 }
@@ -485,6 +489,10 @@
     flex-shrink: 0;
 }
 
+.pe-page .pose-body {
+    min-height: 0;
+}
+
 .pe-page .pose-shapes {
     min-height: 0;
     max-height: none;
@@ -612,7 +620,7 @@
     padding: 0;
 }
 
-/* ── Mirror, reset, ground ── */
+/* ── From side to side, ground ── */
 
 .pe-tools {
     flex-direction: row;
@@ -698,6 +706,29 @@
     min-height: 24px;
 }
 
+/* On the block's line, half of it above. */
+.pe-split {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -4px;
+    height: 8px;
+    align-items: center;
+    justify-content: center;
+    cursor: split-resize-up-down;
+}
+
+.pe-split__grip {
+    width: 28px;
+    height: 3px;
+    border-radius: 1.5px;
+    background-color: rgba(128, 128, 128, 0.6);
+}
+
+.pe-split:hover > .pe-split__grip {
+    background-color: rgb(76, 155, 232);
+}
+
 /* ── Hands and face ── */
 
 .pe-nothing {
@@ -746,16 +777,6 @@
     margin: 8px 0 10px 0;
     white-space: normal;
     -unity-text-align: middle-center;
-}
-
-.pe-empty__list {
-    align-self: center;
-    max-width: 90%;
-}
-
-.pe-empty__list > .pe-button {
-    margin-top: 4px;
-    padding: 0 14px;
 }
 
 /* Something that can be dropped is over the window. */

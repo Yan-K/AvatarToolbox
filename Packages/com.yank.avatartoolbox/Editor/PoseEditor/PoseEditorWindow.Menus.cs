@@ -98,8 +98,8 @@ namespace YanK.PoseEditor
             }
             menu.AddSeparator(string.Empty);
             ResetItems(menu, T("ypeReset", "Reset") + "/", () => _stage.SelectedParts);
-            int side = link != null && link.IsHuman ? Humanoid.SideOf(link.Bone) : -1;
-            if (side >= 0) Add(menu, Item(T("ypeToOtherSide", "Copy to the Other Side")), () => Actor?.CopySide(side, _stage.SelectedParts));
+            int side = link != null ? Actor.Rig.SideOf(link) : -1;
+            if (side >= 0) Add(menu, Item(T("ypeToOtherSide", "Copy to the Other Side")), () => CopySide(side));
             if (link == null) return;
             menu.AddSeparator(string.Empty);
             Add(menu, Item(T("ypeSelectChain", "Select Chain")), () => _stage?.SelectChain(Actor, link.Index));
@@ -162,14 +162,14 @@ namespace YanK.PoseEditor
             (T("ypePartsLegs", "Legs"), BodyPart.WholeLeftLeg | BodyPart.WholeRightLeg), (T("ypeShowExtraBones", "Extra Bones"), BodyPart.Extras),
         };
 
-        /// <summary>First which part, then to which pose.</summary>
+        /// <summary>All of it to the loaded pose: the other ones are the buttons beside. Or first which part, then to which pose.</summary>
         private GenericMenu ResetMenu()
         {
             var menu = new GenericMenu();
             if (_stage == null) return menu;
-            if (_stage.Primary != PoseStage.Nothing) ResetItems(menu, T("ypeSelectedBones", "Selected") + "/", () => _stage.SelectedParts);
-            ResetItems(menu, T("ypeEverything", "Everything") + "/", () => PoseMask.All);
+            Add(menu, Item(T("ypeLoadedPose", "Loaded Pose")), () => Actor?.Reset(PoseMask.All));
             menu.AddSeparator(string.Empty);
+            if (_stage.Primary != PoseStage.Nothing) ResetItems(menu, T("ypeSelectedBones", "Selected") + "/", () => _stage.SelectedParts);
             foreach (var (name, parts) in Parts)
             {
                 var each = parts;
@@ -178,19 +178,25 @@ namespace YanK.PoseEditor
             return menu;
         }
 
-        /// <summary>The same as the button, for a part only.</summary>
+        /// <summary>What is selected goes to the other side from this one (0 left, 1 right), with IK all that moves with it; everything when nothing is.</summary>
+        private void CopySide(int from)
+        {
+            if (Actor != null) Actor.CopySide(from, _stage.SideParts(PoseHandles.Moves));
+        }
+
+        /// <summary>The same as the button, for a part whatever is selected.</summary>
         private GenericMenu SideMenu(int from)
         {
             var menu = new GenericMenu();
             if (_stage == null) return menu;
             void Side(string name, Func<PoseMask> parts) => Add(menu, Item(string.Empty, name), () => Actor?.CopySide(from, parts()));
             Side(T("ypeEverything", "Everything"), () => PoseMask.All);
-            if (_stage.Primary != PoseStage.Nothing) Side(T("ypeSelectedBones", "Selected"), () => _stage.SelectedParts);
+            if (_stage.Primary != PoseStage.Nothing && _stage.HasSides) Side(T("ypeSelectedBones", "Selected"), () => _stage.SideParts(PoseHandles.Moves));
             menu.AddSeparator(string.Empty);
             foreach (var (name, parts) in Parts)
             {
                 var each = parts;
-                if ((parts & (BodyPart.WholeHead | BodyPart.Torso | BodyPart.Hips | BodyPart.Extras)) == 0) Side(name, () => PoseMask.Of(each));
+                if ((parts & (BodyPart.WholeHead | BodyPart.Torso | BodyPart.Hips)) == 0) Side(name, () => PoseMask.Of(each));
             }
             return menu;
         }
@@ -255,7 +261,7 @@ namespace YanK.PoseEditor
 
         private void RegisterCommands(VisualElement root)
         {
-            bool Ours(string command, IEventHandler target) => _stage != null && !IsText(target) && (command == "Copy" || command == "Paste" && PoseClipboard.HasPose);
+            bool Ours(string command, IEventHandler target) => _stage != null && !_adding && !IsText(target) && (command == "Copy" || command == "Paste" && PoseClipboard.HasPose);
             root.RegisterCallback<ValidateCommandEvent>(e =>
             {
                 if (Ours(e.commandName, e.target)) e.StopPropagation();
@@ -272,6 +278,7 @@ namespace YanK.PoseEditor
                 if (e.keyCode != KeyCode.Escape || IsText(e.target)) return;
                 if (_viewPanel != null) ToggleViewPanel();
                 else if (_sendPanel != null) HideSendPanel();
+                else if (_adding) SetAdding(false);
                 else if (Comparing) Compare(false);
                 else if (_stage != null && _stage.Primary != PoseStage.Nothing) _stage.ClearSelection();
                 else return;
@@ -311,7 +318,14 @@ namespace YanK.PoseEditor
         [Shortcut("Pose Editor/Pin Selected")] private static void PinKey() => Change(w => w.TogglePin(w.SelectedLimb));
         [Shortcut("Pose Editor/Reset Selected")] private static void ResetKey() => Change(w => w.Actor?.Reset(w._stage.SelectedParts));
         [Shortcut("Pose Editor/Mirror Pose")] private static void MirrorKey() => Change(w => w.Actor?.Mirror());
-        [Shortcut("Pose Editor/Save")] private static void SaveKey() => Do(w => w.Save(w.Data));
+        [Shortcut("Pose Editor/Save")] private static void SaveKey() => Do(w =>
+        {
+            if (w.HasPose) w.Save(w.Data);
+        });
+        [Shortcut("Pose Editor/Apply Pose to Scene")] private static void ApplyKey() => Change(w =>
+        {
+            if (w.HasPose && w.Actor != null) w.ApplyToScene(w.Actor);
+        });
         [Shortcut("Pose Editor/Next Character")] private static void NextKey() => Do(w => w.Activate(w._doc.actors[(w._doc.actors.IndexOf(w.Data) + 1) % w._doc.actors.Count].id));
         [Shortcut("Pose Editor/Page Body")] private static void BodyKey() => Do(w => w.ShowPage(PosePage.Body));
         [Shortcut("Pose Editor/Page Hands")] private static void HandsKey() => Do(w => w.ShowPage(PosePage.Hands));
