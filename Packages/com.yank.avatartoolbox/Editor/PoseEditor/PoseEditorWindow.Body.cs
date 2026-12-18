@@ -9,12 +9,12 @@ using static YanK.PoseEditor.PoseText;
 
 namespace YanK.PoseEditor
 {
-    /// <summary>The body's page: the figure, the selected bone, what mirrors and resets, and the extra bones. Mixing is in Mix.</summary>
+    /// <summary>The body's page: the figure, the selected bone, what goes from one side to the other, and the extra bones. Mixing is in Mix.</summary>
     public sealed partial class PoseEditorWindow
     {
-        private const string kExtrasKey = "YanK.PoseEditor.ExtrasOpen";
-        /// <summary>The figure at its smallest, and how high it would like to be beside an open list.</summary>
-        private const float kFigure = 260f, kFigureGood = 340f;
+        private const string kExtrasKey = "YanK.PoseEditor.ExtrasOpen", kShareKey = "YanK.PoseEditor.ExtrasShare";
+        /// <summary>The figure at its smallest, how high it would like to be beside an open list, and how low the user can drag it.</summary>
+        private const float kFigure = 260f, kFigureGood = 340f, kFigureLow = 140f;
         /// <summary>In a lower window the extra bones are closed until the user opens them.</summary>
         private const float kTall = 760f;
         /// <summary>Beside the figure they are open as soon as there is room for a few of them.</summary>
@@ -23,7 +23,9 @@ namespace YanK.PoseEditor
         private const float kExtrasHead = 24f + 9f;
 
         [NonSerialized] private BodyMap _map;
-        [NonSerialized] private VisualElement _selectedBlock, _selectedRows, _toolsBlock, _extrasBlock;
+        [NonSerialized] private VisualElement _selectedBlock, _selectedRows, _toolsBlock, _extrasBlock, _split;
+        /// <summary>From right to left and from left to right.</summary>
+        [NonSerialized] private Button[] _sideButtons;
         [NonSerialized] private SideDots _selectedDots;
         [NonSerialized] private Label _selectedTitle;
         [NonSerialized] private Button _selectedReset, _selectedPin, _selectedFlat;
@@ -66,8 +68,14 @@ namespace YanK.PoseEditor
 
         /// <summary>The heights of figure and list as they were last shared out, and for which page.</summary>
         [NonSerialized] private (float width, float height, bool wide, float figure, float list) _shared;
+        /// <summary>What figure and list have together, and how much of it the user has dragged the list to (0 … 1); 0: not at all, then it is worked out.</summary>
+        [NonSerialized] private float _room, _share;
 
-        /// <summary>The figure takes what the rest leaves, the list of extra bones no more than it needs; with too little room for both the page scrolls.</summary>
+        /// <summary>
+        /// The figure takes what the rest leaves, the list of extra bones no more than it needs with all of its groups open, so
+        /// that opening one moves nothing. Once the user has dragged the line between them, it is as they left it. With too little
+        /// room for both the page scrolls.
+        /// </summary>
         private float FitBody(float width, float height, bool wide)
         {
             float others = HeightOf(_selectedBlock) + HeightOf(_toolsBlock) + HeightOf(_mixBlock);
@@ -76,11 +84,13 @@ namespace YanK.PoseEditor
             // With Edit off there are no extra bones to list; nothing moves for that.
             if (_groups == null && _shared.width == width && _shared.height == height && _shared.wide == wide) return Share(_shared.figure, _shared.list);
             bool listed = !_extrasBlock.ClassListContains("pe-hidden");
-            // Its own rows say how high the list is (ExtraList.Refresh).
-            float rows = open ? _extras.Q<ListView>().style.flexBasis.value.value : 0f, head = listed ? kExtrasHead : 0f;
-            float all = listed ? head + rows : 0f, least = listed ? head + Mathf.Min(rows, 60f) : 0f, room = height - others;
-            float list = Mathf.Clamp(wide ? room : room - kFigureGood, least, all);
-            _shared = (width, height, wide, Mathf.Max(kFigure, wide ? height : room - list), list);
+            float rows = open ? _extras.FullHeight : 0f, head = listed ? kExtrasHead : 0f;
+            float all = listed ? head + rows : 0f, least = listed ? head + Mathf.Min(rows, 60f) : 0f;
+            bool splits = listed && !wide && rows > 0f, dragged = splits && _share > 0f;
+            Show(_split, splits);
+            _room = height - others;
+            float list = dragged ? Mathf.Max(least, Mathf.Min(_share * _room, _room - kFigureLow)) : Mathf.Clamp(wide ? _room : _room - kFigureGood, least, all);
+            _shared = (width, height, wide, Mathf.Max(dragged ? kFigureLow : kFigure, wide ? height : _room - list), list);
             return Share(_shared.figure, list);
 
             float Share(float figure, float extras)
@@ -92,6 +102,58 @@ namespace YanK.PoseEditor
         }
 
         private static float HeightOf(VisualElement element) => float.IsNaN(element.layout.height) ? 0f : element.layout.height;
+
+        /// <summary>The line between figure and list: dragged it goes where the user wants it, in windows of other heights too; a double-click has it worked out again.</summary>
+        private VisualElement BuildSplit()
+        {
+            _share = EditorPrefs.GetFloat(kShareKey, 0f);
+            float from = 0f, list = 0f;
+            bool dragging = false;
+            var split = Box("pe-split", Box("pe-split__grip"));
+            split[0].pickingMode = PickingMode.Ignore;
+            void Take(float share)
+            {
+                _share = share;
+                Page(PosePage.Body).Arrange();
+            }
+            split.RegisterCallback<PointerDownEvent>(e =>
+            {
+                // With Edit off the heights stay as they are.
+                if (e.button != 0 || _groups == null) return;
+                e.StopPropagation();
+                if (e.clickCount == 2)
+                {
+                    EditorPrefs.DeleteKey(kShareKey);
+                    Take(0f);
+                    return;
+                }
+                split.CapturePointer(e.pointerId);
+                from = e.position.y;
+                list = _shared.list;
+                dragging = false;
+            });
+            split.RegisterCallback<PointerMoveEvent>(e =>
+            {
+                float way = from - e.position.y;
+                if (!split.HasPointerCapture(e.pointerId) || !(_room > 0f) || !dragging && Mathf.Abs(way) < 3f) return;
+                dragging = true;
+                Take(Mathf.Clamp((list + way) / _room, 0.001f, 1f));
+            });
+            split.RegisterCallback<PointerUpEvent>(e =>
+            {
+                if (!split.HasPointerCapture(e.pointerId)) return;
+                e.StopPropagation();
+                split.ReleasePointer(e.pointerId);
+            });
+            split.RegisterCallback<PointerCaptureOutEvent>(_ =>
+            {
+                if (!dragging) return;
+                dragging = false;
+                // Where the line is: the mouse may have gone on further than it could.
+                EditorPrefs.SetFloat(kShareKey, _share = _shared.list / _room);
+            });
+            return split;
+        }
 
         // ── The selected bone ──
 
@@ -143,7 +205,7 @@ namespace YanK.PoseEditor
 
         private static Picking HowOf(PickMode how) => how == PickMode.Toggle ? Picking.Toggle : how == PickMode.Add ? Picking.Add : Picking.Only;
 
-        /// <summary>The areas in a box drawn on the figure.</summary>
+        /// <summary>The areas in a box drawn on the figure; none of them: nothing is picked any more.</summary>
         private void PickBoxed(IReadOnlyList<HumanBodyBones> bones, PickMode how)
         {
             if (Actor == null) return;
@@ -154,7 +216,8 @@ namespace YanK.PoseEditor
             }
             var parts = BodyPart.None;
             foreach (var bone in bones) parts |= PoseMask.PartOf(bone);
-            PickPart(parts, how);
+            if (parts == BodyPart.None) PickPart(HumanBodyBones.LastBone, how);
+            else PickPart(parts, how);
         }
 
         private void TogglePin(int limb)
@@ -177,6 +240,7 @@ namespace YanK.PoseEditor
             var primary = SelectedBones();
             if (!_mixOpen) _map.SetSelection(_bones, primary);
             if (_stage != null) _extras.SetSelection(_stage.Selection);
+            foreach (var button in _sideButtons) button.SetEnabled(_stage == null || _stage.HasSides);
 
             _selectedRows.Clear();
             _refreshSelected = null;
@@ -377,19 +441,20 @@ namespace YanK.PoseEditor
             if (_groups != null && _groups == Actor.Rig.Groups && _groups.ReadEdited(Actor.Pose)) _extras.Refresh();
         }
 
-        // ── Mirror, reset, ground ──
+        // ── From side to side, ground ──
 
         private VisualElement BuildTools()
         {
-            Button CopySide(int from)
+            // The avatar's right is on the left, as on the figure: only the arrow turns.
+            Button Side(int from)
             {
-                var button = MakeButton(null, null, () => Actor?.CopySide(from, PoseMask.All), from == 0 ? T("ypeLeftToRight", "Left to Right") : T("ypeRightToLeft", "Right to Left"));
-                var first = Text(from == 0 ? T("ypeL", "L") : T("ypeR", "R"), "pe-side");
-                var last = Text(from == 0 ? T("ypeR", "R") : T("ypeL", "L"), "pe-side");
+                var button = MakeButton(null, null, () => CopySide(from), from == 0 ? T("ypeLeftToRightTip", "The left side to the right: what is selected, or everything") : T("ypeRightToLeftTip", "The right side to the left: what is selected, or everything"));
+                var first = Text(T("ypeR", "R"), "pe-side");
+                var last = Text(T("ypeL", "L"), "pe-side");
                 void Recolor()
                 {
-                    first.style.color = PoseColors.Of(from);
-                    last.style.color = PoseColors.Of(1 - from);
+                    first.style.color = PoseColors.Of(1);
+                    last.style.color = PoseColors.Of(0);
                 }
                 button.RegisterCallback<AttachToPanelEvent>(_ =>
                 {
@@ -398,7 +463,7 @@ namespace YanK.PoseEditor
                 });
                 button.RegisterCallback<DetachFromPanelEvent>(_ => PoseColors.Changed -= Recolor);
                 button.Add(first);
-                button.Add(new PoseIcon("toRight", 12f));
+                button.Add(new PoseIcon(from == 0 ? "toLeft" : "toRight", 12f));
                 button.Add(last);
                 OnRight(button, () => Drop(SideMenu(from), button));
                 return button;
@@ -406,12 +471,9 @@ namespace YanK.PoseEditor
 
             var ground = MakeButton("ground", T("ypeGround", "Ground"), () => Actor?.Ground(), T("ypeGroundTip", "Puts the lowest part of the body on the ground."));
             OnRight(ground, () => Drop(GroundMenu(), ground));
-            Button reset = null;
-            reset = MakeButton(null, T("ypeReset", "Reset"), () => Drop(ResetMenu(), reset), T("ypeResetTip", "Which part, and to which pose"));
-            reset.Add(Arrow());
-            return _toolsBlock = Block(Box("pe-tools",
-                MakeButton("symmetry", T("ypeMirror", "Mirror"), () => Actor?.Mirror(), T("ypeMirrorTip", "Turns the whole pose left to right.")),
-                CopySide(1), CopySide(0), reset, ground));
+            _sideButtons = new[] { Side(1), Side(0) };
+            return _toolsBlock = Block(Box("pe-tools", _sideButtons[0], _sideButtons[1],
+                MakeButton("symmetry", T("ypeMirror", "Mirror"), () => Actor?.Mirror(), T("ypeMirrorTip", "Turns the whole pose left to right.")), ground));
         }
 
         private GenericMenu GroundMenu()
@@ -456,7 +518,15 @@ namespace YanK.PoseEditor
             };
             _extras.ViewRequested += button => Drop(ExtraViewMenu(), button);
             _extras.MenuRequested += ExtraMenu;
-            _extrasBlock = Block(_extras);
+            // Below the last row is empty space like beside the figure.
+            _extras.RegisterCallback<PointerDownEvent>(e =>
+            {
+                if (_stage == null || e.button != 0 || e.actionKey || e.shiftKey) return;
+                for (var at = e.target as VisualElement; at != null && at != _extras; at = at.hierarchy.parent)
+                    if (at is Scroller || at.ClassListContains("pose-extras__head") || at.ClassListContains(BaseVerticalCollectionView.itemUssClassName)) return;
+                _stage.ClearSelection();
+            }, TrickleDown.TrickleDown);
+            _extrasBlock = Block(_extras, _split = BuildSplit());
             _extrasBlock.AddToClassList("pe-block--extras");
             return _extrasBlock;
         }

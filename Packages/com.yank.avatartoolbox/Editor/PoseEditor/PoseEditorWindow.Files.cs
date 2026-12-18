@@ -12,13 +12,15 @@ namespace YanK.PoseEditor
     /// <summary>Loading and saving clips, and the line at the bottom. A new pose is named right there, without a file dialog.</summary>
     public sealed partial class PoseEditorWindow
     {
-        private const string kFolderKey = "YanK.PoseEditor.Folder", kDistancesKey = "YanK.PoseEditor.Distances";
+        private const string kFolderKey = "YanK.PoseEditor.Folder", kDefaultFolderKey = "YanK.PoseEditor.DefaultFolder", kDistancesKey = "YanK.PoseEditor.Distances";
 
-        [NonSerialized] private Button _saveButton, _saveMore, _allButton, _folderButton;
+        [NonSerialized] private Button _saveButton, _allButton, _saveAs, _saveMore, _applyButton, _folderButton;
         [NonSerialized] private VisualElement _saveDot, _saves, _footMain, _footName;
         [NonSerialized] private TextField _nameField;
         /// <summary>What to do with the name being typed.</summary>
         [NonSerialized] private Action<string> _named;
+        /// <summary>Where it goes: only for this one, whatever the folder it started in.</summary>
+        [NonSerialized] private string _nameFolder;
         [NonSerialized] private string _unsaved;
 
         private VisualElement BuildFoot()
@@ -27,9 +29,18 @@ namespace YanK.PoseEditor
             _saveButton.Add(_saveDot = Box("pe-dot"));
             _saveButton.Add(Text(T("ypeSave", "Save"), "pe-button__text"));
             _allButton = MakeButton(null, T("ypeSaveAll", "All"), () => Save(_doc.actors.Where(d => d.edited).ToArray()), T("ypeSaveAllTip", "Saves every character that has changes."));
-            _saveMore = MakeButton(null, T("ypeSaveAsShort", "As…"), () => Drop(SaveMenu(), _saveMore));
-            _saves = Segment(_saveButton, _saveMore, _allButton);
-            _footMain = Box("pe-foot__line", _saves, Space(), BuildSend());
+            _saveAs = MakeButton(null, T("ypeSaveAs", "Save As…"), () => SaveAs(Data));
+            _saveMore = MakeButton("down", null, () => Drop(SaveMenu(), _saveMore), T("ypeSaveMoreTip", "Other ways to save"), 9f);
+            _saveMore.AddToClassList("pe-segment__arrow");
+            _saves = Segment(_saveButton, _allButton, _saveAs, _saveMore);
+            _applyButton = MakeButton(null, string.Empty, () => ApplyToScene(Actor));
+            OnRight(_applyButton, () =>
+            {
+                if (_doc.actors.Count > 1) Drop(ApplyMenu(), _applyButton);
+            });
+            _footMain = Box("pe-foot__line", _saves, _applyButton, Space(), BuildSend());
+            // The buttons are new ones, so they are told anew.
+            _unsaved = null;
 
             _folderButton = MakeButton(null, string.Empty, ChooseFolder);
             _folderButton.AddToClassList("pe-foot__folder");
@@ -53,18 +64,36 @@ namespace YanK.PoseEditor
             return Box("pe-foot", _footMain, _footName);
         }
 
-        private bool HasPose => Data != null && Data.loaded && Avatar != null && !Playing;
+        /// <summary>There is one to save or send, and the window shows it.</summary>
+        private bool HasPose => !_adding && Data != null && Data.loaded && Avatar != null && !Playing;
 
         private void RefreshFoot()
         {
+            if (!IsBuilt) return;
             bool several = _doc != null && _doc.actors.Count > 1;
             _saves.SetEnabled(HasPose);
-            Show(_allButton, several);
+            _applyButton.SetEnabled(HasPose && Actor != null && !Comparing);
+            _applyButton.tooltip = T("ypeApplySceneTip", "Puts the pose on the avatar in the scene, where it stays when Edit is off.") + (several ? "\n" + T("ypeApplyAllTip", "Right-click: all characters") : string.Empty);
             Show(_saveDot, several);
-            _saves[1].EnableInClassList("pe-segment__last", !several);
+            FitFoot();
             RefreshUnsaved();
             RefreshSend();
             if (_named != null && !HasPose) AskName(null, null);
+        }
+
+        /// <summary>In a narrow window the buttons say less, so that all of them fit down to its smallest width.</summary>
+        private void FitFoot()
+        {
+            if (!IsBuilt) return;
+            bool several = _doc != null && _doc.actors.Count > 1;
+            float width = rootVisualElement.layout.width;
+            bool narrow = width < (several ? 480f : 420f), tight = width < (several ? 385f : 370f);
+            // Then it is in the menu.
+            Show(_allButton, several && !narrow);
+            _applyButton.Q<Label>().text = tight ? T("ypeApply", "Apply") : T("ypeApplySceneShort", "Apply to Scene");
+            if (!IdleMasterLink.IsHere) return;
+            _sendButton.Q<Label>().text = narrow ? T("ypeSendShort", "Idle Master") : T("ypeSend", "Send to Idle Master");
+            Show(_sendButton.Q<PoseIcon>(), !tight);
         }
 
         private void RefreshUnsaved()
@@ -126,7 +155,7 @@ namespace YanK.PoseEditor
             var over = OwnFiles(edited, out var fresh);
             if (!MayReplace(over) || over.Count > 0 && !Write(over, Distances)) return;
             foreach (var data in fresh)
-                if (!SaveAs(data)) return;
+                if (!AskFile(data, out var file) || !Write(new List<(int id, string path)> { file }, Distances)) return;
             if (!_doc.Edited) base.SaveChanges();
         }
 
@@ -156,14 +185,30 @@ namespace YanK.PoseEditor
             var ids = fresh.Select(d => d.id).ToArray();
             AskName(Suggest(fresh), name =>
             {
-                string folder = Folder;
                 var files = new List<(int id, string path)>();
-                for (int i = 0; i < ids.Length; i++) files.Add((ids[i], folder + "/" + (ids.Length == 1 ? name : name + " " + Letter(i)) + ".anim"));
-                if (!MayReplace(files.Where(f => AssetDatabase.LoadAssetAtPath<AnimationClip>(f.path) != null).ToList(), true) || !Write(over.Concat(files).ToList(), distances)) return false;
+                for (int i = 0; i < ids.Length; i++) files.Add((ids[i], PathOf(ids.Length == 1 ? name : name + " " + Letter(i))));
+                if (!MayTake(files) || !Write(over.Concat(files).ToList(), distances)) return false;
                 then?.Invoke();
                 return true;
             });
         }
+
+        /// <summary>Into another clip than the pose has, which is the pose's from then on. Named like a new pose.</summary>
+        private void SaveAs(PoseActorData data)
+        {
+            if (data == null || !data.loaded) return;
+            Say(null);
+            int id = data.id;
+            string folder = FolderFor(data);
+            AskName(Suggest(new[] { data }, folder), name =>
+            {
+                var file = new List<(int id, string path)> { (id, PathOf(name)) };
+                return MayTake(file) && Write(file, Distances);
+            }, folder);
+        }
+
+        /// <summary>The file for the name being typed.</summary>
+        private string PathOf(string name) => _nameFolder + "/" + name + ".anim";
 
         private static string Letter(int i) => i < 26 ? ((char)('A' + i)).ToString() : (i + 1).ToString();
 
@@ -193,16 +238,16 @@ namespace YanK.PoseEditor
             return EditorUtility.DisplayDialog(kName, question, T("ypeReplace", "Replace"), T("ypeCancel", "Cancel"));
         }
 
-        private bool SaveAs(PoseActorData data) => AskFile(data, null, out var file) && Write(new List<(int id, string path)> { file }, Distances);
+        /// <summary>Asks about those of the new files that are there already.</summary>
+        private bool MayTake(IReadOnlyList<(int id, string path)> files) => MayReplace(files.Where(f => AssetDatabase.LoadAssetAtPath<AnimationClip>(f.path) != null).ToList(), true);
 
-        /// <summary>Asks for a file with a dialog. <paramref name="parts"/>: what of the pose it is for, or null.</summary>
-        private bool AskFile(PoseActorData data, string parts, out (int id, string path) file)
+        /// <summary>Asks for a file with a dialog.</summary>
+        private bool AskFile(PoseActorData data, out (int id, string path) file)
         {
             file = default;
             if (data == null || !data.loaded) return false;
-            string from = data.clip != null ? AssetDatabase.GetAssetPath(data.clip) : string.Empty;
-            string folder = from.StartsWith("Assets/", StringComparison.Ordinal) ? FolderOf(from) : Folder;
-            file = (data.id, EditorUtility.SaveFilePanelInProject(T("ypeSavePose", "Save Pose"), Suggest(new[] { data }, folder, parts), "anim", string.Empty, folder));
+            string folder = FolderFor(data);
+            file = (data.id, EditorUtility.SaveFilePanelInProject(T("ypeSavePose", "Save Pose"), Suggest(new[] { data }, folder), "anim", string.Empty, folder));
             // The file dialog asked before replacing a file, but not whether an animation may go.
             return !string.IsNullOrEmpty(file.path) && (PoseClip.Frames(AssetDatabase.LoadAssetAtPath<AnimationClip>(file.path)) == 0 || MayReplace(new[] { file }, true));
         }
@@ -220,13 +265,55 @@ namespace YanK.PoseEditor
             set => EditorPrefs.SetString(kFolderKey, value);
         }
 
+        /// <summary>The user's folder for new poses in this project, such as "Assets/Poses"; empty: where one was saved last. One that is gone counts as none.</summary>
+        internal static string DefaultFolder
+        {
+            get => EditorUserSettings.GetConfigValue(kDefaultFolderKey) is string folder && folder.Length > 0 && AssetDatabase.IsValidFolder(folder) ? folder : string.Empty;
+            set => EditorUserSettings.SetConfigValue(kDefaultFolderKey, value ?? string.Empty);
+        }
+
+        /// <summary>Where a new pose goes unless the user says otherwise.</summary>
+        private static string NewFolder => DefaultFolder is string folder && folder.Length > 0 ? folder : Folder;
+
+        /// <summary>The same for another clip of a pose that has one: without a folder of the user's beside that.</summary>
+        private static string FolderFor(PoseActorData data)
+        {
+            string from = data.clip != null && DefaultFolder.Length == 0 ? AssetDatabase.GetAssetPath(data.clip) : string.Empty;
+            return from.StartsWith("Assets/", StringComparison.Ordinal) ? FolderOf(from) : NewFolder;
+        }
+
+        /// <summary>Asks for <see cref="DefaultFolder"/> with a dialog. Returns whether it is another one now.</summary>
+        internal static bool ChooseDefaultFolder()
+        {
+            string last = DefaultFolder;
+            if (!PickFolder(T("ypeDefaultFolder", "Default Save Location"), NewFolder, out string folder, out string problem))
+            {
+                if (problem != null) EditorUtility.DisplayDialog(kName, problem, T("ypeOk", "OK"));
+                return false;
+            }
+            DefaultFolder = folder;
+            return folder != last;
+        }
+
+        /// <summary>A folder of this project. False when the user chose none, or with a <paramref name="problem"/> one outside.</summary>
+        private static bool PickFolder(string title, string from, out string folder, out string problem)
+        {
+            problem = null;
+            folder = EditorUtility.OpenFolderPanel(title, from, string.Empty);
+            if (string.IsNullOrEmpty(folder)) return false;
+            folder = FileUtil.GetProjectRelativePath(folder.Replace('\\', '/'));
+            if (AssetDatabase.IsValidFolder(folder)) return true;
+            problem = T("ypeFolderOutside", "Choose a folder inside this project.");
+            return false;
+        }
+
         private bool Write(List<(int id, string path)> files, bool distances)
         {
             Say(null);
             // The bones are needed, which are only there while Edit is on.
             bool borrowed = _stage == null;
             if (borrowed) StartStage();
-            var missing = files.Where(f => _stage?.Find(f.id) == null).Select(f => NameOf(_doc.Find(f.id))).ToList();
+            var missing = files.Where(f => _stage?.Find(f.id) == null).Select(f => _doc.Find(f.id) is PoseActorData data ? NameOf(data) : T("ypeMissingAvatar", "Missing Avatar")).ToList();
             foreach (var (id, path) in files)
             {
                 if (!(_stage?.Find(id) is PoseActor actor)) continue;
@@ -250,7 +337,7 @@ namespace YanK.PoseEditor
         /// <summary>A name that is free in the folder: the clip's, or the avatar's.</summary>
         private string Suggest(IReadOnlyList<PoseActorData> characters, string folder = null, string parts = null)
         {
-            folder = folder ?? Folder;
+            folder = folder ?? NewFolder;
             string name = characters.Count > 1 ? "Pose" : characters[0].clip != null ? characters[0].clip.name : characters[0].animator != null ? characters[0].animator.name + " Pose" : "Pose";
             name = Clean(parts == null ? name : name + " " + parts);
             string last = characters.Count > 1 ? " " + Letter(0) : string.Empty, free = name;
@@ -260,9 +347,13 @@ namespace YanK.PoseEditor
 
         private static string Clean(string name) => string.Join("_", (name ?? string.Empty).Split(Path.GetInvalidFileNameChars())).Trim();
 
-        /// <summary>Turns the line at the bottom into a field for a name; null closes it again. <paramref name="named"/> tells whether it took the name.</summary>
-        private void AskName(string suggested, Func<string, bool> named)
+        /// <summary>
+        /// Turns the line at the bottom into a field for a name; null closes it again. <paramref name="named"/> tells whether it took
+        /// the name, for <see cref="PathOf"/>. <paramref name="folder"/>: where it starts, if not where new poses go.
+        /// </summary>
+        private void AskName(string suggested, Func<string, bool> named, string folder = null)
         {
+            _nameFolder = folder ?? NewFolder;
             _named = named == null ? (Action<string>)null : name =>
             {
                 if (named(name)) AskName(null, null);
@@ -288,17 +379,14 @@ namespace YanK.PoseEditor
 
         private void ShowFolder()
         {
-            _folderButton.Q<Label>().text = Path.GetFileName(Folder) + "/";
-            _folderButton.tooltip = Folder;
+            _folderButton.Q<Label>().text = Path.GetFileName(_nameFolder) + "/";
+            _folderButton.tooltip = _nameFolder;
         }
 
         private void ChooseFolder()
         {
-            string path = EditorUtility.OpenFolderPanel(T("ypeSaveFolder", "Save Poses In"), Folder, string.Empty);
-            if (string.IsNullOrEmpty(path)) return;
-            path = FileUtil.GetProjectRelativePath(path.Replace('\\', '/'));
-            if (AssetDatabase.IsValidFolder(path)) Folder = path;
-            else Say(T("ypeFolderOutside", "Choose a folder inside this project."));
+            if (PickFolder(T("ypeSaveFolder", "Save Poses In"), _nameFolder, out string folder, out string problem)) _nameFolder = folder;
+            else if (problem != null) Say(problem);
             ShowFolder();
         }
     }

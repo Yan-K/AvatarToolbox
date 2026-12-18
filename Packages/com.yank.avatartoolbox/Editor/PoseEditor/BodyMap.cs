@@ -47,7 +47,7 @@ namespace YanK.PoseEditor
         public event Action<HumanBodyBones, PickMode> Picked;
         /// <summary>Double-click: the bone with everything that hangs on it.</summary>
         public event Action<HumanBodyBones> ChainPicked;
-        /// <summary>A box drawn from the empty space, with the middles of these areas in it; never none.</summary>
+        /// <summary>A box drawn from the empty space, with the middles of these areas in it; none only where that takes the selection away.</summary>
         public event Action<IReadOnlyList<HumanBodyBones>, PickMode> Boxed;
         /// <summary>0 left hand, 1 right hand, 2 left foot, 3 right foot.</summary>
         public event Action<int> PinClicked;
@@ -212,8 +212,9 @@ namespace YanK.PoseEditor
             DropBox();
             this.ReleasePointer(e.pointerId);
             e.StopPropagation();
-            if (!boxing) Click(kNone, ModeOf(e.actionKey, e.shiftKey));
-            else if (boxed.Length > 0) Boxed?.Invoke(boxed, ModeOf(e.actionKey, e.shiftKey));
+            var mode = ModeOf(e.actionKey, e.shiftKey);
+            if (!boxing) Click(kNone, mode);
+            else if (boxed.Length > 0 || mode == PickMode.Replace) Boxed?.Invoke(boxed, mode);
         }
 
         private void DropBox()

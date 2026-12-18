@@ -123,6 +123,9 @@ namespace YanK.PoseEditor
             }
         }
 
+        /// <summary>How high its rows are with every group open, whatever is open or searched for: sized by this, the list doesn't move when a group is opened.</summary>
+        public float FullHeight => _groups == null ? 0f : (_groups.Groups.Sum(g => 1 + g.Chains.Count) + (_groups.Groups.Any(g => !g.Worn) ? 1 : 0)) * kRow;
+
         /// <summary>After <see cref="ExtraGroups.Changed"/>, <see cref="PoseView.Changed"/>, or when <see cref="ExtraGroups.ReadEdited"/> says so.</summary>
         public void Refresh()
         {

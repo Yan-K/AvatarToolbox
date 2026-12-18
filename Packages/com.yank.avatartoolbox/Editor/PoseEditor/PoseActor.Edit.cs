@@ -219,12 +219,14 @@ namespace YanK.PoseEditor
 
         // ── Left and right ──
 
-        /// <summary>Copies the parts a side (0 left, 1 right) has to the other one. They may be given for either side.</summary>
+        /// <summary>Copies the parts a side (0 left, 1 right) has to the other one, with the extra bones among them. They may be given for either side.</summary>
         public void CopySide(int from, PoseMask parts)
         {
             Whole(from == 0 ? "Copy Left to Right" : "Copy Right to Left", () =>
             {
                 Rig.Set(Pose);
+                Vector3 hips = Rig.Hips.position;
+                Quaternion turn = Rig.Hips.rotation;
                 int moved = 0, carried = 0;
                 for (int m = 0; m < Humanoid.MuscleCount; m++)
                 {
@@ -234,10 +236,29 @@ namespace YanK.PoseEditor
                     moved |= PoseMask.Parts.Bends[partner];
                     carried |= PoseMask.Parts.Carries[partner];
                 }
-                Rig.Settle(Pose, Rig.Hips.position, Rig.Hips.rotation);
+                CopyExtras(from, parts);
+                Rig.Set(Pose);
+                Rig.Settle(Pose, hips, turn);
                 LeaveStill(moved | carried);
                 return moved;
             });
+        }
+
+        /// <summary>Of each pair one bone becomes the mirror image of the other, which the copy stands in; one at rest brings the other to rest.</summary>
+        private void CopyExtras(int from, PoseMask parts)
+        {
+            var pose = Pose;
+            foreach (var extra in pose.extras.ToArray())
+            {
+                if (!(Rig.Find(extra.path) is Link link) || link.IsHuman || link.Chain == null || !(Rig.PartnerOf(link) is Link partner)) continue;
+                int side = Rig.SideOf(link);
+                if (Rig.SideOf(partner) != 1 - side || parts.Extra(link.Path) == 0f && parts.Extra(partner.Path) == 0f) continue;
+                if (side != from)
+                {
+                    if (pose.IndexOf(partner.Path) < 0) pose.RemoveExtra(link.Path);
+                }
+                else if (Rig.MirrorExtra(link, out _, out var rotation)) pose.SetExtra(partner.Path, rotation);
+            }
         }
 
         // ── The pose another one was loaded over ──

@@ -682,13 +682,30 @@ namespace YanK.PoseEditor
         public Link PartnerOf(Link link)
         {
             if (link.IsHuman) return Enum.TryParse(Humanoid.Swap(link.Bone.ToString()), out HumanBodyBones bone) && bone != link.Bone ? LinkOf(bone) : null;
-            foreach (string path in OtherSides(link.Path))
-                if (Find(path) is Link partner && partner != link) return partner;
+            return PartnerOf(link, out _);
+        }
+
+        /// <summary>0 left, 1 right, −1 in the middle. An extra bone is on the side its name or one above it says, if there is one like it on the other.</summary>
+        public int SideOf(Link link)
+        {
+            if (link.IsHuman) return Humanoid.SideOf(link.Bone);
+            PartnerOf(link, out int side);
+            return side;
+        }
+
+        private Link PartnerOf(Link extra, out int side)
+        {
+            foreach (var (from, path) in OtherSides(extra.Path))
+            {
+                side = from;
+                if (Find(path) is Link partner && partner != extra) return partner;
+            }
+            side = -1;
             return null;
         }
 
-        /// <summary>What the path of the bone on the other side may be.</summary>
-        internal static IEnumerable<string> OtherSides(string path)
+        /// <summary>What the path of the bone on the other side may be, and which side this one is on then.</summary>
+        private static IEnumerable<(int from, string path)> OtherSides(string path)
         {
             foreach (var pair in kSides)
                 for (int side = 0; side < 2; side++)
@@ -706,7 +723,7 @@ namespace YanK.PoseEditor
                     }
                     if (done == 0) continue;
                     string found = other.Append(path, done, path.Length - done).ToString();
-                    if (found != path) yield return found;
+                    if (found != path) yield return (side, found);
                 }
         }
 
