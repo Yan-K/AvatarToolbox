@@ -22,6 +22,7 @@ namespace YanK
 			public Material               material;
 			public bool                   selected  = true;
 			public bool                   foldout;
+			public bool                   warningsOpen;
 			public List<RendererRef>      refs      = new List<RendererRef>();
 			public List<UnsupportedEntry> warnings;
 
@@ -136,7 +137,7 @@ namespace YanK
 
 			fakeShadowSlots.Clear();
 			ScanMaterials();
-			Repaint();
+			RefreshAll();
 		}
 
 		// =====================================================================

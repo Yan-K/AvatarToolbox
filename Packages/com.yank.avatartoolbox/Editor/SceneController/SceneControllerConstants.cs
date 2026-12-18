@@ -52,7 +52,7 @@ namespace YanK
 			}
 		}
 
-		// ---------- Bone target labels (static to avoid per-OnGUI string[] alloc) ----------
+		// ---------- Bone target labels, in the order of BoneTarget ----------
 
 		public static readonly string[] BoneRow1Labels = { "Head", "Neck", "Chest", "Spine", "Hips" };
 		public static readonly string[] BoneRow2Labels = { "L.Hand", "R.Hand", "L.Foot", "R.Foot", "L.Arm", "R.Arm" };

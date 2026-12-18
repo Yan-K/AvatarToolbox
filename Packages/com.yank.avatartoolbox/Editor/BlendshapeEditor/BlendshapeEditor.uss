@@ -1,0 +1,99 @@
+/* What only the Blendshape Editor has; the rest is in YanKUI.uss. */
+
+/* Over the boxes of the rows, which stand behind the mark of a changed one. */
+.yk-line > .bse-all {
+    margin-left: 6px;
+}
+
+.bse-count {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 0;
+    -unity-text-align: middle-right;
+}
+
+.yk-line > .bse-count {
+    margin-left: 6px;
+}
+
+/* As wide as its text, so that the numbers stay readable. */
+.bse-views > .yk-button {
+    flex-basis: auto;
+}
+
+/* More groups than this scroll: the list needs the room. */
+.bse-groups {
+    flex-grow: 0;
+    flex-shrink: 0;
+    max-height: 76px;
+}
+
+.bse-groups .yk-chip {
+    max-width: 98%;
+    overflow: hidden;
+}
+
+.bse-list {
+    border-top-width: 1px;
+    border-top-color: var(--yk-border);
+}
+
+.bse-none {
+    margin: 16px;
+    white-space: normal;
+    opacity: 0.6;
+    -unity-text-align: middle-center;
+}
+
+/* ── Rows ── */
+
+.bse-header {
+    background-color: rgba(128, 128, 128, 0.14);
+}
+
+.bse-header .yk-name {
+    -unity-font-style: bold;
+}
+
+.bse-tick {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    align-items: center;
+    min-width: 0;
+    height: 22px;
+}
+
+.bse-tick > .yk-name {
+    margin-left: 5px;
+}
+
+.bse-header .bse-tick > .yk-name {
+    margin-left: 0;
+}
+
+.yk-item > .bse-value {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    margin-left: 6px;
+}
+
+.yk-item > .bse-sample {
+    flex-shrink: 0;
+    width: 52px;
+    margin: 0;
+    padding: 0;
+    -unity-text-align: middle-right;
+}
+
+.yk-item > .yk-icon {
+    margin: 0 6px;
+}
+
+.yk-item > .bse-target {
+    justify-content: space-between;
+    height: 19px;
+}

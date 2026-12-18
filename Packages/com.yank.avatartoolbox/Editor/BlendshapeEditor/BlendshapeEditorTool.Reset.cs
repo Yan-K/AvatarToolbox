@@ -19,6 +19,8 @@ namespace YanK
 			var mesh = targetRenderer.sharedMesh;
 			if (mesh == null) return;
 			int count = mesh.blendShapeCount;
+			// A drag is one step, everything else a step of its own.
+			if (editGroup < 0) Undo.IncrementCurrentGroup();
 
 			var so = new SerializedObject(targetRenderer);
 			var weights = so.FindProperty("m_BlendShapeWeights");
@@ -61,6 +63,7 @@ namespace YanK
 					edit.Key.current = targetRenderer.GetBlendShapeWeight(edit.Key.index);
 			}
 			RefreshUnsavedState();
+			RefreshValues();
 		}
 
 		// Writes value(s) to every non-separator slot matching filter whose weight actually changes.
@@ -90,7 +93,11 @@ namespace YanK
 		protected override bool HasUnsavedEdits()
 		{
 			// Animation / Timeline preview drives the weights temporarily; those aren't scene edits.
-			if (targetRenderer == null || AnimationMode.InAnimationMode()) return false;
+			return targetRenderer != null && !AnimationMode.InAnimationMode() && AnyModified();
+		}
+
+		private bool AnyModified()
+		{
 			foreach (var s in slots)
 			{
 				if (!s.isSeparator && IsModified(s, CommittedWeight(s))) return true;
@@ -150,6 +157,7 @@ namespace YanK
 				originalWeights.Add(s.current);
 			}
 			RefreshUnsavedState();
+			RefreshValues();
 		}
 
 		// Reverts all modified blendshapes back to their originals.

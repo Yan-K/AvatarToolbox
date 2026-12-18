@@ -20,9 +20,7 @@ namespace YanK
 			var selected = conversionSlots.Where(s => s.selected && s.material != null).ToList();
 			if (selected.Count == 0)
 			{
-				EditorUtility.DisplayDialog(
-					L("ncConvertDoneTitle", "Conversion Complete"),
-					L("ncNoSelection",      "Select at least one material to convert."), "OK");
+				Say(L("ncNoSelection", "Select at least one material to convert."), true);
 				return;
 			}
 
@@ -41,10 +39,7 @@ namespace YanK
 
 				if (toConvert.Count == 0)
 				{
-					EditorUtility.DisplayDialog(
-						L("ncConvertDoneTitle", "Conversion Complete"),
-						L("ncAllSelectedAreFur", "All selected materials are Fur materials, and Convert Fur is off in Advanced Settings — nothing to convert."),
-						"OK");
+					SayInSettings(L("ncAllSelectedAreFur", "All selected materials are Fur materials, and Convert Fur is off in Settings — nothing to convert."));
 					return;
 				}
 			}
@@ -57,8 +52,7 @@ namespace YanK
 
 			if (Shader.Find(NonToonShaderName) == null)
 			{
-				EditorUtility.DisplayDialog("Error",
-					L("ncNoShader", "NonToon shader not found. Ensure jp.lilxyzw.nontoon package is installed."), "OK");
+				Say(L("ncNoShader", "NonToon shader not found. Ensure jp.lilxyzw.nontoon package is installed."), true);
 				return;
 			}
 
@@ -122,7 +116,7 @@ namespace YanK
 			string doneMessage = string.Format(L("ncConvertDone", "Converted {0} material(s). {1} failed."), succeeded, failed);
 			if (skippedFur > 0)
 				doneMessage += "\n" + string.Format(L("ncConvertSkippedFur", "Skipped Fur materials: {0} (Convert Fur is off; they remain lilToon)."), skippedFur);
-			EditorUtility.DisplayDialog(L("ncConvertDoneTitle", "Conversion Complete"), doneMessage, "OK");
+			Say(doneMessage, failed > 0);
 
 			if (failed == 0)
 			{
@@ -137,7 +131,7 @@ namespace YanK
 				// Keep the roots so the user can inspect/retry the failed material(s).
 				ScanMaterials();
 			}
-			Repaint();
+			RefreshAll();
 		}
 
 		// =====================================================================
@@ -393,10 +387,7 @@ namespace YanK
 			if (outputMode != OutputMode.Custom) return true;
 			if (string.IsNullOrWhiteSpace(customOutputFolder))
 			{
-				EditorUtility.DisplayDialog(
-					L("ncOutputFolderErrorTitle", "Invalid Output Folder"),
-					L("ncOutputFolderInvalidPath", "Enter a custom output folder inside Assets."),
-					"OK");
+				SayInSettings(L("ncOutputFolderInvalidPath", "Enter a custom output folder inside Assets."));
 				return false;
 			}
 
@@ -405,29 +396,20 @@ namespace YanK
 			    !(folder.Equals("Assets", System.StringComparison.OrdinalIgnoreCase) ||
 			      folder.StartsWith("Assets/", System.StringComparison.OrdinalIgnoreCase)))
 			{
-				EditorUtility.DisplayDialog(
-					L("ncOutputFolderErrorTitle", "Invalid Output Folder"),
-					L("ncOutputFolderMustBeAssets", "The custom output folder must be inside this project's Assets folder."),
-					"OK");
+				SayInSettings(L("ncOutputFolderMustBeAssets", "The custom output folder must be inside this project's Assets folder."));
 				return false;
 			}
 			if (folder.Equals("Assets/StreamingAssets", System.StringComparison.OrdinalIgnoreCase) ||
 			    folder.StartsWith("Assets/StreamingAssets/", System.StringComparison.OrdinalIgnoreCase))
 			{
-				EditorUtility.DisplayDialog(
-					L("ncOutputFolderErrorTitle", "Invalid Output Folder"),
-					L("ncOutputFolderStreamingAssets", "Unity cannot create material assets inside StreamingAssets. Choose another Assets folder."),
-					"OK");
+				SayInSettings(L("ncOutputFolderStreamingAssets", "Unity cannot create material assets inside StreamingAssets. Choose another Assets folder."));
 				return false;
 			}
 
 			var segments = folder.Split('/');
 			if (segments.Any(s => s == "." || s == ".." || string.IsNullOrWhiteSpace(s)))
 			{
-				EditorUtility.DisplayDialog(
-					L("ncOutputFolderErrorTitle", "Invalid Output Folder"),
-					L("ncOutputFolderInvalidPath", "The custom output folder contains an invalid path segment."),
-					"OK");
+				SayInSettings(L("ncOutputFolderInvalidPath", "The custom output folder contains an invalid path segment."));
 				return false;
 			}
 
@@ -442,10 +424,7 @@ namespace YanK
 				{
 					if (!string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(next, AssetPathToGUIDOptions.OnlyExistingAssets)))
 					{
-						EditorUtility.DisplayDialog(
-							L("ncOutputFolderErrorTitle", "Invalid Output Folder"),
-							string.Format(L("ncOutputFolderFileCollision", "A file already occupies part of the requested output path:\n{0}"), next),
-							"OK");
+						SayInSettings(string.Format(L("ncOutputFolderFileCollision", "A file already occupies part of the requested output path:\n{0}"), next));
 						return false;
 					}
 
@@ -453,10 +432,7 @@ namespace YanK
 					string createdPath = string.IsNullOrEmpty(guid) ? "" : AssetDatabase.GUIDToAssetPath(guid);
 					if (string.IsNullOrEmpty(guid) || !createdPath.Equals(next, System.StringComparison.OrdinalIgnoreCase))
 					{
-						EditorUtility.DisplayDialog(
-							L("ncOutputFolderErrorTitle", "Invalid Output Folder"),
-							string.Format(L("ncOutputFolderCreateFailed", "Could not create output folder:\n{0}"), next),
-							"OK");
+						SayInSettings(string.Format(L("ncOutputFolderCreateFailed", "Could not create output folder:\n{0}"), next));
 						return false;
 					}
 				}
@@ -466,10 +442,7 @@ namespace YanK
 
 			if (!AssetDatabase.IsValidFolder(folder))
 			{
-				EditorUtility.DisplayDialog(
-					L("ncOutputFolderErrorTitle", "Invalid Output Folder"),
-					string.Format(L("ncOutputFolderCreateFailed", "Could not create output folder:\n{0}"), folder),
-					"OK");
+				SayInSettings(string.Format(L("ncOutputFolderCreateFailed", "Could not create output folder:\n{0}"), folder));
 				return false;
 			}
 

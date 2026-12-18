@@ -7,10 +7,8 @@ using UnityEngine;
 namespace YanK
 {
 	/// <summary>
-	/// Shared localization helper usable from both EditorWindow and CustomEditor code.
-	/// Uses the same Resources/YATLocalization JSON files and the same EditorPrefs key
-	/// (`YAT_Language`) as <see cref="YanKEditorWindow"/>, so the language selection
-	/// stays in sync across all Yan-K Avatar Toolbox tools.
+	/// The texts of every Yan-K Avatar Toolbox tool, from the Resources/YATLocalization JSON files.
+	/// All tools share one language (the EditorPrefs key `YAT_Language`).
 	/// </summary>
 	public static class YanKLocalization
 	{
@@ -23,10 +21,14 @@ namespace YanK
 			"BlendshapeEditor",
 			"SceneController",
 			"SmartPackage",
-			"NonToonConverter"
+			"NonToonConverter",
+			"PoseEditor"
 		};
 
 		internal const string LanguagePrefKey = "YAT_Language";
+
+		/// <summary>Another language was picked, in whichever tool. IMGUI tools see it when they draw; UI Toolkit ones rebuild on this.</summary>
+		public static event Action LanguageChanged;
 
 		private static readonly List<string> _languages = new List<string>();
 		private static Dictionary<string, string> _strings = new Dictionary<string, string>();
@@ -57,6 +59,7 @@ namespace YanK
 				_selectedIndex = value;
 				EditorPrefs.SetInt(LanguagePrefKey, _selectedIndex);
 				LoadStrings();
+				LanguageChanged?.Invoke();
 			}
 		}
 

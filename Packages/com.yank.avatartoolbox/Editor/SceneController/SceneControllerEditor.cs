@@ -1,40 +1,50 @@
+using System;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UIElements;
+using Object = UnityEngine.Object;
 
 namespace YanK
 {
 	/// <summary>
-	/// Standalone editor window for the Yan-K Scene Controller.
+	/// The Yan-K Scene Controller's window: what its head and pages show belongs to one SceneController in the open scenes.
+	/// This part is the frame and what keeps it, the avatar and the cameras up to date; the pages are in the other parts.
 	/// </summary>
-	public partial class SceneControllerEditor : EditorWindow
+	public partial class SceneControllerEditor : YanKWindow
 	{
+		private const string kSheet = "e434df9eea73435ca1a0b4927f65f31b";
+		private const int kAvatar = 0, kCamera = 1, kScene = 2, kLights = 3, kPages = 4;
+
 		[SerializeField] private SceneController sc;
 		[SerializeField] private string _scScenePath;   // fallback id used to re-find across play mode
 		[SerializeField] private bool _autoRef = true;  // auto-reference avatar when none is assigned
+		[SerializeField] private int _tab;
 
-		private bool _avatarFoldout = true;
-		private bool _inputFoldout;
-		private bool _cameraFoldout = true;
-		private bool _sceneFoldout = true;
+		[NonSerialized] private YanKField _controllerField, _avatarField;
+		[NonSerialized] private VisualElement _avatarLine, _none, _foot;
+		[NonSerialized] private Button _autoButton;
+		[NonSerialized] private YanKTabs _tabs;
+		[NonSerialized] private VisualElement[] _pageViews;
 
-		private Vector2 _scroll;
+		/// <summary>Objects came or went: see <see cref="LookAfter"/>.</summary>
+		[NonSerialized] private bool _stale;
+		[NonSerialized] private int[] _looks;
 
-		private const string WindowTitle = "Yan-K Scene Controller";
+		protected override string ToolTitle => "Yan-K Scene Controller";
+		protected override string TabIcon => "Camera Icon";
 
-		public static void ShowWindow()
-		{
-			var w = GetWindow<SceneControllerEditor>(false, WindowTitle, true);
-			w.minSize = new Vector2(340f, 420f);
-			w.Show();
-		}
+		/// <summary>After a script reload the base class may still say it is built.</summary>
+		private bool Ready => IsBuilt && _tabs != null;
+
+		public static void ShowWindow() => OpenFor(null);
 
 		public static void OpenFor(SceneController controller)
 		{
-			var w = GetWindow<SceneControllerEditor>(false, WindowTitle, true);
-			w.sc = controller;
-			w._scScenePath = PathOf(controller);
+			var w = GetWindow<SceneControllerEditor>();
 			w.minSize = new Vector2(340f, 420f);
 			w.Show();
+			if (controller != null) w.Target(controller);
 		}
 
 		private static string PathOf(SceneController c)
@@ -46,44 +56,50 @@ namespace YanK
 			return path;
 		}
 
-		private void OnEnable()
+		// ── Life of the window ──
+
+		protected override void OnEnable()
 		{
+			base.OnEnable();
 			TryRebindController();
-			OnEnableCamera();
-			OnEnableScene();
-			OnEnablePostProcessing();
-			EditorApplication.hierarchyChanged -= OnHierarchyChanged;
+			_stale = true;
 			EditorApplication.hierarchyChanged += OnHierarchyChanged;
-			EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
 			EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
+			Undo.undoRedoPerformed += OnUndoRedo;
 		}
 
-		private void OnDisable()
+		protected override void OnDisable()
 		{
+			base.OnDisable();
 			EditorApplication.hierarchyChanged -= OnHierarchyChanged;
 			EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
+			Undo.undoRedoPerformed -= OnUndoRedo;
 		}
 
-		// Invalidate cached preset lists whenever the user re-focuses the window so
-		// external edits to preset assets / EditorPrefs are picked up without a domain reload.
+		/// <summary>Presets and profiles may have been edited elsewhere meanwhile.</summary>
 		private void OnFocus()
 		{
-			_dirPresetsMerged = null;
-			_ppProfiles = null;
-			Repaint();
+			ReloadDirPresets();
+			ReloadProfiles();
+			_cubemaps = null;
+			_stale = true;
+			Refresh();
 		}
 
 		private void OnHierarchyChanged()
 		{
+			_stale = true;
 			if (sc == null || !_autoRef) return;
 			// Detect avatar becoming inactive (SetActive(false) fires hierarchyChanged).
 			if (sc.avatarRoot != null && !sc.avatarRoot.gameObject.activeInHierarchy)
 			{
+				Undo.RecordObject(sc.avatarRoot.transform, "Avatar Deactivated \u2013 Clear Reference");
 				Undo.RecordObject(sc, "Avatar Deactivated \u2013 Clear Reference");
+				sc.EndAvatarOffset();
 				sc.avatarRoot = null;
 				sc.avatarRootName = null;
 				TryRebindAvatar();
-				Repaint();
+				Refresh();
 			}
 		}
 
@@ -99,9 +115,104 @@ namespace YanK
 					if (this == null) return;
 					TryRebindController();
 					TryRebindAvatar();
-					Repaint();
+					_stale = true;
+					Refresh();
 				};
 			}
+		}
+
+		private void OnSelectionChange()
+		{
+			if (Selection.activeGameObject == null) return;
+			var picked = Selection.activeGameObject.GetComponentInParent<SceneController>();
+			if (picked != null && picked != sc) Target(picked);
+		}
+
+		/// <summary>Some of the controller's values change by themselves, and Play Mode's mouse turns the camera.</summary>
+		private void OnInspectorUpdate()
+		{
+			if (!Ready) return;
+			// Not between the modes: what is made then is lost, or stays behind.
+			if (_stale && EditorApplication.isPlaying == EditorApplication.isPlayingOrWillChangePlaymode)
+			{
+				_stale = false;
+				LookAfter();
+				Refresh();
+			}
+			else if (sc == null) return;
+			else if (_avatarField.value != sc.avatarRoot) Refresh();
+			else RefreshPage();
+		}
+
+		private void OnUndoRedo()
+		{
+			_stale = true;
+			if (sc != null && _looks != null)
+			{
+				// Only what the undo changed: the rest may have been edited by hand.
+				var now = Looks();
+				if (now[0] != _looks[0]) sc.ApplySkybox();
+				if (now[1] != _looks[1])
+				{
+					if (sc.sceneSettingsEnabled) RenderSettings.fog = sc.fogEnabled;
+					// The scene has its own sky again: its ambient light comes from that.
+					else DynamicGI.UpdateEnvironment();
+				}
+				if (now[2] != _looks[2]) SceneControllerRig.RefreshPointLightPositions(sc);
+				if (now[3] != _looks[3]) SceneControllerRig.ApplyReflectionProbe(sc);
+				if (now[4] != _looks[4] && sc.postProcessVolumeGo != null)
+				{
+					if (sc.postProcessingEnabled) SceneControllerRig.EnsurePostProcessVolume(sc);
+					else sc.postProcessVolumeGo.SetActive(false);
+				}
+			}
+			Refresh();
+		}
+
+		/// <summary>
+		/// What the scene only takes over when it is applied, unlike the rest, which the controller writes all the time: the sky,
+		/// fog on or off, the point lights, the reflection probe, the post-processing volume.
+		/// </summary>
+		private int[] Looks()
+		{
+			var lights = new HashCode();
+			lights.Add(sc.pointLightsRadius);
+			lights.Add(sc.pointLightsShadows);
+			lights.Add(sc.pointLightsShadowStrength);
+			foreach (var color in sc.pointLightColors) lights.Add(color);
+			foreach (float intensity in sc.pointLightIntensities) lights.Add(intensity);
+			return new[]
+			{
+				HashCode.Combine(sc.skyboxEnabled, sc.skyboxKind, sc.skyboxColor, sc.skyboxCustomMaterial),
+				HashCode.Combine(sc.sceneSettingsEnabled, sc.fogEnabled),
+				lights.ToHashCode(),
+				HashCode.Combine(sc.reflectionProbeCubemap, sc.reflectionProbeIntensity),
+				HashCode.Combine(sc.postProcessingEnabled, sc.postProcessingProfile),
+			};
+		}
+
+		// ── The controller and its avatar ──
+
+		private void Target(SceneController controller)
+		{
+			// A camera made there keeps the name it was given.
+			if (controller != sc) EndNaming();
+			if (controller != sc) _activeCamera = null;
+			sc = controller;
+			TryRebindController();
+			_stale = true;
+			Refresh();
+		}
+
+		/// <summary>Finds the controller and the avatar again, puts missing built-in cameras back and leaves only the active one on.</summary>
+		private void LookAfter()
+		{
+			if (sc == null) TryRebindController();
+			if (sc == null) return;
+			if (sc.avatarRoot == null) TryRebindAvatar();
+			SceneControllerRig.EnsureCameraRig(sc);
+			FindActiveCamera();
+			ApplyActiveCamera();
 		}
 
 		private void TryRebindController()
@@ -131,12 +242,15 @@ namespace YanK
 			var picked = TryFindUniqueSceneAvatar();
 			if (picked != null)
 			{
+				// It may be the one that was just cleared: first that step, then where it stands now.
+				Undo.FlushUndoRecordObjects();
+				Undo.RegisterCompleteObjectUndo(picked.transform, "Auto-link Avatar");
 				Undo.RecordObject(sc, "Auto-link Avatar");
+				sc.EndAvatarOffset();
 				sc.avatarRoot = picked;
 				sc.avatarRootName = picked.gameObject.name;
 				sc.avatarHomePosition = picked.transform.position;
 				sc.avatarHomeCaptured = true;
-				sc.avatarOffset = Vector3.zero;
 				EditorUtility.SetDirty(sc);
 			}
 		}
@@ -161,153 +275,19 @@ namespace YanK
 			return found;
 		}
 
-		private void OnSelectionChange()
+		private void SetAvatar(Animator newRoot)
 		{
-			if (Selection.activeGameObject == null) return;
-			var picked = Selection.activeGameObject.GetComponentInParent<SceneController>();
-			if (picked != null && picked != sc)
+			if (sc == null || newRoot == sc.avatarRoot) return;
+			// All of the new one's: nothing in it changes here, but Auto Move may move it before this is undone.
+			if (newRoot != null) Undo.RegisterCompleteObjectUndo(newRoot.transform, "Change Avatar Root");
+			if (sc.avatarRoot != null) Undo.RecordObject(sc.avatarRoot.transform, "Change Avatar Root");
+			Change("Change Avatar Root", () =>
 			{
-				sc = picked;
-				_scScenePath = PathOf(picked);
-				Repaint();
-			}
-		}
-
-		private void OnInspectorUpdate()
-		{
-			// Belt-and-braces: poll for lost refs and transparently repair.
-			if (sc == null) TryRebindController();
-			else if (sc.avatarRoot == null) TryRebindAvatar();
-			Repaint();
-		}
-
-		private void OnGUI()
-		{
-			YanKInspectorGUI.EnsureStyles();
-			YanKInspectorGUI.DrawHeaderRow(WindowTitle);
-
-			DrawControllerSelector();
-
-			if (sc == null)
-			{
-				EditorGUILayout.HelpBox(
-					YanKLocalization.L("scNoControllerHelp",
-						"No Scene Controller found in the loaded scenes.\nClick Create to add one."),
-					MessageType.Info);
-				if (GUILayout.Button(YanKLocalization.L("scCreate", "Create Scene Controller")))
-				{
-					SceneControllerMenu.CreateOrSelect();
-					sc = SceneControllerMenu.FindExistingController();
-					_scScenePath = PathOf(sc);
-				}
-				return;
-			}
-
-			_scroll = EditorGUILayout.BeginScrollView(_scroll);
-
-			DrawAvatarRootRow();
-
-			if (sc.avatarRoot == null)
-			{
-				EditorGUILayout.HelpBox(
-					YanKLocalization.L("scNoAvatarWarning",
-						"No avatar assigned. Avatar controls are disabled; Camera and Input are still accessible."),
-					MessageType.Info);
-			}
-
-			YanKInspectorGUI.DrawGroupBox(() =>
-			{
-				_avatarFoldout = YanKInspectorGUI.DrawFoldoutHeader(
-					YanKLocalization.L("scAvatarSection", "Avatar"), _avatarFoldout);
-				if (_avatarFoldout) DrawAvatarSection();
-			});
-
-			YanKInspectorGUI.DrawGroupBox(() =>
-			{
-				_inputFoldout = YanKInspectorGUI.DrawFoldoutHeader(
-					YanKLocalization.L("scInputSection", "Play Mode Input"), _inputFoldout);
-				if (_inputFoldout) DrawMovementInputSection();
-			});
-
-			YanKInspectorGUI.DrawGroupBox(() =>
-			{
-				_cameraFoldout = YanKInspectorGUI.DrawFoldoutHeader(
-					YanKLocalization.L("scCameraSection", "Camera"), _cameraFoldout);
-				if (_cameraFoldout) DrawCameraSection();
-			});
-
-			YanKInspectorGUI.DrawGroupBox(() =>
-			{
-				_sceneFoldout = YanKInspectorGUI.DrawFoldoutHeader(
-					YanKLocalization.L("scSceneSection", "Scene"), _sceneFoldout);
-				if (_sceneFoldout) DrawSceneSection();
-			});
-
-			EditorGUILayout.EndScrollView();
-
-			if (GUI.changed)
-			{
-				EditorUtility.SetDirty(sc);
-			}
-		}
-
-		private void DrawControllerSelector()
-		{
-			EditorGUILayout.BeginHorizontal();
-			EditorGUILayout.LabelField(
-				YanKLocalization.L("scTargetController", "Target"),
-				EditorStyles.boldLabel,
-				GUILayout.Width(100));
-			var newSc = (SceneController)EditorGUILayout.ObjectField(sc, typeof(SceneController), true);
-			if (newSc != sc)
-			{
-				sc = newSc;
-				_scScenePath = PathOf(newSc);
-			}
-			if (GUILayout.Button(YanKLocalization.L("scPing", "Ping"),
-				EditorStyles.miniButton, GUILayout.Width(48)))
-			{
-				if (sc != null) EditorGUIUtility.PingObject(sc.gameObject);
-			}
-			EditorGUILayout.EndHorizontal();
-			GUILayout.Space(4);
-		}
-
-		private void DrawAvatarRootRow()
-		{
-			EditorGUILayout.BeginHorizontal();
-			EditorGUILayout.LabelField(
-				YanKLocalization.L("scAvatarRoot", "Avatar"),
-				EditorStyles.boldLabel,
-				GUILayout.Width(100));
-
-			var newRoot = (Animator)EditorGUILayout.ObjectField(sc.avatarRoot, typeof(Animator), true);
-
-			GUI.enabled = sc.avatarRoot != null;
-			if (GUILayout.Button("✕", GUILayout.Width(22), GUILayout.Height(18)))
-				newRoot = null;
-			GUI.enabled = true;
-
-			// Auto-ref toggle: green = on, red = off.
-			var prevBg = GUI.backgroundColor;
-			GUI.backgroundColor = _autoRef ? new Color(0.4f, 1f, 0.4f) : new Color(1f, 0.4f, 0.4f);
-			var autoRefContent = new GUIContent("A",
-				YanKLocalization.L("scAutoRefTip",
-					"Auto Reference: automatically find and assign the only humanoid avatar in the scene."));
-			if (GUILayout.Button(autoRefContent, GUILayout.Width(22), GUILayout.Height(18)))
-				_autoRef = !_autoRef;
-			GUI.backgroundColor = prevBg;
-
-			EditorGUILayout.EndHorizontal();
-
-			if (newRoot != sc.avatarRoot)
-			{
-				Undo.RecordObject(sc, "Change Avatar Root");
+				sc.EndAvatarOffset();
 				sc.avatarRoot = newRoot;
 				sc.avatarRootName = newRoot != null ? newRoot.gameObject.name : null;
 				sc.avatarHomeCaptured = false;
-				sc.avatarOffset = Vector3.zero;
-					if (sc.avatarRoot != null)
+				if (sc.avatarRoot != null)
 				{
 					sc.avatarHomePosition = sc.avatarRoot.transform.position;
 					sc.avatarHomeCaptured = true;
@@ -318,56 +298,115 @@ namespace YanK
 					sc.cameraPivot.position = new Vector3(0f, 1f, 0f);
 				}
 				SceneControllerRig.EnsureCameraRig(sc);
-				EditorUtility.SetDirty(sc);
-			}
-
-			GUILayout.Space(4);
+			});
+			if (newRoot == null) LinkAvatar();
 		}
 
-		private void DrawMovementInputSection()
+		/// <summary>An empty field is filled again while Auto is on.</summary>
+		private void LinkAvatar()
 		{
-			EditorGUILayout.HelpBox(
-				YanKLocalization.L("scInputHelp",
-					"Hold Right-Click to look around.\n" +
-					"WASD / QE move the camera (Free-Fly, RMB held) or move the avatar (no RMB / Orbit).\n" +
-					"Hold Shift in Free-Fly for 1.5× speed. Scroll wheel zooms distance in Orbit."),
-				MessageType.None);
+			if (_autoRef) TryRebindAvatar();
+			Refresh();
+		}
 
-			float ms = EditorGUILayout.Slider(YanKLocalization.L("scMouseSens", "Mouse Sensitivity"), sc.mouseSensitivity, 0.1f, 10f);
-			float mv = EditorGUILayout.Slider(YanKLocalization.L("scMoveSpeed", "Move Speed"), sc.moveSpeed, 0.1f, 10f);
-			float vy = EditorGUILayout.Slider(YanKLocalization.L("scVertSpeed", "Vertical Speed"), sc.verticalSpeed, 0.1f, 10f);
-			if (!Mathf.Approximately(ms, sc.mouseSensitivity) ||
-			    !Mathf.Approximately(mv, sc.moveSpeed) ||
-			    !Mathf.Approximately(vy, sc.verticalSpeed))
-			{
-				Undo.RecordObject(sc, "Movement Input Settings");
-				sc.mouseSensitivity = ms;
-				sc.moveSpeed = mv;
-				sc.verticalSpeed = vy;
-			}
+		// ── The frame ──
 
-			bool inv = EditorGUILayout.Toggle(YanKLocalization.L("scInvertMouseY", "Invert Mouse Y"), sc.invertMouseY);
-			if (inv != sc.invertMouseY)
+		protected override void Build(VisualElement root)
+		{
+			YanKUI.AddSheet(root, kSheet);
+			_controllerField = new YanKField(typeof(SceneController), true, L("scTargetController", "Scene Controller"), picked => Target(picked as SceneController));
+			_avatarField = new YanKField(typeof(Animator), true, L("scAvatarRoot", "Avatar"), picked => SetAvatar(picked as Animator));
+			_autoButton = YanKUI.Button(null, L("scAuto", "Auto"), () =>
 			{
-				Undo.RecordObject(sc, "Invert Mouse Y");
-				sc.invertMouseY = inv;
-			}
+				_autoRef = !_autoRef;
+				LinkAvatar();
+			}, L("scAutoRefTip", "Auto Reference: automatically find and assign the only humanoid avatar in the scene."));
+			_avatarLine = YanKUI.Line(_avatarField, _autoButton);
+			root.Add(YanKUI.Head(YanKUI.Line(_controllerField), _avatarLine));
+
+			_tabs = new YanKTabs(
+				("avatar", L("scAvatarSection", "Avatar")),
+				("camera", L("scCameraSection", "Camera")),
+				("texture", L("scSceneSection", "Scene")),
+				("sun", L("scLightsSection", "Lights")));
+			_tabs.Picked += tab =>
+			{
+				_tab = tab;
+				Refresh();
+			};
+			root.Add(_tabs);
+
+			_none = YanKUI.Empty("camera", L("scNoControllerHelp", "No Scene Controller in the open scenes."), YanKUI.Primary(null, L("scCreate", "Create"), SceneControllerMenu.CreateOrSelect));
+			_shows = new List<Action>[kPages];
+			_pageViews = new[] { Page(kAvatar, BuildAvatar), Page(kCamera, BuildCamera), Page(kScene, BuildScene), Page(kLights, BuildLights) };
+			var pages = Pages(_pageViews);
+			pages.Add(_none);
+			root.Add(pages);
+
+			_foot = YanKUI.Foot(YanKUI.Button(null, L("scDisableScene", "Disable Scene Settings"), TurnOffSceneSettings));
+			root.Add(_foot);
+		}
+
+		private VisualElement Page(int page, Func<VisualElement> build)
+		{
+			_shows[_building = page] = new List<Action>();
+			return build();
+		}
+
+		private static ScrollView Scroll(params VisualElement[] parts)
+		{
+			var page = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+			page.AddToClassList("yk-page");
+			foreach (var part in parts) page.Add(part);
+			return page;
+		}
+
+		protected override void Built() => Refresh();
+
+		private void Refresh()
+		{
+			if (sc != null) _looks = Looks();
+			if (!Ready) return;
+			bool there = sc != null;
+			_controllerField.SetValueWithoutNotify(there ? sc : null);
+			_avatarField.SetValueWithoutNotify(there && sc.avatarRoot != null ? sc.avatarRoot : null);
+			_avatarLine.SetEnabled(there);
+			YanKUI.SetOn(_autoButton, _autoRef);
+			_tab = Mathf.Clamp(_tab, 0, kPages - 1);
+			_tabs.Set(_tab);
+			_tabs.SetEnabled(there);
+			YanKUI.Show(_none, !there);
+			for (int i = 0; i < kPages; i++) YanKUI.Show(_pageViews[i], there && i == _tab);
+			YanKUI.Show(_foot, there && _tab >= kScene && sc.sceneSettingsEnabled);
+			RefreshPage();
+		}
+
+		private void RefreshPage()
+		{
+			if (!Ready || sc == null) return;
+			foreach (var show in _shows[_tab]) show();
 		}
 	}
 
 	[CustomEditor(typeof(SceneController))]
 	internal class SceneControllerStubInspector : Editor
 	{
-		public override void OnInspectorGUI()
+		public override VisualElement CreateInspectorGUI()
 		{
-			EditorGUILayout.HelpBox(
-				YanKLocalization.L("scStubInfo",
-					"The controller UI opens in its own window, leaving the Inspector free."),
-				MessageType.Info);
-			if (GUILayout.Button(YanKLocalization.L("scOpenWindow", "Open Scene Controller Window")))
+			var root = new VisualElement();
+			YanKUI.Style(root);
+			root.AddToClassList("yk-root--inspector");
+			var open = YanKUI.Button(null, string.Empty, () => SceneControllerEditor.OpenFor((SceneController)target));
+			root.Add(YanKUI.Block(open));
+
+			void Name() => YanKUI.SetText(open, YanKLocalization.L("scOpenWindow", "Open Scene Controller Window"));
+			root.RegisterCallback<AttachToPanelEvent>(_ =>
 			{
-				SceneControllerEditor.OpenFor((SceneController)target);
-			}
+				YanKLocalization.LanguageChanged += Name;
+				Name();
+			});
+			root.RegisterCallback<DetachFromPanelEvent>(_ => YanKLocalization.LanguageChanged -= Name);
+			return root;
 		}
 	}
 }

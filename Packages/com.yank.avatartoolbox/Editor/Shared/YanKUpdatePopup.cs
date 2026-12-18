@@ -1,11 +1,12 @@
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace YanK
 {
 	/// <summary>
-	/// Small styled popup shown when the user clicks the yellow "Update" button in a Yan-K tool
-	/// header. Presents the 3 download destinations plus a confirm-gated "skip this update".
+	/// The window behind the Update button of a Yan-K tool's header: the places to download from, and
+	/// "skip this update", which asks first.
 	/// </summary>
 	public class YanKUpdatePopup : EditorWindow
 	{
@@ -13,70 +14,86 @@ namespace YanK
 		private const string VccUrl    = "https://xtlcdn.github.io/vpm/";
 		private const string GithubUrl = "https://github.com/Yan-K/AvatarToolbox";
 
-		public static void ShowPopup()
+		/// <summary>Opens it, or brings the open one to the front.</summary>
+		public new static void ShowPopup()
 		{
+			if (HasOpenInstances<YanKUpdatePopup>())
+			{
+				FocusWindowIfItsOpen<YanKUpdatePopup>();
+				return;
+			}
 			var w = CreateInstance<YanKUpdatePopup>();
-			w.titleContent = new GUIContent(YanKLocalization.L("updateDialogTitle", "Update Available"));
-			w.minSize = new Vector2(340, 300);
-			w.maxSize = new Vector2(340, 300);
+			w.minSize = w.maxSize = new Vector2(280, 196);
 			w.ShowUtility();
 		}
 
-		private void OnGUI()
+		private void OnEnable()
 		{
-			GUILayout.Space(10);
-
-			var titleStyle = new GUIStyle(EditorStyles.boldLabel)
-			{
-				fontSize  = 15,
-				alignment = TextAnchor.MiddleCenter
-			};
-			GUILayout.Label(YanKLocalization.L("updateDialogTitle", "Update Available"), titleStyle, GUILayout.ExpandWidth(true));
-
-			var versionStyle = new GUIStyle(EditorStyles.label) { alignment = TextAnchor.MiddleCenter };
-			string cur    = YanKUpdateChecker.CurrentVersion ?? "?";
-			string latest = YanKUpdateChecker.LatestVersion  ?? "?";
-			GUILayout.Label($"v{cur}  →  v{latest}", versionStyle, GUILayout.ExpandWidth(true));
-
-			GUILayout.Space(14);
-			var wrapCenter = new GUIStyle(EditorStyles.wordWrappedLabel) { alignment = TextAnchor.MiddleCenter };
-			GUILayout.Label(YanKLocalization.L("updateDownloadPrompt", "Choose where to download the update:"), wrapCenter, GUILayout.ExpandWidth(true));
-			GUILayout.Space(8);
-
-			DrawLinkCard(YanKLocalization.L("updateSourceBooth", "Booth"), new Color(1f, 0.6f, 0.15f), BoothUrl);
-			GUILayout.Space(6);
-			DrawLinkCard(YanKLocalization.L("updateSourceVcc", "VCC / ALCOM"), new Color(0.25f, 0.55f, 0.95f), VccUrl);
-			GUILayout.Space(6);
-			DrawLinkCard(YanKLocalization.L("updateSourceGitHub", "GitHub"), new Color(0.35f, 0.35f, 0.35f), GithubUrl);
-
-			GUILayout.FlexibleSpace();
-
-			if (GUILayout.Button(YanKLocalization.L("updateSkip", "Skip this update"), EditorStyles.linkLabel))
-			{
-				bool confirm = EditorUtility.DisplayDialog(
-					YanKLocalization.L("updateSkipConfirmTitle", "Skip Update"),
-					YanKLocalization.L("updateSkipConfirmMessage",
-						"This will hide the update notice until the next release. Skip this update?"),
-					YanKLocalization.L("updateSkipConfirmYes", "Yes, Skip"),
-					YanKLocalization.L("updateSkipConfirmNo", "No, Keep Reminding"));
-
-				if (confirm)
-				{
-					YanKUpdateChecker.SkipCurrent();
-					Close();
-				}
-			}
-
-			GUILayout.Space(10);
+			YanKLocalization.LanguageChanged += Build;
+			YanKUpdateChecker.Changed += Build;
+			SetTitle();
 		}
 
-		private void DrawLinkCard(string label, Color color, string url)
+		private void OnDisable()
 		{
-			var prevColor = GUI.backgroundColor;
-			GUI.backgroundColor = color;
-			if (GUILayout.Button(label, GUILayout.Height(32)))
-				Application.OpenURL(url);
-			GUI.backgroundColor = prevColor;
+			YanKLocalization.LanguageChanged -= Build;
+			YanKUpdateChecker.Changed -= Build;
+		}
+
+		private void CreateGUI() => Build();
+
+		private void SetTitle() => titleContent = new GUIContent(YanKLocalization.L("updateDialogTitle", "Update Available"));
+
+		private void Build()
+		{
+			SetTitle();
+			rootVisualElement.Clear();
+			var root = new VisualElement();
+			YanKUI.Style(root);
+			root.style.paddingLeft = root.style.paddingRight = 16f;
+			root.style.paddingTop = root.style.paddingBottom = 12f;
+			rootVisualElement.Add(root);
+
+			var version = YanKUI.Text($"v{YanKUpdateChecker.CurrentVersion ?? "?"} → v{YanKUpdateChecker.LatestVersion ?? "?"}");
+			version.AddToClassList("yk-strong");
+			version.style.fontSize = 18f;
+			version.style.unityTextAlign = TextAnchor.MiddleCenter;
+			version.style.marginBottom = 8f;
+			root.Add(version);
+
+			root.Add(Source(YanKLocalization.L("updateSourceBooth", "Booth"), BoothUrl));
+			root.Add(Source(YanKLocalization.L("updateSourceVcc", "VCC / ALCOM"), VccUrl));
+			root.Add(Source(YanKLocalization.L("updateSourceGitHub", "GitHub"), GithubUrl));
+			root.Add(YanKUI.Space());
+
+			var skip = YanKUI.Button(null, YanKLocalization.L("updateSkip", "Skip this update"), Skip);
+			skip.AddToClassList("yk-button--flat");
+			// Flat buttons are as wide as an icon.
+			skip.style.width = StyleKeyword.Auto;
+			skip.style.paddingLeft = skip.style.paddingRight = 8f;
+			skip.style.alignSelf = Align.Center;
+			root.Add(skip);
+		}
+
+		private static Button Source(string name, string url)
+		{
+			var button = YanKUI.Button(null, name, () => Application.OpenURL(url), url);
+			button.style.height = 28f;
+			button.style.marginTop = 4f;
+			return button;
+		}
+
+		private void Skip()
+		{
+			if (!EditorUtility.DisplayDialog(
+				YanKLocalization.L("updateSkipConfirmTitle", "Skip Update"),
+				YanKLocalization.L("updateSkipConfirmMessage",
+					"This will hide the update notice until the next release. Skip this update?"),
+				YanKLocalization.L("updateSkipConfirmYes", "Yes, Skip"),
+				YanKLocalization.L("updateSkipConfirmNo", "No, Keep Reminding")))
+				return;
+			YanKUpdateChecker.SkipCurrent();
+			Close();
 		}
 	}
 }
