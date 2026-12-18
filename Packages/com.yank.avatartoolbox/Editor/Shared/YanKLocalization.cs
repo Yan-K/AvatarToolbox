@@ -22,7 +22,8 @@ namespace YanK
 			"SceneController",
 			"SmartPackage",
 			"NonToonConverter",
-			"PoseEditor"
+			"PoseEditor",
+			"PhysicsConverter"
 		};
 
 		internal const string LanguagePrefKey = "YAT_Language";

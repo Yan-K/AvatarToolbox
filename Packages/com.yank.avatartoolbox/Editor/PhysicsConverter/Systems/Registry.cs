@@ -9,6 +9,16 @@ namespace YanK.PhysicsConverter
         // One line for each adapter, in any order.
         private static readonly ISystemAdapter[] s_all =
         {
+            new PhysBoneAdapter(),
+            new DynamicBoneAdapter(),
+            new SpringBone10Adapter(),
+            new SpringBone0Adapter(),
+            new MagicaCloth2Adapter(),
+            new ImitatedPhysicsAdapter(),
+            new JigglePhysicsAdapter(),
+            new UnityConstraintAdapter(),
+            new VrcConstraintAdapter(),
+            new ImitatedConstraintAdapter(),
         };
 
         /// <summary>In the order of <see cref="SystemId"/>.</summary>

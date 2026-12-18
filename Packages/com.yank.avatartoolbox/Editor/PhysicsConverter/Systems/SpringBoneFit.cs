@@ -1,0 +1,208 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace YanK.PhysicsConverter
+{
+    /// <summary>
+    /// The forces of a model as VRM has them, and what its springs are carried along with.
+    /// VRM knows only all or nothing for the second one: everything that moves the center moves the bones with it. What only some
+    /// of the movement is taken out of lags less behind, and stronger forces do that as well, so they make up for it where that
+    /// comes out closer than leaving it.
+    /// </summary>
+    internal sealed class SpringBoneFit
+    {
+        // Return 0.98. More would look the same.
+        private const float kMostStrength = 50f;
+        private const float kMostCarried = 0.9f;
+        private const float kAll = 0.999f, kNothing = 1e-3f;
+
+        private readonly ChainSet _set;
+        private readonly SystemId _target;
+        private readonly PlanContext _context;
+        /// <summary>Null when the source is of the family: its numbers are copied.</summary>
+        private readonly FitResult _fit;
+
+        private readonly Dictionary<(Chain, Transform), Transform> _centers = new Dictionary<(Chain, Transform), Transform>();
+        private readonly HashSet<(Chain, int)> _inCenter = new HashSet<(Chain, int)>();
+        /// <summary>How much of the movement a segment goes along with, other than through the center.</summary>
+        private readonly Dictionary<BoneSample, float> _carried = new Dictionary<BoneSample, float>();
+        private readonly HashSet<Feature> _left = new HashSet<Feature>();
+        private readonly bool _compensates;
+        private float _needed, _used;
+
+        /// <param name="heads">The first bone of every spring, with the chain it is from.</param>
+        public SpringBoneFit(ChainSet set, IReadOnlyList<(Chain chain, Transform head)> heads, SystemId target, string targetName, PlanContext context)
+        {
+            _set = set;
+            _target = target;
+            _context = context;
+
+            foreach (var group in heads.GroupBy(h => h.chain)) FindCenters(group.Key, group.Select(h => h.head).ToList());
+            foreach (var chain in heads.Select(h => h.chain).Distinct()) FindCarried(chain);
+
+            if (set.Mirror != null && set.Mirror.Family == Mirror.Vrm) return;
+            var fitTarget = new FitTarget { Accumulates = true, Falloff = FalloffBasis.None };
+            _fit = ChainFit.Fit(set, fitTarget, context.Options.FitLongChains, targetName);
+            if (context.Options.ExactFit && !set.Accumulates) _fit = ExactFit.Apply(set, fitTarget, _fit);
+            _compensates = context.Options.ApproximateImmobile && _left.Count > 0 && IsWorthIt();
+        }
+
+        private static float FollowOf(BoneSample bone, int inertia) => inertia < bone.Follow.Length ? bone.Follow[inertia] : 0f;
+
+        #region The center
+
+        private void FindCenters(Chain chain, List<Transform> heads)
+        {
+            // It only takes out movement, while a center takes out turning as well.
+            int hold = ChainFit.HoldOf(_set, chain);
+            var segments = chain.Bones.Where(b => !b.Anchored).ToList();
+            var all = Enumerable.Range(0, _set.Inertias.Count)
+                .Where(i => i != hold && _set.Inertias[i].Position && segments.TrueForAll(b => FollowOf(b, i) >= kAll))
+                .OrderByDescending(i => DepthOf(_set.Inertias[i].Reference));
+            foreach (int chosen in all)
+            {
+                var reference = _set.Inertias[chosen].Reference;
+                var centers = heads.ConvertAll(head => CenterFor(head, reference));
+                if (centers.Exists(c => !c)) continue;
+
+                for (int i = 0; i < heads.Count; i++) _centers[(chain, heads[i])] = centers[i];
+                _inCenter.Add((chain, chosen));
+                // What moves an object moves all that is under it.
+                for (int i = 0; i < _set.Inertias.Count; i++)
+                    if (!_set.Inertias[i].Reference || centers.TrueForAll(c => c.IsChildOf(_set.Inertias[i].Reference))) _inCenter.Add((chain, i));
+                Describe(_set.Inertias[chosen], centers);
+                return;
+            }
+        }
+
+        private static int DepthOf(Transform t)
+        {
+            int depth = 0;
+            for (; t; t = t.parent) depth++;
+            return depth;
+        }
+
+        /// <summary>The nearest object that can stand for the reference: above the head, and not moved by any spring. Null when there is none in the source.</summary>
+        private Transform CenterFor(Transform head, Transform reference)
+        {
+            var root = _context.Root.Root.transform;
+            var center = reference;
+            if (!reference)
+            {
+                // The root itself is not in a .vrm file.
+                if (!_context.Root.Covers(head) || head == root) return null;
+                for (center = head; center.parent != root;) center = center.parent;
+                if (center == head) return null;
+            }
+            while (center && (!head.IsChildOf(center) || IsMoved(center, head))) center = center.parent;
+            if (!_context.Root.Covers(center)) return null;
+            return center == root && reference != root ? null : center;
+        }
+
+        private bool IsMoved(Transform t, Transform head)
+        {
+            for (; t && _context.Root.Covers(t); t = t.parent)
+                if (t != head && _context.IsSimulated(t)) return true;
+            return false;
+        }
+
+        private void Describe(InertiaFollow inertia, List<Transform> centers)
+        {
+            if (!inertia.Rotation) _context.Report(new Issue(IssueLevel.Approximate, "ypcTurnsToo", "{0} also follows turning, not only movement", _target));
+            foreach (var center in centers.Distinct())
+                if (center != inertia.Reference)
+                    _context.Report(new Issue(IssueLevel.Approximate, "ypcInertiaWorld", "Movement damping follows {0} instead of {1}", center, inertia.Reference ? (object)inertia.Reference : "ypcWorld"));
+        }
+
+        /// <summary>Null for none.</summary>
+        public Transform CenterOf(Chain chain, Transform head) => _centers.TryGetValue((chain, head), out var center) ? center : null;
+
+        #endregion
+
+        #region What the center does not do
+
+        private void FindCarried(Chain chain)
+        {
+            int hold = ChainFit.HoldOf(_set, chain);
+            foreach (var bone in chain.Bones)
+            {
+                if (bone.Anchored) continue;
+                float free = 1f;
+                for (int i = 0; i < _set.Inertias.Count; i++)
+                {
+                    if (!_set.Inertias[i].Position || _inCenter.Contains((chain, i))) continue;
+                    float follow = FollowOf(bone, i);
+                    if (i == hold) follow /= Mathf.Max(1f - bone.Keep, 1e-4f);
+                    if (follow <= kNothing) continue;
+                    free *= 1f - Mathf.Min(follow, 1f);
+                    _left.Add(i == hold && _set.Used.InUse.ContainsKey(Feature.Stiffness) ? Feature.Stiffness : Feature.Inertia);
+                }
+                _carried[bone] = 1f - free;
+            }
+        }
+
+        /// <summary>
+        /// Stronger forces also make the chain turn and swing faster. That is worth it where it lags far behind, so with little
+        /// speed kept, or where it goes along with nearly all of the movement; on long chains it shows more. One answer for the
+        /// whole source, by length: bones that differ would look odd.
+        /// </summary>
+        private bool IsWorthIt()
+        {
+            float length = 0f, keep = 0f, carried = 0f;
+            foreach (var bone in _carried)
+            {
+                length += bone.Key.Length;
+                keep += bone.Key.Keep * bone.Key.Length;
+                carried += bone.Value * bone.Key.Length;
+            }
+            if (length <= 0f) return false;
+            keep /= length;
+            carried /= length;
+            // 5 segments of 0.1 m may add up to a little less than what each of them has.
+            const float rounding = 1e-5f;
+            return keep < 0.5f - rounding || carried >= 0.9f - rounding || carried >= 0.5f - rounding && ChainFit.Runs(_set).Max(r => r.Length.Length) <= 5;
+        }
+
+        #endregion
+
+        /// <summary>The fields for the segment that ends at <paramref name="tip"/>.</summary>
+        /// <param name="length">As the target measures it.</param>
+        public SpringForce ForceOf(BoneSample tip, float length)
+        {
+            if (_fit == null) return SpringForce.FromMirror(tip.Mirror);
+
+            var segment = _fit.Segments[tip];
+            float needed = segment.Return / Mathf.Max(1f - segment.Return, 1e-4f), strength = Mathf.Min(needed, kMostStrength);
+            float scale = 60f * length;
+            if (_compensates) scale /= 1f - Mathf.Min(_carried[tip], kMostCarried);
+            if ((needed - strength) * scale > _needed - _used) (_needed, _used) = (needed * scale, strength * scale);
+            return new SpringForce
+            {
+                Stiffness = strength * scale,
+                // Where nothing pulls back there is no angle to go by, only the force.
+                Power = segment.Return > 1e-6f ? strength * scale * Mathf.Abs(segment.Pull) : Mathf.Abs(segment.Acceleration) / 60f,
+                Direction = segment.Pull < 0f ? -_fit.Down : _fit.Down,
+                Drag = Mathf.Clamp01(1f - segment.Keep),
+            };
+        }
+
+        /// <summary>To be called once all forces have been taken.</summary>
+        public void Report()
+        {
+            _context.Handled(Feature.Return, Feature.Keep, Feature.Gravity, Feature.GravityDirection, Feature.GravityFalloff, Feature.SecondGravity);
+            if (_fit != null)
+                foreach (var issue in _fit.Issues) _context.Report(issue);
+            if (SpringBones.IsOutOfRange(_needed, _used)) _context.Report(SpringBones.Range(SpringForce.StiffnessPath, _needed, _used));
+
+            foreach (var feature in new[] { Feature.Stiffness, Feature.Inertia })
+            {
+                if (!_left.Contains(feature)) _context.Handled(feature);
+                else if (_compensates)
+                    _context.Report(new Issue(IssueLevel.Approximate, "ypcInertiaBaked", "{0} has no setting for {1}. Uses stiffer bones instead", _target, feature) { Feature = feature });
+            }
+            if (_left.Count == 0 || _compensates) _context.Handled(Feature.InertiaReference);
+        }
+    }
+}
