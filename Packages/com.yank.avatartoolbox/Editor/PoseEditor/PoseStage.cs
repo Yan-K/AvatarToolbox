@@ -196,6 +196,8 @@ namespace YanK.PoseEditor
                     Sync();
                     break;
                 }
+            // Also for an avatar that no camera has drawn yet.
+            Preview.HoldAnimators();
             if (_actors.Count == 0 || !Preview.IsActive || IsDragging || ShowsStart) return;
 
             _touched.Clear();
