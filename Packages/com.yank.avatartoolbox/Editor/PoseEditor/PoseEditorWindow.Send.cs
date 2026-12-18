@@ -9,11 +9,14 @@ using static YanK.PoseEditor.PoseText;
 namespace YanK.PoseEditor
 {
     /// <summary>
-    /// Handing the poses over to Idle Master: saved, Edit off, then sent. Each goes to the same avatar there. Where it isn't
-    /// clear whom a pose is for, the user is asked and nothing is guessed.
+    /// Handing the poses over to Idle Master: Edit off, then sent. Those that aren't saved go along in one file for all
+    /// (<see cref="PoseSent"/>). Each goes to the same avatar there. Where it isn't clear whom a pose is for, the user is asked and
+    /// nothing is guessed.
     /// </summary>
     public sealed partial class PoseEditorWindow
     {
+        private const string kSaveFirstKey = "YanK.PoseEditor.SaveFirst";
+
         [NonSerialized] private Button _sendButton, _sendMore;
         [NonSerialized] private VisualElement _sendPanel;
 
@@ -30,6 +33,19 @@ namespace YanK.PoseEditor
             // Whoever is in Idle Master can have changed since.
             segment.RegisterCallback<PointerEnterEvent>(_ => RefreshSend());
             return segment;
+        }
+
+        /// <summary>The user's choice: what isn't saved is saved to a clip of its own before it is sent, with a name.</summary>
+        private static bool SaveFirst
+        {
+            get => EditorPrefs.GetBool(kSaveFirstKey, false);
+            set => EditorPrefs.SetBool(kSaveFirstKey, value);
+        }
+
+        /// <summary>The user wants Idle Master's preview: it needs the avatars. Merely going to its window leaves Edit on.</summary>
+        private void HandOver()
+        {
+            if (_stage != null) StopEditing();
         }
 
         /// <summary>The characters that have a pose to send.</summary>
@@ -55,34 +71,62 @@ namespace YanK.PoseEditor
             else Drop(SendMenu(), _sendButton);
         }
 
-        /// <summary>Saves what has to be saved, asking for names; then stops posing and sends.</summary>
+        /// <summary>Its own clip can go as it is. Not one of the file for what is sent: another pose may be written there.</summary>
+        private static bool SendsOwn(PoseActorData data) => data.CanSend && !PoseSent.Holds(data.clip);
+
+        /// <summary>Sends, with <see cref="SaveFirst"/> once all is saved.</summary>
         private void Send(PoseActorData[] ours, int[] slots)
         {
             HideSendPanel();
             var ids = ours.Select(d => d.id).ToArray();
-            var unsaved = ours.Where(d => !d.CanSend).ToArray();
+            var unsaved = SaveFirst ? ours.Where(d => !SendsOwn(d)).ToArray() : Array.Empty<PoseActorData>();
             if (unsaved.Length == 0)
             {
-                SendSaved(ids, slots);
+                SendNow(ids, slots);
                 return;
             }
             bool apart = Array.Exists(unsaved, d => d.apart);
-            Save(unsaved, false, () => SendSaved(ids, slots));
+            Save(unsaved, false, () => SendNow(ids, slots));
             // Why it asks for another name.
             if (apart && _named != null) Say(T("ypeSendApart", "Idle Master can't use a clip that includes the distance between characters. Save one without it."));
         }
 
-        private void SendSaved(int[] ids, int[] slots)
+        /// <summary>Stops posing and sends. Nothing is written, nor sent, as long as something speaks against one of them.</summary>
+        private void SendNow(int[] ids, int[] slots)
         {
+            Say(null);
+            if (Array.Exists(ids, id => _doc.Find(id) == null)) return;
+            bool was = _editing, borrowed = _stage == null && Array.Exists(ids, id => !SendsOwn(_doc.Find(id)));
+            // The bones are needed, which are only there while Edit is on.
+            if (borrowed) StartStage();
             var ours = ids.Select(id => _doc.Find(id)).ToArray();
-            if (Array.Exists(ours, d => d == null)) return;
             var avatars = ours.Select(d => d.animator).ToArray();
-            var clips = ours.Select(d => d.clip).ToArray();
-            var problems = IdleMasterLink.Check(avatars, clips, slots);
+            var made = ours.Select(d => !SendsOwn(d) && _stage?.Find(d.id) is PoseActor actor ? _stage.Make(actor) : null).ToArray();
+            var clips = ours.Select((d, i) => SendsOwn(d) ? d.clip : made[i]).ToArray();
             var said = new List<string>();
-            for (int i = 0; i < ours.Length; i++)
-                if (problems != null && i < problems.Length && problems[i] != 0) said.Add(NameOf(ours[i]) + ": " + Reason(problems[i]));
-            bool was = _editing;
+            // No bones: starting has said why.
+            if (Array.IndexOf(clips, null) >= 0) said.Add(_problem ?? T("ypeSendFailed", "Idle Master didn't take the poses."));
+            else
+            {
+                var problems = IdleMasterLink.Check(avatars, clips, slots);
+                for (int i = 0; i < ours.Length; i++)
+                    if (problems != null && i < problems.Length && problems[i] != 0) said.Add(NameOf(ours[i]) + ": " + Reason(problems[i]));
+            }
+            if (said.Count == 0 && Array.Exists(made, clip => clip != null))
+            {
+                var there = IdleMasterLink.Avatars();
+                // Kept by who takes it: one character's pose can go to several there.
+                Animator For(int i) => slots[i] >= 0 && slots[i] < there.Length && there[slots[i]] != null ? there[slots[i]] : avatars[i];
+                if (PoseSent.Open(out string path) is PoseSent sent)
+                {
+                    for (int i = 0; i < made.Length; i++)
+                        if (made[i] != null) (clips[i], made[i]) = (sent.Keep(For(i), made[i]), null);
+                    sent.Save();
+                }
+                else said.Add(string.Format(T("ypeSendNoFile", "Can't write \"{0}\"."), path));
+            }
+            foreach (var clip in made)
+                if (clip != null) DestroyImmediate(clip);
             if (said.Count == 0)
             {
                 // First the avatars as they stand in the scene: that is what Idle Master takes up.
@@ -90,6 +134,12 @@ namespace YanK.PoseEditor
                 if (IdleMasterLink.Send(avatars, clips, slots)) return;
                 said.Add(T("ypeSendFailed", "Idle Master didn't take the poses."));
             }
+            else if (borrowed)
+            {
+                EndStage();
+                RefreshState();
+            }
+            else _stage?.Refresh();
             if (was && !_editing) SetEditing(true);
             Say(string.Join("  ", said));
         }
@@ -125,8 +175,15 @@ namespace YanK.PoseEditor
                 if (Filled(there)) Add(menu, Item(T("ypeSendChoose", "Choose for Each…")), () => ShowSendPanel(Sendable, IdleMasterLink.Avatars()));
                 menu.AddSeparator(string.Empty);
             }
-            if (Data == null || !Data.loaded || Data.animator == null) return menu;
-            // Only the one worked on.
+            if (Data != null && Data.loaded && Data.animator != null) SendItems(menu, ours, there);
+            menu.AddSeparator(string.Empty);
+            Add(menu, Item(T("ypeSendSaveFirst", "Save First")), () => SaveFirst = !SaveFirst, true, SaveFirst);
+            return menu;
+        }
+
+        /// <summary>Only the one worked on: to each character there, or as a new one.</summary>
+        private void SendItems(GenericMenu menu, PoseActorData[] ours, Animator[] there)
+        {
             string under = ours.Length > 1 ? NameOf(Data).Replace('/', '∕') + "/" : string.Empty;
             var one = new[] { Data };
             int same = Array.IndexOf(there, Data.animator);
@@ -136,7 +193,6 @@ namespace YanK.PoseEditor
                 if (there[i] != null) Add(menu, Item(under, NameIn(there, i)), () => Send(one, new[] { slot }), true, i == same);
             }
             if (same < 0) Add(menu, Item(under, T("ypeSendAdd", "New Character")), () => Send(one, new[] { IdleMasterLink.Same }), true, !Filled(there));
-            return menu;
         }
 
         // ── Whom for, one by one ──

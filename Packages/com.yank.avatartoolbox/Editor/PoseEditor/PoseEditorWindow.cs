@@ -71,6 +71,7 @@ namespace YanK.PoseEditor
             Undo.undoRedoPerformed += OnUndoRedo;
             PoseView.Changed += OnOptions;
             YanKLocalization.LanguageChanged += OnLanguage;
+            IdleMasterLink.PreviewAsked += HandOver;
             YanKUpdateChecker.CheckOnWindowOpen();
             // On the next update: after a script reload other windows may still be giving the avatar back.
             _resume = true;
@@ -86,6 +87,7 @@ namespace YanK.PoseEditor
             Undo.undoRedoPerformed -= OnUndoRedo;
             PoseView.Changed -= OnOptions;
             YanKLocalization.LanguageChanged -= OnLanguage;
+            IdleMasterLink.PreviewAsked -= HandOver;
             EndStage();
             _autosave?.Flush();
         }
@@ -127,8 +129,6 @@ namespace YanK.PoseEditor
             _stage.Tick();
             // Taken over by another preview, or no avatar is left.
             if (!_stage.IsValid || !_stage.Preview.IsActive) StopEditing();
-            // Idle Master shows its idle on the same avatars: going to its window hands them over.
-            else if (focusedWindow != null && focusedWindow.GetType().FullName == IdleMasterLink.Window) StopEditing();
             else TickScene();
         }
 

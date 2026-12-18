@@ -45,6 +45,17 @@ namespace YanK.PoseEditor
         }
 
         /// <summary>
+        /// A character's pose as a clip that is in no file, for Idle Master: without the distances. The character's own clip stays the
+        /// one it was, and what is unsaved stays unsaved.
+        /// </summary>
+        public AnimationClip Make(PoseActor actor)
+        {
+            var clip = Write(actor, actor.Data.pose, null);
+            clip.name = actor.Data.clip != null ? actor.Data.clip.name : actor.Rig.Animator.name + " Pose";
+            return clip;
+        }
+
+        /// <summary>
         /// The character stands as its clip says, which has the distance to the first one in it, but its avatar stands that far off
         /// already. Not once the pose was edited, or put right by <see cref="CountOnce"/>.
         /// </summary>
