@@ -21,6 +21,10 @@ namespace YanK
 		/// <summary>The camera "plus" just made: it goes again when its name is cancelled, and the one before is active again.</summary>
 		private GameObject _pendingNewCamera;
 		private string _previousActiveCameraName;
+		/// <summary>The active custom camera itself. Undo makes the controller read its list again, so a deleted one is no longer in that.</summary>
+		private GameObject _activeCamera;
+		/// <summary>The active camera that was deleted in the Hierarchy: active again when undo brings it back.</summary>
+		private GameObject _lostCamera;
 
 		[NonSerialized] private VisualElement _cameraList;
 		[NonSerialized] private List<CameraRow> _cameraRows;
@@ -75,7 +79,7 @@ namespace YanK
 			_namingShown = null;
 			_nameLine = null;
 			_cameraList = new VisualElement();
-			// No row stands for it: it can't be picked, only left over when the active camera is removed.
+			// No row stands for it: it can't be picked, only left over in a scene where an older version removed the active camera.
 			var standard = YanKUI.Button("camera", L("scDefaultCam", "(Default Camera)"), null);
 			standard.AddToClassList("ysc-wide");
 			standard.pickingMode = PickingMode.Ignore;
@@ -213,11 +217,42 @@ namespace YanK
 			if (camera == null) return;
 			Change("Remove Custom Camera", () =>
 			{
-				if (sc.activeCustomCameraName == camera.name) sc.activeCustomCameraName = "";
+				if (sc.activeCustomCameraName == camera.name) ActivateBuiltInCamera();
 				Undo.DestroyObjectImmediate(camera);
 				sc.RefreshSceneCustomCameras();
 				ApplyActiveCamera();
 			});
+		}
+
+		/// <summary>In place of an active camera that is gone: Free Fly's own one in that mode, else the default one.</summary>
+		private void ActivateBuiltInCamera()
+		{
+			bool free = sc.cameraMode == CameraControlMode.FreeFly && sc.sceneCustomCameras.Exists(e => e.name == SceneController.FreeFlyCamera);
+			sc.activeCustomCameraName = free ? SceneController.FreeFlyCamera : "";
+			SyncFovFromActiveCustomCamera(sc.activeCustomCameraName);
+		}
+
+		/// <summary>
+		/// Reads the scene's cameras again. The active one may be gone from them, deleted in the Hierarchy, or be back.
+		/// No undo step of its own: undoing that alone would only find the camera missing again.
+		/// </summary>
+		private void FindActiveCamera()
+		{
+			string active = sc.activeCustomCameraName;
+			sc.RefreshSceneCustomCameras();
+			if (!string.IsNullOrEmpty(active) && !sc.sceneCustomCameras.Exists(e => e.name == active))
+			{
+				_lostCamera = _activeCamera;
+				ActivateBuiltInCamera();
+				EditorUtility.SetDirty(sc);
+			}
+			// Also one that only has another name now.
+			var back = sc.sceneCustomCameras.Find(e => e.gameObject == _lostCamera);
+			if (back == null) return;
+			_lostCamera = null;
+			sc.activeCustomCameraName = back.name;
+			SyncFovFromActiveCustomCamera(back.name);
+			EditorUtility.SetDirty(sc);
 		}
 
 		private void EndNaming()
@@ -284,10 +319,13 @@ namespace YanK
 			if (sc.defaultCameraGo != null)
 				sc.defaultCameraGo.SetActive(string.IsNullOrEmpty(sc.activeCustomCameraName));
 
+			_activeCamera = null;
 			foreach (var entry in sc.sceneCustomCameras)
 			{
 				if (entry?.gameObject == null) continue;
-				entry.gameObject.SetActive(entry.name == sc.activeCustomCameraName);
+				bool on = entry.name == sc.activeCustomCameraName;
+				entry.gameObject.SetActive(on);
+				if (on) _activeCamera = entry.gameObject;
 			}
 		}
 

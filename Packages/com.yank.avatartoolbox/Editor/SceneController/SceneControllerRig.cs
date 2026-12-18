@@ -174,8 +174,10 @@ namespace YanK
 		{
 			if (sc.directionalLight != null)
 			{
-				Undo.DestroyObjectImmediate(sc.directionalLight.gameObject);
+				// Here and below: let go of it first. Destroying ends what RecordObject sees, and undo must link it again.
+				var go = sc.directionalLight.gameObject;
 				sc.directionalLight = null;
+				Undo.DestroyObjectImmediate(go);
 			}
 		}
 
@@ -231,12 +233,10 @@ namespace YanK
 
 		public static void DestroyPointLights(SceneController sc)
 		{
-			if (sc.pointLightsRoot != null)
-			{
-				Undo.DestroyObjectImmediate(sc.pointLightsRoot.gameObject);
-				sc.pointLightsRoot = null;
-			}
+			var root = sc.pointLightsRoot;
+			sc.pointLightsRoot = null;
 			sc.pointLights = new Light[5];
+			if (root != null) Undo.DestroyObjectImmediate(root.gameObject);
 		}
 
 		public static void RefreshPointLightPositions(SceneController sc)
@@ -367,8 +367,9 @@ namespace YanK
 		{
 			if (sc.debugFloorGo != null)
 			{
-				Undo.DestroyObjectImmediate(sc.debugFloorGo);
+				var go = sc.debugFloorGo;
 				sc.debugFloorGo = null;
+				Undo.DestroyObjectImmediate(go);
 			}
 		}
 
@@ -426,8 +427,9 @@ namespace YanK
 		{
 			if (sc.reflectionProbe != null)
 			{
-				Undo.DestroyObjectImmediate(sc.reflectionProbe.gameObject);
+				var go = sc.reflectionProbe.gameObject;
 				sc.reflectionProbe = null;
+				Undo.DestroyObjectImmediate(go);
 			}
 		}
 
@@ -468,6 +470,9 @@ namespace YanK
 			sc.debugFloorBaseColor = SceneControllerConstants.DarkBase;
 			sc.debugFloorLineColor = SceneControllerConstants.DarkLine;
 			EnsureDebugFloor(sc);
+
+			// Older versions left it on, without a probe, when the scene settings were switched off.
+			if (sc.reflectionProbe == null) sc.reflectionProbeEnabled = false;
 
 			sc.ApplySkybox();
 		}
