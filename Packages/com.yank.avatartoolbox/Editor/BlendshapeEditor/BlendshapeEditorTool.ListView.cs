@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.UIElements;
 using UnityEditor;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace YanK
 {
@@ -36,6 +37,9 @@ namespace YanK
 		// The undo group of the drag that goes on; -1 = none.
 		[NonSerialized] private int editGroup = -1;
 
+		// Whether a batch value was set before the drag that goes on, and whether a number is typed that the slider hasn't taken yet.
+		[NonSerialized] private bool batchWasSet, batchIsTyped;
+
 		// --- Above the list: values for all ticked rows ---
 
 		private VisualElement BuildBatch()
@@ -45,16 +49,37 @@ namespace YanK
 			batchSlider.AddToClassList("yk-grow");
 			batchSlider.Changed += value =>
 			{
+				if (editGroup < 0) batchWasSet = batchIsSet;
+				batchIsSet = true;
+				batchIsTyped = false;
 				globalBatchValue = value;
 				BeginEdit();
 				WriteWeights(s => s.selected, s => value, "YBE: Batch Value");
+				// Nothing is refreshed where the rows have that value already.
+				RefreshBatchButton();
 			};
 			batchSlider.Ended += EndEdit;
 			batchSlider.Cancelled += value =>
 			{
+				batchIsSet = batchWasSet;
 				globalBatchValue = value;
 				CancelEdit();
+				RefreshBatchButton();
 			};
+			// The slider takes a typed number when the field is left. The press on the button does that, and it needs to be enabled then.
+			batchIsTyped = false;
+			var number = batchSlider.Q<TextField>();
+			number.RegisterCallback<InputEvent>(e => SetBatchTyped(IsNumber(e.newData)));
+			number.RegisterCallback<KeyDownEvent>(e =>
+			{
+				if (e.keyCode == KeyCode.Escape) SetBatchTyped(false);
+			}, TrickleDown.TrickleDown);
+			number.RegisterCallback<FocusOutEvent>(_ => number.schedule.Execute(() =>
+			{
+				// Not taken as it reads like the one that was there: "0.0".
+				if (batchIsTyped) batchIsSet = true;
+				SetBatchTyped(false);
+			}));
 			applyBatchButton = YanKUI.Flat("check", ApplyBatchAndClearSelection, L("bseApplyBatch", "Writes the value and unticks the rows."));
 			var label = YanKUI.Text(L("bseBatchLabel", "Batch"));
 			label.tooltip = tip;
@@ -78,9 +103,22 @@ namespace YanK
 			return menu;
 		}
 
+		private void SetBatchTyped(bool typed)
+		{
+			batchIsTyped = typed;
+			RefreshBatchButton();
+		}
+
+		// What YanKSlider takes as one.
+		private static bool IsNumber(string text) =>
+			float.TryParse((text ?? string.Empty).Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out float number)
+			&& Mathf.Abs(number) <= float.MaxValue;
+
+		private void RefreshBatchButton() => applyBatchButton.SetEnabled((batchIsSet || batchIsTyped) && CountSelected() > 0);
+
 		private void ApplyBatchAndClearSelection()
 		{
-			if (targetRenderer == null) return;
+			if (targetRenderer == null || !batchIsSet && !batchIsTyped) return;
 			// Values are normally written while dragging; this also covers a value typed into the field.
 			WriteWeights(s => s.selected, s => globalBatchValue, "YBE: Batch Value Apply");
 			foreach (var s in slots)
@@ -88,6 +126,7 @@ namespace YanK
 				if (!s.isSeparator) s.selected = false;
 			}
 			globalBatchValue = 0f;
+			batchIsSet = batchIsTyped = false;
 			shiftAnchorDisplayIndex = -1;
 			RefreshValues();
 		}
@@ -323,7 +362,7 @@ namespace YanK
 
 			batchSlider.Set(globalBatchValue);
 			batchSlider.SetEnabled(ticked > 0);
-			applyBatchButton.SetEnabled(ticked > 0);
+			RefreshBatchButton();
 		}
 
 		private static void SetAll(Toggle all, int ticked, int count)

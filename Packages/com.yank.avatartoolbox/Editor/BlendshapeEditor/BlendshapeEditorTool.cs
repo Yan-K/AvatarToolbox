@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 using UnityEngine.UIElements;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using System.Collections.Generic;
 
 namespace YanK
@@ -36,6 +37,7 @@ namespace YanK
 
 		// Batch slider
 		private float globalBatchValue;
+		private bool batchIsSet; // By the user, since the last apply: 0 is a value too.
 
 		private Page page = Page.Edit;
 		private ExportMode exportMode = ExportMode.AllBlendshapes;
@@ -47,6 +49,7 @@ namespace YanK
 		private bool importClipHasMultipleKeyframes;
 		private bool importPreview = true; // The user's choice; inPreview tells whether one runs now.
 		[NonSerialized] private bool inPreview;
+		[NonSerialized] private bool previewHidden; // While a file is written.
 		[NonSerialized] private Dictionary<int, float> previewSnapshot;
 		private readonly List<RemapEntry> remapEntries = new List<RemapEntry>();
 		private readonly HashSet<string> customImportNames = new HashSet<string>();
@@ -73,11 +76,21 @@ namespace YanK
 			autoAssignRoot = EditorPrefs.GetBool(AutoAssignRootPrefKey, true);
 			importPreview = EditorPrefs.GetBool(ImportPreviewPrefKey, true);
 			Undo.undoRedoPerformed += TakeChanges;
+			EditorSceneManager.sceneSaving += BeforeSceneSave;
+			EditorSceneManager.sceneSaved += AfterSceneSave;
+			PrefabStage.prefabSaving += BeforePrefabSave;
+			PrefabStage.prefabSaved += AfterPrefabSave;
+			EditorApplication.playModeStateChanged += EndPreviewForPlayMode;
 		}
 
 		protected override void OnDisable()
 		{
 			Undo.undoRedoPerformed -= TakeChanges;
+			EditorSceneManager.sceneSaving -= BeforeSceneSave;
+			EditorSceneManager.sceneSaved -= AfterSceneSave;
+			PrefabStage.prefabSaving -= BeforePrefabSave;
+			PrefabStage.prefabSaved -= AfterPrefabSave;
+			EditorApplication.playModeStateChanged -= EndPreviewForPlayMode;
 			// If user closes the window while previewing, restore original values.
 			CancelPreview();
 			base.OnDisable();

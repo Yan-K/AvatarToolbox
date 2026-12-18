@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 using UnityEngine.UIElements;
 using UnityEditor;
+using UnityEngine.SceneManagement;
 using System.Collections.Generic;
 
 namespace YanK
@@ -200,6 +201,57 @@ namespace YanK
 				targetRenderer.SetBlendShapeWeight(s.index, weight);
 				s.current = weight;
 			}
+		}
+
+		// --- Saves and Play Mode: the previewed weights are on the renderer itself, so they would be kept ---
+
+		private bool IsTargetIn(Scene scene) => targetRenderer != null && targetRenderer.gameObject.scene == scene;
+		private bool IsTargetIn(GameObject prefab) => targetRenderer != null && prefab != null && targetRenderer.transform.IsChildOf(prefab.transform);
+
+		private void BeforeSceneSave(Scene scene, string path)
+		{
+			if (IsTargetIn(scene)) HidePreview();
+		}
+
+		private void AfterSceneSave(Scene scene)
+		{
+			if (IsTargetIn(scene)) ShowPreviewAgain();
+		}
+
+		private void BeforePrefabSave(GameObject prefab)
+		{
+			if (IsTargetIn(prefab)) HidePreview();
+		}
+
+		private void AfterPrefabSave(GameObject prefab)
+		{
+			if (IsTargetIn(prefab)) ShowPreviewAgain();
+		}
+
+		// Only on the renderer: the preview itself goes on, and the window shows no change.
+		private void HidePreview()
+		{
+			// With another mesh the weights are no longer those of the preview.
+			if (!inPreview || previewSnapshot == null || targetRenderer.sharedMesh != scannedMesh) return;
+			foreach (var kv in previewSnapshot) targetRenderer.SetBlendShapeWeight(kv.Key, kv.Value);
+			previewHidden = true;
+			// Nothing tells about a save that failed.
+			EditorApplication.delayCall += ShowPreviewAgain;
+		}
+
+		private void ShowPreviewAgain()
+		{
+			if (!previewHidden) return;
+			previewHidden = false;
+			ApplyPreview();
+		}
+
+		// Also on the way back: what a preview in Play Mode would restore are the weights of Play Mode.
+		private void EndPreviewForPlayMode(PlayModeStateChange change)
+		{
+			if (!inPreview || change != PlayModeStateChange.ExitingEditMode && change != PlayModeStateChange.ExitingPlayMode) return;
+			// On the import page the script reload would start it again. The clip stays for when the user returns there.
+			OpenPage(Page.Edit);
 		}
 
 		// --- Clip Parsing ---
