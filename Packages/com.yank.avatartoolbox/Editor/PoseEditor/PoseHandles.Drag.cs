@@ -257,11 +257,12 @@ namespace YanK.PoseEditor
             }
         }
 
-        /// <summary>The button came up where it went down.</summary>
+        /// <summary>The button came up where it went down. Beside everything that selects nothing; with Shift or Ctrl, which only change what is selected, all stays.</summary>
         private void Click(Event e)
         {
-            if (_held.Done || !(_stage.Find(_held.Actor) is PoseActor actor) || LinkHeld(actor) < 0) return;
-            _stage.Select(actor, LinkHeld(actor), EditorGUI.actionKey ? Picking.Toggle : e.shift ? Picking.Add : Picking.Only);
+            if (_held.Done) return;
+            if (_held.Grip == Grip.Empty && _held.Id == kDefaultId && HowOf(e) == Picking.Only) _stage.ClearSelection();
+            else if (_stage.Find(_held.Actor) is PoseActor actor && LinkHeld(actor) >= 0) _stage.Select(actor, LinkHeld(actor), HowOf(e));
         }
 
         /// <summary>The link of the joint held, also by its pin; or −1.</summary>

@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace YanK.PoseEditor
 {
-    // A drag that begins beside the handles draws a box; letting go selects the joints that show in it. A click there still does nothing.
+    // A drag that begins beside the handles draws a box; letting go selects the joints that show in it.
     internal sealed partial class PoseHandles
     {
         private readonly List<int> _boxed = new List<int>(), _others = new List<int>();
@@ -61,13 +61,14 @@ namespace YanK.PoseEditor
 
         private static Picking HowOf(Event e) => EditorGUI.actionKey ? Picking.Toggle : e.shift ? Picking.Add : Picking.Only;
 
-        /// <summary>The button came up: with nothing in the box all stays as it was, like after a click beside the joints.</summary>
+        /// <summary>The button came up. With nothing in the box it is like a click beside the joints.</summary>
         private void TakeBox(SceneView view, Event e)
         {
             _held.Last = e.mousePosition;
             Measure(view, e);
             FindBoxed(HowOf(e));
             if (_boxed.Count > 0) _stage.Select(_boxedOf, PoseBox.Pick(_boxedOf == _stage.Active ? _stage.Selection : new int[0], _boxed, HowOf(e)));
+            else if (HowOf(e) == Picking.Only) _stage.ClearSelection();
         }
 
         /// <summary>Under the mouse, or in the box.</summary>
