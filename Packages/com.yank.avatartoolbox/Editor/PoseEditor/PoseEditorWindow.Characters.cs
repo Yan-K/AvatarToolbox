@@ -47,10 +47,9 @@ namespace YanK.PoseEditor
             _characters.AddToClassList("pe-characters");
             _characters.contentContainer.AddToClassList("pe-characters__row");
             // The one worked on stays in sight, whatever makes the row longer or shorter. The scroll view finds out first how far it goes.
-            void Follow(GeometryChangedEvent e) => _characters.schedule.Execute(ScrollToActive);
             _characters.RegisterCallback<GeometryChangedEvent>(Follow);
             _characters.contentContainer.RegisterCallback<GeometryChangedEvent>(Follow);
-            _addButton = Flat("plus", () => SetAdding(true), T("ypeAddCharacterTip", "Add Character. Right-click: those in the scene"));
+            _addButton = Flat("plus", () => SetAdding(true), T("ypeAddCharacterTip", "Add Character. Right-click: those in the scene."));
             OnRight(_addButton, () => Drop(AddMenu(), _addButton));
             _viewButton = MakeButton(null, null, ToggleViewPanel, T("ypeViewTip", "What shows in the Scene view"));
             _viewButton.Add(Eye());
@@ -73,7 +72,11 @@ namespace YanK.PoseEditor
                 if (!IsEmpty)
                     foreach (var data in _doc.actors) _characterTabs.Add(MakeTab(data, !_adding && _doc.actors.Count == 1));
                 if (ShowsEmpty) _characterTabs.Add(MakeTab(null, IsEmpty));
-                foreach (var tab in _characterTabs) _characters.Add(tab);
+                foreach (var tab in _characterTabs)
+                {
+                    tab.RegisterCallback<GeometryChangedEvent>(Follow);
+                    _characters.Add(tab);
+                }
             }
             _characters.schedule.Execute(ScrollToActive);
             for (int i = 0; i < _characterTabs.Count; i++)
@@ -103,9 +106,15 @@ namespace YanK.PoseEditor
         /// <summary>Its is the tab with the field: the character worked on, or null for the empty page.</summary>
         private bool IsOpen(PoseActorData data) => data == null || data == Data && !_adding;
 
+        private void Follow(GeometryChangedEvent e) => _characters.schedule.Execute(ScrollToActive);
+
         private void ScrollToActive()
         {
-            if (_characterTabs.Find(each => each.Field != null) is CharacterTab tab && tab.parent != null) _characters.ScrollTo(tab);
+            if (!(_characterTabs.Find(each => each.Field != null) is CharacterTab tab) || tab.parent == null) return;
+            // Unity 2022.3 only finds out how far it goes when the row changes its size, which another tab doesn't do there.
+            float most = _characterTabs[_characterTabs.Count - 1].layout.xMax - _characters.contentViewport.layout.width;
+            if (most >= 0f) _characters.horizontalScroller.highValue = most;
+            _characters.ScrollTo(tab);
         }
 
         private CharacterTab MakeTab(PoseActorData data, bool alone)
@@ -259,7 +268,7 @@ namespace YanK.PoseEditor
                 else
                 {
                     if (added) RefreshState();
-                    Say(T("ypeMissingAvatarTip", "Its avatar isn't in the scene."));
+                    Say(T("ypeMissingAvatarTip", "Its avatar isn't in the scene"));
                 }
                 return;
             }

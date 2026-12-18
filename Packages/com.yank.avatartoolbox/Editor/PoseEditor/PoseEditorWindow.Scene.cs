@@ -46,12 +46,12 @@ namespace YanK.PoseEditor
 
         internal static readonly PoseSwitch EditSwitch = new PoseSwitch("power", () => T("ypeEdit", "Edit"), () => T("ypeEditTip", "Pose the avatar in the Scene view. Off, it stands as in the scene."),
             () => Editing != null, () => Editing != null, on => Editing?.SetEditing(on));
-        internal static readonly PoseSwitch SymmetrySwitch = new PoseSwitch("symmetry", () => T("ypeSymmetry", "Symmetry"), () => T("ypeSymmetryTip", "The other arm or leg does the same."),
+        internal static readonly PoseSwitch SymmetrySwitch = new PoseSwitch("symmetry", () => T("ypeSymmetry", "Symmetry"), () => T("ypeSymmetryTip", "The other arm or leg does the same"),
             () => PoseView.Symmetry, () => true, on => PoseView.Symmetry = on);
         internal static readonly PoseSwitch StartSwitch = new PoseSwitch("compare", () => T("ypeLoadedPose", "Loaded Pose"), () => T("ypeStartPoseTip", "Shows the poses as they were loaded. Nothing can be edited meanwhile."),
             () => Editing != null && Editing.Comparing, () => Editing != null, on => Editing?.Compare(on));
         internal static readonly PoseSwitch OnlySwitch = new PoseSwitch("only", () => T("ypeOnlyCharacters", "Only the Characters"),
-            () => Editing != null && Editing._isolation.IsTaken ? T("ypeIsolatedTip", "The Scene view is isolated already.") : T("ypeOnlyCharactersTip", "Hides everything else in the Scene view until Edit is off."),
+            () => Editing != null && Editing._isolation.IsTaken ? T("ypeIsolatedTip", "The Scene view is isolated already") : T("ypeOnlyCharactersTip", "Hides everything else in the Scene view until Edit is off"),
             () => Editing != null && Editing._isolation.IsOn, () => Editing != null && !Editing._isolation.IsTaken, on => Editing?.SetOnlyCharacters(on));
 
         [NonSerialized] private readonly PoseIsolation _isolation = new PoseIsolation();
@@ -60,7 +60,7 @@ namespace YanK.PoseEditor
         [NonSerialized] private EditorWindow _heldIn;
 
         /// <summary>For the button that has to be held down, with the key as the user has set it.</summary>
-        internal static string HoldTip => T("ypeHoldStartTip", "Hold to see the poses as they were loaded.") + KeyOf(kStartKey);
+        internal static string HoldTip => T("ypeHoldStartTip", "Hold to see the poses as they were loaded") + KeyOf(kStartKey);
 
         private static string KeyOf(string shortcut)
         {

@@ -398,7 +398,10 @@ namespace YanK.PoseEditor
         /// <summary>Esc: all as before the drag. The mouse stays ours until the button comes up, so the rest of the drag does nothing.</summary>
         private void Cancel()
         {
+            var camera = Camera.current;
             _stage.Cancel();
+            // Taking a step back makes Unity 6000.7 forget its camera, which the Scene view asks for after this.
+            if (Camera.current == null && camera != null) Camera.SetupCurrent(camera);
             _held.Grip = Grip.Empty;
             _held.Done = true;
             _held.Asked = null;

@@ -158,7 +158,7 @@ namespace YanK.PoseEditor
             _stage.Compared += RefreshFoot;
             if (!_stage.Preview.Start())
             {
-                Say(T("ypeOtherPreview", "Another preview is running."));
+                Say(T("ypeOtherPreview", "Another preview is running"));
                 StopEditing();
                 return;
             }

@@ -230,8 +230,10 @@ namespace YanK.PoseEditor
                 _rightTurn = camera.rotation;
             }
             if (!(_rightPressed is PoseHit pressed)) return;
+            // Only these know where the mouse is: Unity 2022.3 sends a command of its own after the press, which is at 0, 0.
+            bool mouse = e.rawType == EventType.MouseDrag || e.rawType == EventType.MouseUp;
             // Turning the camera, or flying.
-            if ((e.mousePosition - pressed.Position).sqrMagnitude > 9f || camera.position != _rightFrom || camera.rotation != _rightTurn) _rightPressed = null;
+            if (mouse && (e.mousePosition - pressed.Position).sqrMagnitude > 9f || camera.position != _rightFrom || camera.rotation != _rightTurn) _rightPressed = null;
             else if (e.rawType == EventType.MouseUp && e.button == 1)
             {
                 _rightPressed = null;

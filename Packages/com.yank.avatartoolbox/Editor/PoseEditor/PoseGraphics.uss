@@ -139,7 +139,7 @@
 
 .pose-side--second {
     top: 6px;
-    left: 19px;
+    left: 21px;
     font-size: 12px;
 }
 

@@ -42,9 +42,9 @@ namespace YanK.PoseEditor
             SetOn(_eyesLink, _eyesLinked);
             _gazeButtons = new[]
             {
-                MakeButton("move", T("ypeGazeFree", "Free"), () => SetGazeMode(GazeMode.Free), T("ypeGazeFreeTip", "The eyes stay as they are in the head.")),
-                MakeButton("camera", T("ypeGazeCamera", "Camera"), () => SetGazeMode(GazeMode.Camera), T("ypeGazeCameraTip", "The eyes look at the camera, wherever it goes.")),
-                MakeButton("target", T("ypeGazeTarget", "Target"), () => SetGazeMode(GazeMode.Target), T("ypeGazeTargetTip", "The eyes look at a point in the Scene view, an object or another character.")),
+                MakeButton("move", T("ypeGazeFree", "Free"), () => SetGazeMode(GazeMode.Free), T("ypeGazeFreeTip", "The eyes stay as they are in the head")),
+                MakeButton("camera", T("ypeGazeCamera", "Camera"), () => SetGazeMode(GazeMode.Camera), T("ypeGazeCameraTip", "The eyes look at the camera, wherever it goes")),
+                MakeButton("target", T("ypeGazeTarget", "Target"), () => SetGazeMode(GazeMode.Target), T("ypeGazeTargetTip", "The eyes look at a point in the Scene view, an object or another character")),
             };
             var modes = Segment(_gazeButtons);
             modes.AddToClassList("pe-segment--wide");
@@ -99,7 +99,7 @@ namespace YanK.PoseEditor
             var title = Box("pe-title");
             if (dots != null) title.Add(dots);
             title.Add(Text(text, "pe-title__text"));
-            title.Add(Flat("reset", reset, T("ypeResetBoneTip", "Back to how it was loaded.")));
+            title.Add(Flat("reset", reset, T("ypeResetBoneTip", "Back to how it was loaded")));
             return title;
         }
 

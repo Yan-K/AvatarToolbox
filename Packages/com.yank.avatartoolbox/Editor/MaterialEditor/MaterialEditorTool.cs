@@ -240,5 +240,14 @@ namespace YanK
 			while (AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(newPath) != null);
 			return newPath;
 		}
+
+		// For a material inside another file, such as an FBX: that file's name and extension are not the material's.
+		private static string GenerateInnerClonePath(string filePath, string name)
+		{
+			// The same characters on every system, as the project may move to another. Unity doesn't import a file that begins with a dot.
+			name = System.Text.RegularExpressions.Regex.Replace(name.Trim(), @"^\.|[\x00-\x1f/\\:*?""<>|]", "_");
+			if (name.Length == 0) name = "Material";
+			return AssetDatabase.GenerateUniqueAssetPath($"{Path.GetDirectoryName(filePath).Replace('\\', '/')}/{name}.mat");
+		}
 	}
 }

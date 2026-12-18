@@ -33,6 +33,8 @@ namespace YanK
 			public override int LineCount => usages.Count;
 			public override Object UserAt(int line) => usages[line].material;
 			public override string PropertyAt(int line) => usages[line].propertyName;
+			// A clone copies the file. One inside an FBX has none of its own, and Unity can't copy it alone: its pixels are not readable.
+			public override bool CanClone => current != null && AssetDatabase.IsMainAsset(current);
 		}
 
 		private readonly List<TextureSlot> textureSlots = new List<TextureSlot>();
@@ -143,9 +145,9 @@ namespace YanK
 
 		private void CloneTexture(TextureSlot slot)
 		{
-			string path = AssetDatabase.GetAssetPath(slot.current);
-			if (string.IsNullOrEmpty(path)) return;
+			if (!slot.CanClone) return;
 
+			string path = AssetDatabase.GetAssetPath(slot.current);
 			string newPath = GenerateClonePath(path);
 			AssetDatabase.CopyAsset(path, newPath);
 			AssetDatabase.SaveAssets();
@@ -197,7 +199,7 @@ namespace YanK
 
 		private void ConfirmBatchCloneTextures()
 		{
-			var selected = textureSlots.Where(s => s.selected).ToList();
+			var selected = textureSlots.Where(s => s.selected && s.CanClone).ToList();
 			if (selected.Count == 0) return;
 			if (EditorUtility.DisplayDialog(
 				L("confirmCloneTitle", "Confirm Clone"),

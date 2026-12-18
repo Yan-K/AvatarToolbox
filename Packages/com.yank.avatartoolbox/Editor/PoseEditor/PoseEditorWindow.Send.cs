@@ -105,7 +105,7 @@ namespace YanK.PoseEditor
             var clips = ours.Select((d, i) => SendsOwn(d) ? d.clip : made[i]).ToArray();
             var said = new List<string>();
             // No bones: starting has said why.
-            if (Array.IndexOf(clips, null) >= 0) said.Add(_problem ?? T("ypeSendFailed", "Idle Master didn't take the poses."));
+            if (Array.IndexOf(clips, null) >= 0) said.Add(_problem ?? T("ypeSendFailed", "Idle Master didn't take the poses"));
             else
             {
                 var problems = IdleMasterLink.Check(avatars, clips, slots);
@@ -123,7 +123,7 @@ namespace YanK.PoseEditor
                         if (made[i] != null) (clips[i], made[i]) = (sent.Keep(For(i), made[i]), null);
                     sent.Save();
                 }
-                else said.Add(string.Format(T("ypeSendNoFile", "Can't write \"{0}\"."), path));
+                else said.Add(string.Format(T("ypeSendNoFile", "Can't write \"{0}\""), path));
             }
             foreach (var clip in made)
                 if (clip != null) DestroyImmediate(clip);
@@ -132,7 +132,7 @@ namespace YanK.PoseEditor
                 // First the avatars as they stand in the scene: that is what Idle Master takes up.
                 StopEditing();
                 if (IdleMasterLink.Send(avatars, clips, slots)) return;
-                said.Add(T("ypeSendFailed", "Idle Master didn't take the poses."));
+                said.Add(T("ypeSendFailed", "Idle Master didn't take the poses"));
             }
             else if (borrowed)
             {
@@ -141,18 +141,18 @@ namespace YanK.PoseEditor
             }
             else _stage?.Refresh();
             if (was && !_editing) SetEditing(true);
-            Say(string.Join("  ", said));
+            Say(string.Join("\n", said));
         }
 
         private static string Reason(int problem)
         {
             switch (problem)
             {
-                case 1: return T("ypeNotHumanoid", "The avatar has to be a Humanoid.");
-                case 2: return T("ypeSendClip", "Idle Master can't use this clip.");
-                case 3: return T("ypeSendGone", "That character isn't in Idle Master any more.");
-                case 4: return T("ypeSendTwice", "Two poses for the same character.");
-                default: return T("ypeSendFailed", "Idle Master didn't take the poses.");
+                case 1: return T("ypeNotHumanoid", "The avatar has to be a Humanoid");
+                case 2: return T("ypeSendClip", "Idle Master can't use this clip");
+                case 3: return T("ypeSendGone", "That character isn't in Idle Master any more");
+                case 4: return T("ypeSendTwice", "Two poses for the same character");
+                default: return T("ypeSendFailed", "Idle Master didn't take the poses");
             }
         }
 

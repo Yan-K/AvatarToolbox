@@ -93,7 +93,9 @@ namespace YanK
 			// Detect avatar becoming inactive (SetActive(false) fires hierarchyChanged).
 			if (sc.avatarRoot != null && !sc.avatarRoot.gameObject.activeInHierarchy)
 			{
+				Undo.RecordObject(sc.avatarRoot.transform, "Avatar Deactivated \u2013 Clear Reference");
 				Undo.RecordObject(sc, "Avatar Deactivated \u2013 Clear Reference");
+				sc.EndAvatarOffset();
 				sc.avatarRoot = null;
 				sc.avatarRootName = null;
 				TryRebindAvatar();
@@ -150,7 +152,12 @@ namespace YanK
 				// Only what the undo changed: the rest may have been edited by hand.
 				var now = Looks();
 				if (now[0] != _looks[0]) sc.ApplySkybox();
-				if (now[1] != _looks[1] && sc.sceneSettingsEnabled) RenderSettings.fog = sc.fogEnabled;
+				if (now[1] != _looks[1])
+				{
+					if (sc.sceneSettingsEnabled) RenderSettings.fog = sc.fogEnabled;
+					// The scene has its own sky again: its ambient light comes from that.
+					else DynamicGI.UpdateEnvironment();
+				}
 				if (now[2] != _looks[2]) SceneControllerRig.RefreshPointLightPositions(sc);
 				if (now[3] != _looks[3]) SceneControllerRig.ApplyReflectionProbe(sc);
 				if (now[4] != _looks[4] && sc.postProcessVolumeGo != null)
@@ -190,6 +197,7 @@ namespace YanK
 		{
 			// A camera made there keeps the name it was given.
 			if (controller != sc) EndNaming();
+			if (controller != sc) _activeCamera = null;
 			sc = controller;
 			TryRebindController();
 			_stale = true;
@@ -203,7 +211,7 @@ namespace YanK
 			if (sc == null) return;
 			if (sc.avatarRoot == null) TryRebindAvatar();
 			SceneControllerRig.EnsureCameraRig(sc);
-			sc.RefreshSceneCustomCameras();
+			FindActiveCamera();
 			ApplyActiveCamera();
 		}
 
@@ -234,12 +242,15 @@ namespace YanK
 			var picked = TryFindUniqueSceneAvatar();
 			if (picked != null)
 			{
+				// It may be the one that was just cleared: first that step, then where it stands now.
+				Undo.FlushUndoRecordObjects();
+				Undo.RegisterCompleteObjectUndo(picked.transform, "Auto-link Avatar");
 				Undo.RecordObject(sc, "Auto-link Avatar");
+				sc.EndAvatarOffset();
 				sc.avatarRoot = picked;
 				sc.avatarRootName = picked.gameObject.name;
 				sc.avatarHomePosition = picked.transform.position;
 				sc.avatarHomeCaptured = true;
-				sc.avatarOffset = Vector3.zero;
 				EditorUtility.SetDirty(sc);
 			}
 		}
@@ -267,12 +278,15 @@ namespace YanK
 		private void SetAvatar(Animator newRoot)
 		{
 			if (sc == null || newRoot == sc.avatarRoot) return;
+			// All of the new one's: nothing in it changes here, but Auto Move may move it before this is undone.
+			if (newRoot != null) Undo.RegisterCompleteObjectUndo(newRoot.transform, "Change Avatar Root");
+			if (sc.avatarRoot != null) Undo.RecordObject(sc.avatarRoot.transform, "Change Avatar Root");
 			Change("Change Avatar Root", () =>
 			{
+				sc.EndAvatarOffset();
 				sc.avatarRoot = newRoot;
 				sc.avatarRootName = newRoot != null ? newRoot.gameObject.name : null;
 				sc.avatarHomeCaptured = false;
-				sc.avatarOffset = Vector3.zero;
 				if (sc.avatarRoot != null)
 				{
 					sc.avatarHomePosition = sc.avatarRoot.transform.position;

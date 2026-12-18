@@ -1,3 +1,4 @@
+using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -139,8 +140,9 @@ namespace YanK
 			// rig starts from a known blank state.
 			SceneControllerMenu.ScanAndOfferToDisableExternalLights(sc);
 
-			Undo.RecordObject(sc, "Enable Scene Settings");
-			CaptureSceneSnapshot(sc);
+			RecordAll("Enable Scene Settings");
+			// Never of the controller's own look.
+			if (!sc.sceneSettingsEnabled) CaptureSceneSnapshot(sc);
 			sc.sceneSettingsEnabled = true;
 			// Auto-apply Yan-K's recommended defaults so the user doesn't have to
 			// toggle each sub-section individually to see anything.
@@ -156,6 +158,7 @@ namespace YanK
 				sc.postProcessingEnabled = true;
 				SceneControllerRig.EnsurePostProcessVolume(sc);
 			}
+			RecordAll("Enable Scene Settings");
 			EditorUtility.SetDirty(sc);
 			Refresh();
 		}
@@ -163,7 +166,7 @@ namespace YanK
 		private void TurnOffSceneSettings()
 		{
 			if (sc == null) return;
-			Undo.RecordObject(sc, "Disable Scene Settings");
+			RecordAll("Disable Scene Settings");
 			sc.sceneSettingsEnabled = false;
 			RestoreSceneSnapshot(sc);
 			if (sc.directionalLight != null) SceneControllerRig.DestroyDirectionalLight(sc);
@@ -175,10 +178,25 @@ namespace YanK
 			sc.dirLightEnabled = false;
 			sc.pointLightsEnabled = false;
 			sc.debugFloorEnabled = false;
+			sc.reflectionProbeEnabled = false;
 			sc.fogEnabled = false;
 			sc.postProcessingEnabled = false;
+			RecordAll("Disable Scene Settings");
 			EditorUtility.SetDirty(sc);
 			Refresh();
+		}
+
+		/// <summary>
+		/// The controller and the scene's sky, ambient light and fog, as they are now: at the start of a step for undo, at its end
+		/// for redo. Not RecordObject: Unity compares when the first light is made or destroyed and leaves out what changes after
+		/// that, and the controller goes on writing the fog every tick.
+		/// </summary>
+		private void RecordAll(string undo)
+		{
+			Undo.RegisterCompleteObjectUndo(sc, undo);
+			var get = typeof(RenderSettings).GetMethod("GetRenderSettings", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, System.Type.EmptyTypes, null);
+			var settings = get?.Invoke(null, null) as Object;
+			if (settings != null) Undo.RegisterCompleteObjectUndo(settings, undo);
 		}
 
 		private static void CaptureSceneSnapshot(SceneController sc)
@@ -221,6 +239,7 @@ namespace YanK
 			RenderSettings.fogDensity = s.fogDensity;
 			RenderSettings.fogStartDistance = s.fogStartDistance;
 			RenderSettings.fogEndDistance = s.fogEndDistance;
+			DynamicGI.UpdateEnvironment();
 			// Kept: undo can switch the settings on again, and the next Disable needs it. Enable makes a new one.
 		}
 	}

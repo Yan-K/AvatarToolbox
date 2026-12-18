@@ -147,6 +147,10 @@ namespace YanK
 		// only applies DELTAS each tick, letting the user drag the avatar with scene gizmos.
 		[NonSerialized] private Vector3 _lastAppliedOffset;
 		[NonSerialized] private bool _lastAppliedOffsetValid;
+		[NonSerialized] private int _lastAvatarLink;
+
+		// Counts the avatars that were linked. Undo takes it back too, which shows that it changed the avatar.
+		[SerializeField, HideInInspector] private int _avatarLink;
 
 		public bool autoMoveEnabled;
 		public AutoMoveMode autoMoveMode = AutoMoveMode.PingPongX;
@@ -252,7 +256,8 @@ namespace YanK
 		[NonSerialized] private float _lastTickTime;
 
 		// ----- Revert snapshot (Recommend Settings) -----
-		[NonSerialized] public SceneControllerSnapshot revertSnapshot;
+		// Saved with the scene: its own sky and fog are nowhere else while the scene settings are on.
+		[HideInInspector] public SceneControllerSnapshot revertSnapshot;
 
 		// ============================================================
 		// Lifecycle
@@ -266,6 +271,10 @@ namespace YanK
 #if UNITY_EDITOR
 			UnityEditor.EditorApplication.update -= EditorTick;
 			UnityEditor.EditorApplication.update += EditorTick;
+			UnityEditor.EditorApplication.playModeStateChanged -= OnPlayModeChange;
+			UnityEditor.EditorApplication.playModeStateChanged += OnPlayModeChange;
+			UnityEditor.SceneManagement.EditorSceneManager.sceneSaving -= OnSceneSaving;
+			UnityEditor.SceneManagement.EditorSceneManager.sceneSaving += OnSceneSaving;
 #endif
 		}
 
@@ -298,8 +307,30 @@ namespace YanK
 		{
 #if UNITY_EDITOR
 			UnityEditor.EditorApplication.update -= EditorTick;
+			UnityEditor.EditorApplication.playModeStateChanged -= OnPlayModeChange;
+			UnityEditor.SceneManagement.EditorSceneManager.sceneSaving -= OnSceneSaving;
 #endif
 		}
+
+#if UNITY_EDITOR
+		private void OnPlayModeChange(UnityEditor.PlayModeStateChange change)
+		{
+			if (change == UnityEditor.PlayModeStateChange.ExitingEditMode) KeepAvatarPlace();
+		}
+
+		private void OnSceneSaving(UnityEngine.SceneManagement.Scene scene, string path) => KeepAvatarPlace();
+
+		/// <summary>
+		/// The offset is saved, so the place it gave the avatar must be too. Of a prefab instance Unity only saves the changes it
+		/// was told about, and the tick moves the avatar without that.
+		/// </summary>
+		private void KeepAvatarPlace()
+		{
+			if (Application.isPlaying || avatarRoot == null) return;
+			var place = avatarRoot.transform;
+			if (UnityEditor.PrefabUtility.IsPartOfPrefabInstance(place)) UnityEditor.PrefabUtility.RecordPrefabInstancePropertyModifications(place);
+		}
+#endif
 
 		// In Play mode, we run input/logic in Update but defer the camera rig pose
 		// update to LateUpdate so the camera follows the *final* animated position
@@ -368,7 +399,10 @@ namespace YanK
 				avatarHomeCaptured = true;
 				_lastAppliedOffset = Vector3.zero;
 				_lastAppliedOffsetValid = true;
+				_lastAvatarLink = _avatarLink;
 			}
+			// Before Auto Move writes the next offset.
+			Vector3 current = AppliedOffset();
 
 			if (autoMoveEnabled)
 			{
@@ -393,7 +427,6 @@ namespace YanK
 
 			// Additive: only push the DELTA so the user can still drag the avatar with
 			// the scene gizmo without the tool snapping it back each frame.
-			Vector3 current = _lastAppliedOffsetValid ? _lastAppliedOffset : Vector3.zero;
 			Vector3 delta = avatarOffset - current;
 			if (delta.sqrMagnitude > 0f)
 			{
@@ -401,6 +434,31 @@ namespace YanK
 			}
 			_lastAppliedOffset = avatarOffset;
 			_lastAppliedOffsetValid = true;
+			_lastAvatarLink = _avatarLink;
+		}
+
+		/// <summary>
+		/// The offset in the avatar's position now. When undo links another avatar, it also puts it where its offset has it; and
+		/// after a script reload or opening the scene the avatar stays where it stands, with the offset in it.
+		/// </summary>
+		private Vector3 AppliedOffset()
+		{
+			if (!avatarHomeCaptured) return Vector3.zero;
+			return _lastAppliedOffsetValid && _avatarLink == _lastAvatarLink ? _lastAppliedOffset : avatarOffset;
+		}
+
+		/// <summary>
+		/// Before another avatar is linked: this one goes back to where it was without the offset, and the next starts with none,
+		/// so that it stays where it is.
+		/// </summary>
+		public void EndAvatarOffset()
+		{
+			Vector3 applied = AppliedOffset();
+			if (avatarRoot != null && applied != Vector3.zero) avatarRoot.transform.position -= applied;
+			avatarOffset = Vector3.zero;
+			_lastAppliedOffset = Vector3.zero;
+			_lastAppliedOffsetValid = true;
+			_lastAvatarLink = ++_avatarLink;
 		}
 
 		/// <summary>Resets the avatar to its captured home position and zeroes the slider offset.</summary>
@@ -411,6 +469,7 @@ namespace YanK
 			avatarOffset = Vector3.zero;
 			_lastAppliedOffset = Vector3.zero;
 			_lastAppliedOffsetValid = true;
+			_lastAvatarLink = _avatarLink;
 			autoMoveEnabled = false;
 			cameraPivotOffset = Vector3.zero;
 		}

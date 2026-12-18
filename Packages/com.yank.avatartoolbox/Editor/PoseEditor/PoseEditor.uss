@@ -274,6 +274,11 @@
     display: flex;
 }
 
+/* Unity 2022.3 draws the type's picture in an empty field too, which leaves no room for the words. */
+.pe-field--none .unity-object-field-display__icon {
+    display: none;
+}
+
 .pe-character__mark {
     flex-shrink: 0;
     width: 12px;
@@ -431,6 +436,12 @@
     background-color: rgba(0, 0, 0, 0.1);
     color: rgb(255, 255, 255);
     -unity-font-style: bold;
+}
+
+/* Unity 6000.0 measures bold Chinese and Korean too narrow, and ends them in "…" where there is room. */
+.pe-tabs > .pe-tab > .pe-button__text {
+    overflow: visible;
+    text-overflow: clip;
 }
 
 .pe-light .pe-tabs > .pe-tab.pe-on {
@@ -612,6 +623,12 @@
     min-width: 60px;
     width: 60px;
     padding: 0;
+}
+
+/* In Unity 2022.3 it is three times too wide otherwise, with only X to be seen. */
+.pe-vector > .unity-base-field__input {
+    flex-basis: 0;
+    flex-shrink: 1;
 }
 
 /* ── From side to side, ground ── */
@@ -857,6 +874,7 @@
 .pe-foot__send > .pe-segment__first {
     flex-shrink: 1;
     min-width: 0;
+    padding: 0 5px;
     overflow: hidden;
 }
 

@@ -25,10 +25,10 @@ namespace YanK.PoseEditor
 
         private VisualElement BuildFoot()
         {
-            _saveButton = MakeButton(null, null, () => Save(Data), T("ypeSaveTip", "Saves over the pose's clip, a new pose beside the last one."));
+            _saveButton = MakeButton(null, null, () => Save(Data), T("ypeSaveTip", "Saves over the pose's clip. A new pose goes to the default save location."));
             _saveButton.Add(_saveDot = Box("pe-dot"));
             _saveButton.Add(Text(T("ypeSave", "Save"), "pe-button__text"));
-            _allButton = MakeButton(null, T("ypeSaveAll", "All"), () => Save(_doc.actors.Where(d => d.edited).ToArray()), T("ypeSaveAllTip", "Saves every character that has changes."));
+            _allButton = MakeButton(null, T("ypeSaveAll", "All"), () => Save(_doc.actors.Where(d => d.edited).ToArray()), T("ypeSaveAllTip", "Saves every character that has changes"));
             _saveAs = MakeButton(null, T("ypeSaveAs", "Save As…"), () => SaveAs(Data));
             _saveMore = MakeButton("down", null, () => Drop(SaveMenu(), _saveMore), T("ypeSaveMoreTip", "Other ways to save"), 9f);
             _saveMore.AddToClassList("pe-segment__arrow");
@@ -73,7 +73,7 @@ namespace YanK.PoseEditor
             bool several = _doc != null && _doc.actors.Count > 1;
             _saves.SetEnabled(HasPose);
             _applyButton.SetEnabled(HasPose && Actor != null && !Comparing);
-            _applyButton.tooltip = T("ypeApplySceneTip", "Puts the pose on the avatar in the scene, where it stays when Edit is off.") + (several ? "\n" + T("ypeApplyAllTip", "Right-click: all characters") : string.Empty);
+            _applyButton.tooltip = T("ypeApplySceneTip", "Puts the pose on the avatar in the scene, where it stays when Edit is off") + (several ? "\n" + T("ypeApplyAllTip", "Right-click: all characters") : string.Empty);
             Show(_saveDot, several);
             FitFoot();
             RefreshUnsaved();
@@ -87,7 +87,7 @@ namespace YanK.PoseEditor
             if (!IsBuilt) return;
             bool several = _doc != null && _doc.actors.Count > 1;
             float width = rootVisualElement.layout.width;
-            bool narrow = width < (several ? 480f : 420f), tight = width < (several ? 385f : 370f);
+            bool narrow = width < (several ? 480f : 424f), tight = width < (several ? 388f : 376f);
             // Then it is in the menu.
             Show(_allButton, several && !narrow);
             _applyButton.Q<Label>().text = tight ? T("ypeApply", "Apply") : T("ypeApplySceneShort", "Apply to Scene");
@@ -123,7 +123,7 @@ namespace YanK.PoseEditor
         private void LoadClip(AnimationClip clip)
         {
             Say(null);
-            if (clip != null && !IsPose(clip)) Say(string.Format(T("ypeNoPoseInClip", "\"{0}\" isn't a Humanoid animation."), clip.name));
+            if (clip != null && !IsPose(clip)) Say(string.Format(T("ypeNoPoseInClip", "\"{0}\" isn't a Humanoid animation"), clip.name));
             else if (Actor != null && clip != null)
             {
                 _leftTwice = default;
@@ -303,7 +303,7 @@ namespace YanK.PoseEditor
             if (string.IsNullOrEmpty(folder)) return false;
             folder = FileUtil.GetProjectRelativePath(folder.Replace('\\', '/'));
             if (AssetDatabase.IsValidFolder(folder)) return true;
-            problem = T("ypeFolderOutside", "Choose a folder inside this project.");
+            problem = T("ypeFolderOutside", "Choose a folder inside this project");
             return false;
         }
 

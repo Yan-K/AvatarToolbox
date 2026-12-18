@@ -85,7 +85,7 @@ namespace YanK.PoseEditor
             var rows = Box("pe-selected__rows");
             foreach (var row in _fingerRows) rows.Add(row);
             foreach (var row in _handRows) rows.Add(row);
-            _fingerBlock = Block(Box("pe-title", _fingerDots, _fingerTitle, _fingerReset = Flat("reset", () => Actor?.Reset(FingerMask(-1)), T("ypeResetBoneTip", "Back to how it was loaded."))), rows);
+            _fingerBlock = Block(Box("pe-title", _fingerDots, _fingerTitle, _fingerReset = Flat("reset", () => Actor?.Reset(FingerMask(-1)), T("ypeResetBoneTip", "Back to how it was loaded"))), rows);
             _fingerBlock.AddToClassList("pe-block--fingers");
             _fingerBlock.AddToClassList("pe-block--first");
 
@@ -118,7 +118,7 @@ namespace YanK.PoseEditor
             {
                 _fingerFlip = !_fingerFlip;
                 SetOn(_fingerMirror, _fingerFlip);
-            }, T("ypeFingerFlipTip", "Each hand takes the fingers of the clip's other one."));
+            }, T("ypeFingerFlipTip", "Each hand takes the fingers of the clip's other one"));
 
             // As the hands above lie: the right one on the left.
             VisualElement Hands(string text, Action<int> clicked)
@@ -147,7 +147,7 @@ namespace YanK.PoseEditor
             RefreshFingerClip();
         }
 
-        private static string NoFingersIn(AnimationClip clip) => string.Format(T("ypeNoFingersInClip", "There are no fingers in \"{0}\"."), clip.name);
+        private static string NoFingersIn(AnimationClip clip) => string.Format(T("ypeNoFingersInClip", "There are no fingers in \"{0}\""), clip.name);
 
         /// <summary>Onto the right hand (1), the left one (0) or both (−1): the one clicked, whatever Link Hands and Symmetry say.</summary>
         private void TakeFingers(int side)

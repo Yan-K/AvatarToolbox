@@ -190,9 +190,9 @@ namespace YanK.PoseEditor
 
         private void Refresh()
         {
-            Name(0, T("ypeIk", "IK"), T("ypeIkTip", "Drag joints: hands, feet, elbows, knees, hips, chest, head, fingertips. (W)"));
-            Name(1, T("ypeFk", "FK"), T("ypeFkTip", "Turn joints. (E)"));
-            Name(2, T("ypeBoth", "Both"), T("ypeBothTip", "Both. (Y)"));
+            Name(0, T("ypeIk", "IK"), T("ypeIkTip", "Drag joints: hands, feet, elbows, knees, hips, chest, head, fingertips (W)"));
+            Name(1, T("ypeFk", "FK"), T("ypeFkTip", "Turn joints (E)"));
+            Name(2, T("ypeBoth", "Both"), T("ypeBothTip", "Both (Y)"));
             for (int i = 0; i < 3; i++) _modes[i].SetValueWithoutNotify(Tools.current == kTools[i]);
         }
 

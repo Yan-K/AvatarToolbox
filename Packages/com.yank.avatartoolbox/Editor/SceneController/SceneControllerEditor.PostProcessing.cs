@@ -20,6 +20,9 @@ namespace YanK
 		/// <summary>The one in use before the last was picked: back to it when that is removed.</summary>
 		[NonSerialized] private ScriptableObject _profileBefore;
 
+		/// <summary>This project's record of the shipped profiles it was given.</summary>
+		private const string kSeededProfiles = "YSC_SeededProfiles";
+
 		private void ReloadProfiles() => _ppProfiles = null;
 
 		private VisualElement BuildPostProcessing()
@@ -81,6 +84,8 @@ namespace YanK
 				string.Format(L("scPpRemoveMsg", "The file is deleted and Undo can't bring it back:\n{0}"), path),
 				L("scRemove", "Remove"), L("scCancel", "Cancel"))) return;
 
+			// A project from before the record has none yet: this one must be in it when it goes.
+			SeedUserProfilesFromPackage();
 			AssetDatabase.DeleteAsset(path);
 			AssetDatabase.Refresh();
 			ReloadProfiles();
@@ -122,6 +127,8 @@ namespace YanK
 		{
 			var folder = SceneControllerConstants.ProfileFolder;
 			if (AssetDatabase.IsValidFolder(folder)) return;
+			// A new folder gets all the shipped profiles again.
+			EditorUserSettings.SetConfigValue(kSeededProfiles, string.Empty);
 
 			// Walk the path and create any missing segments via AssetDatabase so the
 			// folder shows up correctly with .meta files.
@@ -138,7 +145,7 @@ namespace YanK
 		}
 
 		/// <summary>
-		/// On first use, copies the package-shipped seed profiles into the user folder
+		/// Copies the package-shipped seed profiles into the user folder, each one once,
 		/// so they survive package updates. Existing files (matched by filename) are
 		/// preserved — we never overwrite the user's customised assets.
 		/// </summary>
@@ -152,19 +159,35 @@ namespace YanK
 			var seedGuids = AssetDatabase.FindAssets(
 				"t:" + PostProcessingReflection.ProfileType.Name, new[] { seedFolder });
 			bool didCopy = false;
-			foreach (var g in seedGuids)
+			string before = EditorUserSettings.GetConfigValue(kSeededProfiles) ?? string.Empty;
+			string after = SeedOnce(Array.ConvertAll(seedGuids, AssetDatabase.GUIDToAssetPath), before, srcPath =>
 			{
-				var srcPath = AssetDatabase.GUIDToAssetPath(g);
-				var fileName = Path.GetFileName(srcPath);
-				var dstPath = userFolder + "/" + fileName;
-				if (File.Exists(dstPath)) continue; // never overwrite user changes
-				if (AssetDatabase.CopyAsset(srcPath, dstPath)) didCopy = true;
-			}
+				var dstPath = userFolder + "/" + Path.GetFileName(srcPath);
+				if (File.Exists(dstPath)) return true; // never overwrite user changes
+				if (!AssetDatabase.CopyAsset(srcPath, dstPath)) return false;
+				return didCopy = true;
+			});
+			if (after != before) EditorUserSettings.SetConfigValue(kSeededProfiles, after);
 			if (didCopy)
 			{
 				AssetDatabase.SaveAssets();
 				AssetDatabase.Refresh();
 			}
+		}
+
+		/// <summary>
+		/// Copies what is not in the record and returns the new record: file names with a slash between them. One that is in it but
+		/// no longer in the folder was removed by the user.
+		/// </summary>
+		private static string SeedOnce(string[] shipped, string record, Func<string, bool> copy)
+		{
+			var seeded = new List<string>(record.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries));
+			foreach (string path in shipped)
+			{
+				string name = Path.GetFileName(path);
+				if (!seeded.Contains(name) && copy(path)) seeded.Add(name);
+			}
+			return string.Join("/", seeded);
 		}
 
 		private string MakeUniqueProfileName(string requested)
