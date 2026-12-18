@@ -199,7 +199,7 @@ namespace YanK.PoseEditor
             _frameBox.Picked += LoadFrame;
             _starts = MakeButton("reset", T("ypeReset", "Reset"), () => DropResetMenu(_starts));
             _starts.Add(Arrow());
-            return Box("pe-line", _clipField, _frameBox, _starts);
+            return Top(_clipField, _frameBox, _starts);
         }
 
         private VisualElement BuildModes()
@@ -215,7 +215,14 @@ namespace YanK.PoseEditor
             Button camera = null;
             camera = MakeButton("camera", null, () => Drop(CameraMenu(), camera), T("ypeCameraTip", "Look from…"));
             camera.Add(Arrow());
-            return _modes = Box("pe-line", _editButton, Segment(_toolButtons), Space(), camera, _symmetryButton);
+            return _modes = Top(_editButton, Segment(_toolButtons), Space(), camera, _symmetryButton);
+        }
+
+        private static VisualElement Top(params VisualElement[] parts)
+        {
+            var line = Box("pe-line", parts);
+            line.AddToClassList("pe-line--top");
+            return line;
         }
 
         private void Use(Tool tool)

@@ -151,6 +151,9 @@ namespace YanK.PoseEditor
                     Tools.current = tool;
                     Refresh();
                 });
+                // Unity puts its own text there when the toolbar is laid out.
+                int each = i;
+                _modes[i].RegisterCallback<GeometryChangedEvent>(_ => ShowWhole(each));
             }
             EditorToolbarUtility.SetupChildrenAsButtonStrip(this);
             PoseToolbar.Follow(this, Refresh);
@@ -168,7 +171,17 @@ namespace YanK.PoseEditor
         {
             if (_modes[i].text != text) _modes[i].text = text;
             _modes[i].tooltip = tip;
-#if !UNITY_6000_0_OR_NEWER
+            ShowWhole(i);
+        }
+
+        private void ShowWhole(int i)
+        {
+#if UNITY_6000_0_OR_NEWER
+            string text = _modes[i].text;
+            // An upright toolbar would show its first two letters only.
+            var brief = _modes[i].Q<TextElement>(className: "unity-editor-toolbar-element__text-icon");
+            if (brief != null && brief.text != text) brief.text = text;
+#else
             // Left to itself the word stands on the left, and isn't there at all in an upright toolbar.
             var word = _modes[i].Q<TextElement>(className: "unity-editor-toolbar-element__label");
             if (word == null) return;
