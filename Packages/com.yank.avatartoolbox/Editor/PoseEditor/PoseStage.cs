@@ -53,6 +53,9 @@ namespace YanK.PoseEditor
         /// <summary>How far the collarbones go along with their hands: 0 not at all … 1.</summary>
         public float ShouldersFollow = 0f;
 
+        /// <summary>How softly the extra bones bend when they are pulled: 0 … 1.</summary>
+        public float Softness = 0.5f;
+
         /// <summary>
         /// How far the neck and the head go along when the eyes look at something far aside: 0 not at all … 1. Only while the eyes
         /// have a target. Back at 0 the heads are as they were posed.
