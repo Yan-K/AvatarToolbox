@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -26,7 +27,8 @@ namespace YanK.PoseEditor
 
         private readonly Glyph _fold;
         private readonly ToolbarSearchField _search;
-        private readonly Button _view;
+        /// <summary>The two switches of the title: whether extra bones show at all, and whether all their joints do.</summary>
+        private readonly Button _view, _all;
         private readonly ListView _list;
         private readonly List<Item> _items = new List<Item>();
         private readonly HashSet<string> _openGroups = new HashSet<string>(StringComparer.Ordinal);
@@ -43,7 +45,7 @@ namespace YanK.PoseEditor
         public event Action<ExtraGroup> OnlyRequested;
         /// <summary>All chains selected in the list now, the last one picked last. <see cref="ExtraGroups.Joints"/> gives their joints.</summary>
         public event Action<IReadOnlyList<ExtraChain>> Picked;
-        /// <summary>The eye in the title was clicked: a menu with <see cref="ExtraShow"/> belongs below it.</summary>
+        /// <summary>Right click on one of the title's switches: a menu with what else there is to choose belongs below it.</summary>
         public event Action<VisualElement> ViewRequested;
         /// <summary>Right click on a group, or on a chain of it (null: the group itself). The position is the window's.</summary>
         public event Action<ExtraGroup, ExtraChain, Vector2> MenuRequested;
@@ -67,13 +69,17 @@ namespace YanK.PoseEditor
             _search = new ToolbarSearchField();
             _search.AddToClassList("pose-extras__search");
             _search.RegisterValueChangedCallback(e => Search(e.newValue));
-            _view = Flat("eye", 14f, () => ViewRequested?.Invoke(_view));
-            _view.tooltip = T("ypeExtraView", "What Shows");
+            _view = Flat(new Eye(), () => PoseView.Extras = !PoseView.Extras);
+            _view.tooltip = T("ypeShowExtraBones", "Extra Bones");
+            _all = Flat(new Glyph("jointsFirst", 15f), () => PoseView.ExtraAll = !PoseView.ExtraAll);
+            _all.tooltip = T("ypeAllJoints", "All Joints");
+            foreach (var button in new[] { _view, _all }) button.RegisterCallback<ContextClickEvent>(_ => ViewRequested?.Invoke(button));
             var head = new VisualElement();
             head.AddToClassList("pose-extras__head");
             head.Add(opener);
             head.Add(_search);
             head.Add(_view);
+            head.Add(_all);
             Add(head);
 
             _list = new ListView(_items, kRow, () => new Row(this), (row, i) => ((Row)row).Set(_items[i]))
@@ -110,7 +116,7 @@ namespace YanK.PoseEditor
             if (at >= 0 && _open) _list.ScrollToItem(at);
         }
 
-        /// <summary>The list below its title.</summary>
+        /// <summary>The list below its title; the title's switches stay.</summary>
         public bool Open
         {
             get => _open;
@@ -118,7 +124,7 @@ namespace YanK.PoseEditor
             {
                 _open = value;
                 _fold.Icon = value ? "down" : "right";
-                _list.style.display = _search.style.display = _view.style.display = value ? DisplayStyle.Flex : DisplayStyle.None;
+                _list.style.display = _search.style.display = value ? DisplayStyle.Flex : DisplayStyle.None;
                 EnableInClassList("pose-extras--closed", !value);
             }
         }
@@ -147,7 +153,9 @@ namespace YanK.PoseEditor
             // As high as it needs to be; with less room it scrolls.
             _list.style.flexBasis = _items.Count * kRow;
             _list.style.minHeight = Mathf.Min(_items.Count, 3) * kRow;
-            _view.Q<Glyph>().Icon = PoseView.Extras ? "eye" : "eyeOff";
+            _view.Q<Eye>().On = PoseView.Extras;
+            _all.Q<Glyph>().Icon = PoseView.ExtraAll ? "jointsAll" : "jointsFirst";
+            _all.SetEnabled(PoseView.Extras);
             // With fewer rows than before the list would tell that others are selected.
             _refreshing = true;
             _list.SetSelectionWithoutNotify(Array.Empty<int>());
@@ -232,11 +240,11 @@ namespace YanK.PoseEditor
 
         // ── Pieces ──
 
-        private static Button Flat(string icon, float size, Action clicked)
+        private static Button Flat(VisualElement picture, Action clicked)
         {
             var button = new Button(clicked) { focusable = false };
             button.AddToClassList("pose-extras__flat");
-            button.Add(new Glyph(icon, size));
+            button.Add(picture);
             return button;
         }
 
@@ -252,13 +260,13 @@ namespace YanK.PoseEditor
             {
                 _owner = owner;
                 AddToClassList("pose-extras__row");
-                _eye = Flat("eye", 14f, () => _owner.ShownRequested?.Invoke(ChainsOf(_item), !IsShown()));
-                _foldButton = Flat("right", 11f, () => _owner.Fold(_item));
+                _eye = Flat(new Eye(), () => _owner.ShownRequested?.Invoke(ChainsOf(_item), !IsShown()));
+                _foldButton = Flat(new Glyph("right", 11f), () => _owner.Fold(_item));
                 _foldButton.AddToClassList("pose-extras__fold");
                 _dot.AddToClassList("pose-extras__dot");
                 _name.AddToClassList("pose-extras__name");
                 _edited.AddToClassList("pose-extras__edited");
-                _only = Flat("only", 12f, () => _owner.OnlyRequested?.Invoke(_item.Group));
+                _only = Flat(new Glyph("only", 12f), () => _owner.OnlyRequested?.Invoke(_item.Group));
                 _only.AddToClassList("pose-extras__only");
                 _only.tooltip = T("ypeExtraOnly", "Show Only This") + PoseEditorWindow.ClothesTip;
                 foreach (var piece in new VisualElement[] { _eye, _foldButton, _dot, _name, _edited, _only }) Add(piece);
@@ -295,8 +303,8 @@ namespace YanK.PoseEditor
                 _foldButton.Q<Glyph>().Icon = (group == null ? _owner._restOpen : _owner.IsOpen(group)) ? "down" : "right";
                 Show(_edited, chain != null ? chain.Edited : group != null && group.Chains.Exists(c => c.Edited));
                 if (group == null) return;
-                var eye = _eye.Q<Glyph>();
-                eye.Icon = shown ? "eye" : "eyeOff";
+                var eye = _eye.Q<Eye>();
+                eye.On = shown;
                 // Some of it shows.
                 eye.style.opacity = chain == null && shown && group.Chains.Exists(c => !c.Shown) ? 0.5f : 1f;
                 _dot.style.backgroundColor = PoseView.ExtraColor(group.Color);
@@ -306,10 +314,33 @@ namespace YanK.PoseEditor
             private static void Show(VisualElement element, bool on) => element.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
+        /// <summary>Unity's own picture of what is visible or not.</summary>
+        private sealed class Eye : Image
+        {
+            private bool? _on;
+
+            public Eye()
+            {
+                scaleMode = ScaleMode.ScaleToFit;
+                pickingMode = PickingMode.Ignore;
+                style.width = style.height = 16f;
+                On = true;
+            }
+
+            public bool On
+            {
+                set
+                {
+                    if (_on == value) return;
+                    _on = value;
+                    image = EditorGUIUtility.IconContent(value ? "animationvisibilitytoggleon" : "animationvisibilitytoggleoff").image;
+                }
+            }
+        }
+
         /// <summary>An icon that can become another one, in the colour of the text around it.</summary>
         private sealed class Glyph : VisualElement
         {
-            private static readonly PosePath s_lid = new PosePath("M.1 .5C.275 .2 .725 .2 .9 .5C.725 .8 .275 .8 .1 .5Z"), s_middle = new PosePath("A.5 .5 .125 0 360"), s_crossed = new PosePath("M.1875 .8375L.8125 .1625");
             private string _icon;
 
             public Glyph(string icon, float size)
@@ -334,17 +365,7 @@ namespace YanK.PoseEditor
             private void Paint(MeshGenerationContext context)
             {
                 float size = Mathf.Min(contentRect.width, contentRect.height);
-                if (size <= 1f) return;
-                var painter = context.painter2D;
-                var color = resolvedStyle.color;
-                if (_icon != "eye" && _icon != "eyeOff")
-                {
-                    painter.Icon(_icon, contentRect.center, size, color);
-                    return;
-                }
-                var frame = new PoseFrame(contentRect.center - Vector2.one * (size / 2f), size);
-                painter.StrokePath(s_lid, frame, color, size * 0.088f);
-                painter.StrokePath(_icon == "eye" ? s_middle : s_crossed, frame, color, size * 0.088f);
+                if (size > 1f) context.painter2D.Icon(_icon, contentRect.center, size, resolvedStyle.color);
             }
         }
     }

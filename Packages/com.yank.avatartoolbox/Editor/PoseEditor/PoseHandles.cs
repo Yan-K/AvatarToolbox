@@ -139,6 +139,7 @@ namespace YanK.PoseEditor
             var active = _stage.Active;
             if (active == null) return;
             int limb = _limb;
+            var lit = _litNode;
             switch (e.type)
             {
                 case EventType.Layout:
@@ -151,6 +152,7 @@ namespace YanK.PoseEditor
                         // Clicks beside a joint pick nothing else in the scene.
                         if (e.type == EventType.Layout) HandleUtility.AddDefaultControl(kDefaultId);
                         if (!e.alt) Register();
+                        SettleStrand(active, e);
                     }
                     break;
                 case EventType.Repaint:
@@ -167,11 +169,11 @@ namespace YanK.PoseEditor
                     break;
                 case EventType.MouseLeaveWindow:
                     // What was lit under it isn't any more.
-                    if (_limb >= 0) view.Repaint();
+                    if (_limb >= 0 || _lit != null) view.Repaint();
                     break;
             }
             Mouse(view, e);
-            if (e.type == EventType.MouseMove && (HandleUtility.nearestControl != _lastNearest || limb != _limb || PoseView.NearMouse > 0f))
+            if (e.type == EventType.MouseMove && (HandleUtility.nearestControl != _lastNearest || limb != _limb || lit != _litNode || PoseView.NearMouse > 0f))
             {
                 _lastNearest = HandleUtility.nearestControl;
                 view.Repaint();
@@ -184,6 +186,7 @@ namespace YanK.PoseEditor
             if (e.type == EventType.KeyDown)
             {
                 if (e.keyCode != KeyCode.Escape) return;
+                _held.Beside = -1;
                 if (_held.Grip != Grip.None && _held.Grip != Grip.Empty) Cancel();
                 else if (_stage.Primary != PoseStage.Nothing) _stage.ClearSelection();
                 else return;
@@ -268,6 +271,11 @@ namespace YanK.PoseEditor
             switch (WhatIs(id, out var actor, out int index))
             {
                 case Grip.Joint: part = PosePart.Joint; break;
+                // Beside the line of a strand that is lit.
+                case Grip.Empty when _litNode != null:
+                    part = PosePart.Joint;
+                    index = _litNode.Link.Index;
+                    break;
                 case Grip.EyeTarget: part = PosePart.EyeTarget; break;
                 case Grip.Pin: part = PosePart.Pin; break;
                 case Grip.Pointer: part = PosePart.Pointer; break;
@@ -315,6 +323,11 @@ namespace YanK.PoseEditor
                 foreach (var actor in _stage.Actors) here |= actor.Rig == _figures[i].Rig;
                 if (!here) _figures.RemoveAt(i);
             }
+            if (_stage.Active.Data.hidden)
+            {
+                _lit = null;
+                _litNode = null;
+            }
             foreach (var actor in _stage.Actors)
             {
                 if (actor.Data.hidden) continue;
@@ -325,7 +338,7 @@ namespace YanK.PoseEditor
                     actor.Rig.Groups.Hidden += Deselect;
                 }
                 figure.Measure(actor, Moves, _camera);
-                if (actor == _stage.Active) Show(actor, figure);
+                if (actor == _stage.Active) Show(actor, figure, e);
                 else if (PoseView.Others)
                     foreach (var node in figure.Human)
                         if (node.Key) node.Alpha = Near(node);
@@ -357,7 +370,7 @@ namespace YanK.PoseEditor
             return IsBoxing && PoseBox.Has(Box, gui) ? 1f : HandleMath.Nearness((gui - _mouse).magnitude, PoseView.NearMouse);
         }
 
-        private void Show(PoseActor actor, PoseFigure figure)
+        private void Show(PoseActor actor, PoseFigure figure, Event e)
         {
             _fingers[0] = ShowsFingers(figure, 0);
             _fingers[1] = ShowsFingers(figure, 1);
@@ -368,20 +381,7 @@ namespace YanK.PoseEditor
                 if (_stage.IsSelected(actor, node.Link.Index)) node.Alpha = _camera.Sees(node.Handle) ? 1f : 0f;
                 else if ((Tools.current != Tool.Move || node.Movable) && Belongs(node)) node.Alpha = Near(node);
             }
-            var extras = OnPage(PosePage.Body) ? PoseView.ExtraShow : ExtraShow.Off;
-            actor.Rig.Groups.Mark(_stage.Selection, actor.Rig.Links);
-            foreach (var node in figure.Extras)
-            {
-                // Only a chain that is open can have a selected joint.
-                bool selected = node.Link.Chain.Open && _stage.IsSelected(actor, node.Link.Index);
-                if (!selected && !ExtraGroups.Shows(node.Link, extras))
-                {
-                    node.Alpha = 0f;
-                    continue;
-                }
-                figure.MeasureExtra(actor, node, Moves, _camera);
-                node.Alpha = selected ? 1f : Near(node);
-            }
+            ShowStrands(actor, figure, e);
         }
 
         private bool OnPage(PosePage page) => _page == PosePage.All || _page == page || !PoseView.OnlyPage;
@@ -499,6 +499,7 @@ namespace YanK.PoseEditor
             bool rings = primary != null && ShowsRings(primary, out _);
             // The ball is large: whatever lies on it comes before it.
             if (rings && FreeAxes(primary) == 7) HandleUtility.AddControl(kTurnId + 4, Mathf.Max(4f, (_mouse - _camera.ToGui(primary.At)).magnitude - 80f * PoseView.HandleSize));
+            RegisterStrand(active);
             foreach (var node in own.Human) RegisterJoint(active, node, node == primary);
             foreach (var node in own.Extras) RegisterJoint(active, node, node == primary);
             RegisterEyeTarget(active);
@@ -521,7 +522,7 @@ namespace YanK.PoseEditor
 
         private static float RadiusOf(PoseNode node)
         {
-            float radius = node.Kind == PoseKind.Finger || node.Kind == PoseKind.Eye ? kSmall : node.Kind == PoseKind.Extra ? kSmall * 0.9f
+            float radius = node.Kind == PoseKind.Finger || node.Kind == PoseKind.Eye ? kSmall : node.Kind == PoseKind.Extra ? node.Dot
                 : PoseView.Style == GizmoStyle.Minimal && !node.Key ? kSmall
                 : Moves && (node.End || node.Bone == HumanBodyBones.Hips) ? kEffector : node.Bone == HumanBodyBones.LeftToes || node.Bone == HumanBodyBones.RightToes ? kSmall * 1.3f : kJoint;
             return radius * PoseView.PointSize;

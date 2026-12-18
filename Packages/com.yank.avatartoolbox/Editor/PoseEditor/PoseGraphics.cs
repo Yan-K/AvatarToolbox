@@ -780,6 +780,9 @@ namespace YanK.PoseEditor
             ["avatar"] = (new[] { new PosePath("A.5 .2 .125 0 360"), new PosePath("M.1875 .45L.8125 .45L.8125 .55L.6375 .55L.6375 .9375L.5438 .9375L.5438 .6875L.4563 .6875L.4563 .9375L.3625 .9375L.3625 .55L.1875 .55Z") }, Array.Empty<PosePath>()),
             ["compare"] = (new[] { new PosePath("M.5 .1875L.5 .8125L.1375 .8125L.1375 .1875Z") }, new[] { new PosePath("M.1375 .1875L.8625 .1875L.8625 .8125L.1375 .8125Z") }),
             ["only"] = (new[] { new PosePath("A.5 .5 .15 0 360") }, new[] { new PosePath("M.125 .3125L.125 .125L.3125 .125"), new PosePath("M.6875 .125L.875 .125L.875 .3125"), new PosePath("M.875 .6875L.875 .875L.6875 .875"), new PosePath("M.3125 .875L.125 .875L.125 .6875") }),
+            // Three joints of a strand: only the first has a dot, or all.
+            ["jointsFirst"] = (new[] { new PosePath("A.2 .8 .15 0 360") }, new[] { new PosePath("A.42 .42 .11 0 360"), new PosePath("A.82 .24 .11 0 360"), new PosePath("M.26 .69L.36 .53"), new PosePath("M.54 .37L.7 .295") }),
+            ["jointsAll"] = (new[] { new PosePath("A.2 .8 .15 0 360"), new PosePath("A.42 .42 .15 0 360"), new PosePath("A.82 .24 .15 0 360") }, new[] { new PosePath("M.2 .8L.42 .42L.82 .24") }),
             ["right"] = (new[] { new PosePath("M.375 .2625L.375 .7375L.6625 .5Z") }, Array.Empty<PosePath>()),
             ["left"] = (new[] { new PosePath("M.625 .2625L.625 .7375L.3375 .5Z") }, Array.Empty<PosePath>()),
             ["camera"] = (Array.Empty<PosePath>(), new[] { new PosePath("M.1125 .2625L.65 .2625L.65 .7375L.1125 .7375Z"), new PosePath("M.65 .45L.8875 .3L.8875 .7L.65 .55") }),

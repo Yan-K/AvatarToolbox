@@ -71,8 +71,8 @@ namespace YanK.PoseEditor
             else if (HowOf(e) == Picking.Only) _stage.ClearSelection();
         }
 
-        /// <summary>Under the mouse, or in the box.</summary>
-        private bool IsLit(PoseActor actor, PoseNode node) => IsBoxing ? _boxedOf == actor && _boxed.Contains(node.Link.Index) : _hovered == IdOf(actor, node.Link.Index);
+        /// <summary>Under the mouse, or in the box. Of a strand under the mouse the joint a click selects.</summary>
+        private bool IsLit(PoseActor actor, PoseNode node) => IsBoxing ? _boxedOf == actor && _boxed.Contains(node.Link.Index) : node == _litNode || _hovered == IdOf(actor, node.Link.Index);
 
         private void DrawBox()
         {

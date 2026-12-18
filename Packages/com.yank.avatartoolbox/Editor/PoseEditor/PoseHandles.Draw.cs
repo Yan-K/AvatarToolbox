@@ -94,15 +94,7 @@ namespace YanK.PoseEditor
         {
             var style = PoseView.Style;
             if (style == GizmoStyle.Lines && PoseView.Skeleton) DrawLines(figure);
-            if (PoseView.Extras && PoseView.Skeleton && OnPage(PosePage.Body))
-                foreach (var node in figure.Extras)
-                    if (node.Alpha > 0f && node.Link.Parent != null)
-                    {
-                        var color = Faded(ColorOf(node), 0.45f * node.Alpha);
-                        _under.Line(figure.ToWorld(node.Link.Parent.Copy.position), node.At, 1.5f * PoseView.LineWidth, color);
-                        // On to the tip the strand is pulled by.
-                        if (node.Tail != node.At) _under.Line(node.At, node.Tail, 1.5f * PoseView.LineWidth, color);
-                    }
+            DrawStrands(figure);
             bool shapes = style == GizmoStyle.Bones || style == GizmoStyle.Capsules || style == GizmoStyle.Rings;
             if (shapes) DrawShapes(actor, figure, style);
             foreach (var node in figure.Human) DrawJoint(actor, node, shapes && node.Kind != PoseKind.Eye);
@@ -206,7 +198,8 @@ namespace YanK.PoseEditor
             bool selected = _stage.IsSelected(actor, node.Link.Index), hovered = IsLit(actor, node);
             if (PoseView.Names == NameShow.Always || hovered && PoseView.Names == NameShow.Hover && _held.Grip == Grip.None) Name(node);
             if (shaped && !selected && !hovered) return;
-            var batch = selected || hovered ? _over : _under;
+            // All of a strand that lies above everything does.
+            var batch = selected || hovered || node.Strand != null && (node.Strand.Chain.Open || node.Strand == _lit) ? _over : _under;
             var color = selected ? PoseView.Selected : hovered ? Lit(ColorOf(node)) : ColorOf(node);
             float radius = RadiusOf(node) * (hovered ? 1.3f : 1f);
             DrawDot(batch, node.Handle, radius, color, node.Alpha, ModeOf(node));

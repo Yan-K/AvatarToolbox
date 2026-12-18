@@ -187,6 +187,12 @@ namespace YanK.PoseEditor
 
         private static float Side(Vector2 point, Vector2 a, Vector2 b) => (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
 
+        /// <summary>
+        /// How little a strand of hair is meant, for the one with the least to be picked: pixels from the mouse, and up to 60 for one that
+        /// lies behind another. <paramref name="behind"/>: by how much, 1 is enough for all 60. <paramref name="kept"/>: it is the one now.
+        /// </summary>
+        public static float StrandScore(float off, float behind, bool kept) => off + 60f * Mathf.Clamp01(behind) - (kept ? 4f : 0f);
+
         /// <summary>1 near the mouse, 0 farther off than <paramref name="limit"/>, fading in between. No limit: always 1.</summary>
         public static float Nearness(float distance, float limit) => limit <= 0f ? 1f : Mathf.Clamp01((limit - distance) / (limit * 0.3f));
     }
