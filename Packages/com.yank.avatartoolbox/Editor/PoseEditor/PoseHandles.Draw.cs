@@ -17,11 +17,16 @@ namespace YanK.PoseEditor
         private static Color Faded(Color c, float alpha) => new Color(c.r, c.g, c.b, c.a * alpha);
         private static Color Lit(Color c) => Color.Lerp(c, Color.white, 0.35f);
 
+        /// <summary>Metres, on a body of human size. The joints lie inside it: only what is nearer to the camera than this covers one.</summary>
+        private const float kBodyDepth = 0.1f;
+
+        private float BodyDepth(PoseActor actor) => kBodyDepth * actor.Rig.Scale * (FigureOf(actor)?.Unit ?? 1f);
+
         /// <summary>The joints go under, where they may be covered by the body; what is in use is always seen.</summary>
         private void Draw()
         {
             var covered = PoseView.Covered;
-            _under.Begin(_camera, covered == CoveredShow.Show ? 0f : PoseView.CoveredDepth);
+            _under.Begin(_camera, covered == CoveredShow.Show ? 0f : BodyDepth(_stage.Active));
             _over.Begin(_camera);
             _texts.Clear();
             _under.Opacity = PoseView.Opacity;

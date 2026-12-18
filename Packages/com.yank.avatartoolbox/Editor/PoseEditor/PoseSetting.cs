@@ -6,8 +6,8 @@ using UnityEngine;
 
 namespace YanK.PoseEditor
 {
-    /// <summary>Where an option stands in the menu.</summary>
-    internal enum PoseSettingGroup { Style, Show, Distance, Handles, Colors }
+    /// <summary>Where an option stands in the panel. Those from Look on are under Advanced.</summary>
+    internal enum PoseSettingGroup { View, Posing, Look, Show, Several, Dragging, Colors }
 
     /// <summary>
     /// One option of the Scene view, kept in EditorPrefs. <see cref="PoseView.All"/> lists them all, so a menu can be made from
@@ -30,6 +30,8 @@ namespace YanK.PoseEditor
 
         /// <summary>In the language chosen now.</summary>
         public string Label => _label();
+        /// <summary>Not among the few that are always there.</summary>
+        public bool Advanced => Group >= PoseSettingGroup.Look;
         public abstract bool IsDefault { get; }
         public abstract void Reset();
     }
@@ -117,7 +119,13 @@ namespace YanK.PoseEditor
 
     internal sealed class PoseSwatch : PoseSetting<Color>
     {
-        public PoseSwatch(PoseSettingGroup group, string key, uint otherwise, Func<string> label) : base(group, key, label, FromHex(otherwise)) { }
+        private readonly Func<string> _line;
+
+        /// <param name="line">The name of the line it shares with the colours before and after it that have the same one.</param>
+        public PoseSwatch(PoseSettingGroup group, string key, uint otherwise, Func<string> label, Func<string> line = null) : base(group, key, label, FromHex(otherwise)) => _line = line;
+
+        /// <summary>null: a line of its own.</summary>
+        public string Line => _line?.Invoke();
 
         protected override Color Fit(Color value) => (Color)(Color32)new Color(Mathf.Clamp01(value.r), Mathf.Clamp01(value.g), Mathf.Clamp01(value.b), 1f);
         protected override Color Read(string key) => uint.TryParse(EditorPrefs.GetString(key), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint hex) ? FromHex(hex) : Default;

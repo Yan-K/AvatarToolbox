@@ -343,7 +343,7 @@ namespace YanK.PoseEditor
                 var row = Wide(T("ypeShoulderFollow", "Shoulder Follows"), 0f, 1f, 0f, NumberStyle.Percent);
                 row.tooltip = T("ypeShoulderFollowTip", "How far the shoulder goes along when the hand is moved");
                 row.Changed += value => PoseView.ShouldersFollow = value;
-                row.ResetRequested += () => PoseView.ShouldersFollow = 0f;
+                row.ResetRequested += PoseView.ResetShouldersFollow;
                 _selectedRows.Add(row);
                 _refreshSelected += () => row.Set(PoseView.ShouldersFollow);
             }
@@ -567,15 +567,12 @@ namespace YanK.PoseEditor
         private GenericMenu ExtraViewMenu()
         {
             var menu = new GenericMenu();
-            var show = (PoseChoice)Find("ExtraShow");
-            var worn = (PoseToggle)Find("ExtrasWorn");
-            for (int i = 0; i < show.Names.Length; i++)
+            foreach (string key in new[] { "Extras", "ExtraAll", "ExtrasWorn" })
             {
-                int each = i;
-                Add(menu, Item(show.Names[i]), () => show.Value = each, true, show.Value == i);
+                var toggle = (PoseToggle)Find(key);
+                if (key == "ExtrasWorn") menu.AddSeparator(string.Empty);
+                Add(menu, Item(toggle.Label), () => toggle.Value = !toggle.Value, true, toggle.Value);
             }
-            menu.AddSeparator(string.Empty);
-            Add(menu, Item(worn.Label), () => worn.Value = !worn.Value, true, worn.Value);
             Add(menu, Item(T("ypeExtraForget", "Reset Shown Bones")), () => _groups.Forget(), _groups != null && !_groups.IsForgotten);
             return menu;
         }
