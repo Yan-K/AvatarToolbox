@@ -84,7 +84,13 @@ namespace YanK.PoseEditor
         /// <summary>The character worked on: the one with all its handles, that the window shows.</summary>
         public PoseActor Active => Find(Doc.active) ?? (_actors.Count > 0 ? _actors[0] : null);
 
-        public PoseActor Find(int id) => _actors.Find(a => a.Id == id);
+        /// <summary>The character with an id, or null. Asked for every joint in every event, so without a delegate made each time.</summary>
+        public PoseActor Find(int id)
+        {
+            foreach (var actor in _actors)
+                if (actor.Id == id) return actor;
+            return null;
+        }
 
         /// <summary>The character a transform in the scene belongs to, or null. Of an avatar inside another one's, its own.</summary>
         public PoseActor Owner(Transform transform)

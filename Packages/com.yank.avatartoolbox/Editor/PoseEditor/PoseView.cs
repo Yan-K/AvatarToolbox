@@ -1,38 +1,275 @@
+using System;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
+using static YanK.PoseEditor.PoseText;
+using G = YanK.PoseEditor.PoseSettingGroup;
 
 namespace YanK.PoseEditor
 {
-    /// <summary>What of the skeleton shows in the Scene view, and its colours; kept between sessions.</summary>
+    internal enum GizmoStyle { Lines, Bones, Capsules, Rings, Minimal }
+
+    /// <summary>When an elbow's or knee's direction handle shows: never, while a joint of its limb is selected, always.</summary>
+    internal enum PointerShow { Off, Selected, Always }
+    internal enum NameShow { Off, Hover, Always }
+
+    /// <summary>What becomes of handles that lie behind something.</summary>
+    internal enum CoveredShow { Show, Fade, Hide }
+
+    /// <summary>The way arrows and rings stand. Unity: what the Scene view's Global / Local switch says.</summary>
+    internal enum AxesChoice { Unity, World, Avatar, Bone }
+
+    /// <summary>
+    /// Everything the user can choose about the Scene view's handles, in one place and kept between sessions. A menu goes
+    /// through <see cref="All"/> and <see cref="Presets"/>; the handles ask by name.
+    /// </summary>
     internal static class PoseView
     {
-        private const string kPrefix = "YanK.PoseEditor.";
-        public static bool Skeleton { get => Get("Skeleton", true); set => Set("Skeleton", value); }
-        public static bool Fingers { get => Get("Fingers", true); set => Set("Fingers", value); }
-        public static bool Extras { get => Get("Extras", false); set => Set("Extras", value); }
-        public static bool Limits { get => Get("Limits", false); set => Set("Limits", value); }
-        public static bool Symmetry { get => Get("Symmetry", false); set => Set("Symmetry", value); }
+        private static readonly List<PoseSetting> s_all = new List<PoseSetting>();
 
-        private static bool Get(string key, bool otherwise) => EditorPrefs.GetBool(kPrefix + key, otherwise);
+        /// <summary>Every option, in the order of the menu. The switches of the posing (<see cref="Limits"/> and the like) aren't among them.</summary>
+        public static IReadOnlyList<PoseSetting> All => s_all;
 
-        private static void Set(string key, bool value)
+        /// <summary>An option changed. The Scene view is redrawn already.</summary>
+        public static event Action Changed;
+
+        // ── Style ──
+
+        private static readonly PoseChoice s_style = Add(new PoseChoice(G.Style, "Style", 0, 5, () => T("ypeStyle", "Style"), () => new[]
         {
-            EditorPrefs.SetBool(kPrefix + key, value);
-            SceneView.RepaintAll();
-        }
+            T("ypeStyleLines", "Lines"), T("ypeStyleBones", "Bones"), T("ypeStyleCapsules", "Capsules"), T("ypeStyleRings", "Rings"), T("ypeStyleMinimal", "Minimal"),
+        }));
+        private static readonly PoseSlider s_pointSize = Add(new PoseSlider(G.Style, "PointSize", 1f, 0.4f, 3f, "×", () => T("ypePointSize", "Joint Size")));
+        private static readonly PoseSlider s_lineWidth = Add(new PoseSlider(G.Style, "LineWidth", 1f, 0.3f, 3f, "×", () => T("ypeLineWidth", "Line Width")));
+        private static readonly PoseSlider s_opacity = Add(new PoseSlider(G.Style, "Opacity", 100f, 10f, 100f, "%", () => T("ypeOpacity", "Opacity")));
 
-        /// <summary>The character's left, right and middle, the same in the Scene view and the window.</summary>
-        public static Color ColorOf(int side) =>
-            side == 0 ? new Color(0.36f, 0.68f, 1f) : side == 1 ? new Color(1f, 0.47f, 0.42f) : new Color(1f, 0.83f, 0.4f);
+        // ── What shows ──
 
-        public static readonly Color Extra = new Color(0.55f, 0.88f, 0.58f);
-
-        private static readonly Color[] kActors =
+        private static readonly PoseToggle s_joints = Add(new PoseToggle(G.Show, "Joints", true, () => T("ypeShowJoints", "Body Joints")));
+        private static readonly PoseToggle s_fingers = Add(new PoseToggle(G.Show, "Fingers", true, () => T("ypeShowFingers", "Fingers")));
+        private static readonly PoseToggle s_fingersAuto = Add(new PoseToggle(G.Show, "FingersAuto", true, () => T("ypeFingersAuto", "Hide Fingers When Far")));
+        private static readonly PoseToggle s_extras = Add(new PoseToggle(G.Show, "Extras", false, () => T("ypeShowExtraBones", "Extra Bones")));
+        private static readonly PoseToggle s_skeleton = Add(new PoseToggle(G.Show, "Skeleton", true, () => T("ypeShowSkeleton", "Skeleton")));
+        private static readonly PoseToggle s_arrows = Add(new PoseToggle(G.Show, "Arrows", true, () => T("ypeShowArrows", "Move Arrows")));
+        private static readonly PoseToggle s_rings = Add(new PoseToggle(G.Show, "Rings", true, () => T("ypeShowRings", "Rotation Rings")));
+        private static readonly PoseChoice s_pointers = Add(new PoseChoice(G.Show, "Pointers", 1, 3, () => T("ypeShowPointers", "Elbow / Knee Direction"), () => new[]
         {
-            new Color(0.361f, 0.784f, 0.69f), new Color(0.714f, 0.565f, 0.941f), new Color(0.91f, 0.631f, 0.361f), new Color(0.898f, 0.545f, 0.706f),
+            T("ypeOff", "Off"), T("ypeSelectedLimb", "Selected Limb"), T("ypeAlways", "Always"),
+        }));
+        private static readonly PoseSlider s_pointerLength = Add(new PoseSlider(G.Show, "PointerLength", 35f, 10f, 100f, "%", () => T("ypePointerLength", "Direction Distance")));
+        private static readonly PoseToggle s_body = Add(new PoseToggle(G.Show, "Body", true, () => T("ypeShowBody", "Whole Body Handle")));
+        private static readonly PoseToggle s_pins = Add(new PoseToggle(G.Show, "Pins", true, () => T("ypeShowPins", "Pins")));
+        private static readonly PoseToggle s_pinLines = Add(new PoseToggle(G.Show, "PinLines", true, () => T("ypeShowPinLines", "Pin Lines")));
+        private static readonly PoseToggle s_reach = Add(new PoseToggle(G.Show, "Reach", true, () => T("ypeShowReach", "Out of Reach Line")));
+        private static readonly PoseToggle s_eyeTarget = Add(new PoseToggle(G.Show, "EyeTarget", true, () => T("ypeShowEyeTarget", "Eye Target")));
+        private static readonly PoseChoice s_names = Add(new PoseChoice(G.Show, "Names", 1, 3, () => T("ypeShowNames", "Bone Names"), () => new[]
+        {
+            T("ypeOff", "Off"), T("ypeUnderMouse", "Under Mouse"), T("ypeAlways", "Always"),
+        }));
+        private static readonly PoseToggle s_others = Add(new PoseToggle(G.Show, "Others", true, () => T("ypeShowOthers", "Other Characters")));
+        private static readonly PoseToggle s_marker = Add(new PoseToggle(G.Show, "Marker", true, () => T("ypeShowMarker", "Character Markers")));
+        private static readonly PoseToggle s_onlyPage = Add(new PoseToggle(G.Show, "OnlyPage", true, () => T("ypeOnlyPage", "Only the Open Page's Parts")));
+
+        // ── How far ──
+
+        private static readonly PoseSlider s_nearMouse = Add(new PoseSlider(G.Distance, "NearMouse", 0f, 0f, 400f, "px", () => T("ypeNearMouse", "Show Near Mouse")));
+        private static readonly PoseSlider s_farCamera = Add(new PoseSlider(G.Distance, "FarCamera", 0f, 0f, 50f, "m", () => T("ypeFarCamera", "Hide Beyond")));
+        private static readonly PoseChoice s_covered = Add(new PoseChoice(G.Distance, "Covered", 0, 3, () => T("ypeCovered", "Behind Something"), () => new[]
+        {
+            T("ypeCoveredShow", "Show"), T("ypeCoveredFade", "Fade"), T("ypeCoveredHide", "Hide"),
+        }));
+        private static readonly PoseSlider s_coveredOpacity = Add(new PoseSlider(G.Distance, "CoveredOpacity", 25f, 0f, 100f, "%", () => T("ypeCoveredOpacity", "Faded Opacity")));
+        private static readonly PoseSlider s_coveredDepth = Add(new PoseSlider(G.Distance, "CoveredDepth", 10f, 0f, 50f, "cm", () => T("ypeCoveredDepth", "Body Thickness")));
+
+        // ── Arrows and rings ──
+
+        private static readonly PoseSlider s_handleSize = Add(new PoseSlider(G.Handles, "HandleSize", 1f, 0.4f, 2f, "×", () => T("ypeHandleSize", "Arrow and Ring Size")));
+        private static readonly PoseChoice s_axes = Add(new PoseChoice(G.Handles, "Axes", 0, 4, () => T("ypeAxes", "Axes"), () => new[]
+        {
+            T("ypeAxesUnity", "As Global / Local"), T("ypeAxesWorld", "World"), T("ypeAxesAvatar", "Avatar"), T("ypeAxesBone", "Bone"),
+        }));
+        private static readonly PoseSlider s_slow = Add(new PoseSlider(G.Handles, "Slow", 20f, 5f, 100f, "%", () => T("ypeSlow", "Shift Drag Speed")));
+        private static readonly PoseSlider s_moveStep = Add(new PoseSlider(G.Handles, "MoveStep", 1f, 0f, 10f, "cm", () => T("ypeMoveStep", "Ctrl Move Step")));
+
+        // ── Colours ──
+
+        private static readonly PoseSwatch s_left = Add(new PoseSwatch(G.Colors, "ColorLeft", 0x4C9BE8, () => T("ypeColorLeft", "Left")));
+        private static readonly PoseSwatch s_right = Add(new PoseSwatch(G.Colors, "ColorRight", 0xEC7A6E, () => T("ypeColorRight", "Right")));
+        private static readonly PoseSwatch s_middle = Add(new PoseSwatch(G.Colors, "ColorMiddle", 0xF0C45A, () => T("ypeColorMiddle", "Middle")));
+        private static readonly PoseSwatch s_selected = Add(new PoseSwatch(G.Colors, "ColorSelected", 0xFFFFFF, () => T("ypeColorSelected", "Selected")));
+        private static readonly PoseSwatch s_extra = Add(new PoseSwatch(G.Colors, "ColorExtra", 0x8CE094, () => T("ypeColorExtra", "Extra Bones")));
+        private static readonly PoseSwatch[] s_actors =
+        {
+            Add(new PoseSwatch(G.Colors, "ColorActor1", 0x5CC8B0, () => T("ypeColorActor1", "Character 1"))),
+            Add(new PoseSwatch(G.Colors, "ColorActor2", 0xB690F0, () => T("ypeColorActor2", "Character 2"))),
+            Add(new PoseSwatch(G.Colors, "ColorActor3", 0xE8A15C, () => T("ypeColorActor3", "Character 3"))),
+            Add(new PoseSwatch(G.Colors, "ColorActor4", 0xE58BB4, () => T("ypeColorActor4", "Character 4"))),
         };
 
+        // ── By name ──
+
+        public static GizmoStyle Style { get => (GizmoStyle)s_style.Value; set => s_style.Value = (int)value; }
+        public static float PointSize => s_pointSize.Value;
+        public static float LineWidth => s_lineWidth.Value;
+        /// <summary>0 … 1.</summary>
+        public static float Opacity => s_opacity.Value / 100f;
+
+        public static bool Joints { get => s_joints.Value; set => s_joints.Value = value; }
+        public static bool Fingers { get => s_fingers.Value; set => s_fingers.Value = value; }
+        /// <summary>Fingers only show where there is room for them.</summary>
+        public static bool FingersAuto => s_fingersAuto.Value;
+        public static bool Extras { get => s_extras.Value; set => s_extras.Value = value; }
+        public static bool Skeleton { get => s_skeleton.Value; set => s_skeleton.Value = value; }
+        public static bool Arrows => s_arrows.Value;
+        public static bool Rings => s_rings.Value;
+        public static PointerShow Pointers { get => (PointerShow)s_pointers.Value; set => s_pointers.Value = (int)value; }
+        /// <summary>Of the limb's length, from the elbow or knee.</summary>
+        public static float PointerLength => s_pointerLength.Value / 100f;
+        public static bool Body => s_body.Value;
+        public static bool Pins => s_pins.Value;
+        public static bool PinLines => s_pinLines.Value;
+        public static bool Reach => s_reach.Value;
+        public static bool EyeTarget => s_eyeTarget.Value;
+        public static NameShow Names { get => (NameShow)s_names.Value; set => s_names.Value = (int)value; }
+        public static bool Others => s_others.Value;
+        public static bool Marker => s_marker.Value;
+        public static bool OnlyPage => s_onlyPage.Value;
+
+        /// <summary>Pixels from the mouse; 0 = wherever it is.</summary>
+        public static float NearMouse => s_nearMouse.Value;
+        /// <summary>Metres from the camera; 0 = however far.</summary>
+        public static float FarCamera => s_farCamera.Value;
+        public static CoveredShow Covered { get => (CoveredShow)s_covered.Value; set => s_covered.Value = (int)value; }
+        public static float CoveredOpacity => s_coveredOpacity.Value / 100f;
+        /// <summary>Metres. The joints lie inside the body: only what is nearer to the camera than this covers one.</summary>
+        public static float CoveredDepth => s_coveredDepth.Value / 100f;
+
+        public static float HandleSize => s_handleSize.Value;
+        public static AxesChoice Axes { get => (AxesChoice)s_axes.Value; set => s_axes.Value = (int)value; }
+        /// <summary>The speed of a drag with Shift, 0 … 1.</summary>
+        public static float Slow => s_slow.Value / 100f;
+        /// <summary>Metres a drag with Ctrl moves at a time; 0 = it doesn't snap. Turns go by Unity's own rotation step.</summary>
+        public static float MoveStep => s_moveStep.Value / 100f;
+
+        /// <summary>The character's left, right and middle, the same in the Scene view and the window.</summary>
+        public static Color ColorOf(int side) => side == 0 ? s_left.Value : side == 1 ? s_right.Value : s_middle.Value;
+        public static Color Selected => s_selected.Value;
+        public static Color Extra => s_extra.Value;
+
         /// <summary>A whole character's colour: its tab, and its handles while another one is worked on.</summary>
-        public static Color ActorColor(int id) => kActors[id % kActors.Length];
+        public static Color ActorColor(int id) => s_actors[id % s_actors.Length].Value;
+
+        // ── Switches of the posing, not of the view ──
+
+        private static readonly PoseToggle s_limits = new PoseToggle(G.Handles, "Limits", false, () => T("ypeLimits", "Keep Within Muscle Limits"));
+        private static readonly PoseToggle s_symmetry = new PoseToggle(G.Handles, "Symmetry", false, () => T("ypeSymmetry", "Symmetry"));
+        private static readonly PoseToggle s_hipsFollow = new PoseToggle(G.Handles, "HipsFollow", true, () => T("ypeHipsFollow", "Hips Follow Knees"));
+        private static readonly PoseSlider s_shouldersFollow = new PoseSlider(G.Handles, "ShouldersFollow", 0f, 0f, 100f, "%", () => T("ypeShouldersFollow", "Shoulders Follow Hands"));
+
+        /// <summary>They change poses, not the view: no preset and no <see cref="ResetAll"/> touches them. The window hands them to the stage.</summary>
+        public static readonly IReadOnlyList<PoseSetting> Posing = new PoseSetting[] { s_symmetry, s_limits, s_hipsFollow, s_shouldersFollow };
+
+        public static bool Limits { get => s_limits.Value; set => s_limits.Value = value; }
+        /// <summary>Dragging the knee of a pinned foot takes the hips along.</summary>
+        public static bool HipsFollow { get => s_hipsFollow.Value; set => s_hipsFollow.Value = value; }
+        /// <summary>How far the collarbones go along with their hands, 0 … 1.</summary>
+        public static float ShouldersFollow { get => s_shouldersFollow.Value / 100f; set => s_shouldersFollow.Value = value * 100f; }
+        public static bool Symmetry { get => s_symmetry.Value; set => s_symmetry.Value = value; }
+
+        // ── All at once ──
+
+        /// <summary>A ready-made set of options. It changes the look and what shows; colours, arrows and rings stay as they are.</summary>
+        internal sealed class Preset
+        {
+            private readonly Func<string> _name;
+            private readonly Action _set;
+
+            public Preset(Func<string> name, Action set)
+            {
+                _name = name;
+                _set = set;
+            }
+
+            public string Name => _name();
+
+            public void Apply() => Together(() =>
+            {
+                foreach (var setting in s_all)
+                    if (setting.Group == G.Style || setting.Group == G.Show || setting.Group == G.Distance) setting.Reset();
+                _set?.Invoke();
+            });
+        }
+
+        public static readonly IReadOnlyList<Preset> Presets = new[]
+        {
+            new Preset(() => T("ypePresetDefault", "Default"), null),
+            new Preset(() => T("ypePresetClean", "Clean"), () =>
+            {
+                Style = GizmoStyle.Minimal;
+                Pointers = PointerShow.Always;
+                s_body.Value = false;
+                s_marker.Value = false;
+            }),
+            new Preset(() => T("ypePresetEverything", "Everything"), () =>
+            {
+                s_fingersAuto.Value = false;
+                s_onlyPage.Value = false;
+                Extras = true;
+                Pointers = PointerShow.Always;
+                Names = NameShow.Always;
+            }),
+            new Preset(() => T("ypePresetDepth", "Body Shapes"), () =>
+            {
+                Style = GizmoStyle.Capsules;
+                Covered = CoveredShow.Fade;
+                Pointers = PointerShow.Always;
+            }),
+        };
+
+        /// <summary>Every option as it came.</summary>
+        public static void ResetAll() => Together(() =>
+        {
+            foreach (var setting in s_all) setting.Reset();
+        });
+
+        private static bool s_together, s_changed;
+
+        /// <summary>Several changes, told and drawn once.</summary>
+        public static void Together(Action change)
+        {
+            bool outer = s_together;
+            s_together = true;
+            try
+            {
+                change();
+            }
+            finally
+            {
+                s_together = outer;
+                if (!outer && s_changed) Notify();
+            }
+        }
+
+        internal static void Notify()
+        {
+            s_changed = s_together;
+            if (s_together) return;
+            TellColors();
+            SceneView.RepaintAll();
+            Changed?.Invoke();
+        }
+
+        static PoseView() => TellColors();
+
+        /// <summary>The window's pictures have the same colours; the ones not chosen stay those of the editor's theme.</summary>
+        private static void TellColors() => PoseColors.Set(Chosen(s_left), Chosen(s_right), Chosen(s_middle), Chosen(s_selected));
+
+        private static Color? Chosen(PoseSwatch swatch) => swatch.IsDefault ? (Color?)null : swatch.Value;
+
+        private static TSetting Add<TSetting>(TSetting setting) where TSetting : PoseSetting
+        {
+            s_all.Add(setting);
+            return setting;
+        }
     }
 }

@@ -129,7 +129,9 @@ namespace YanK.PoseEditor
             {
                 // First the avatars back from any other preview, then read.
                 PosePreview.StopOthers();
-                _stage = new PoseStage(_doc) { Symmetry = PoseView.Symmetry, Limits = PoseView.Limits };
+                _stage = new PoseStage(_doc);
+                PoseView.Changed += OnOptions;
+                OnOptions();
                 _error = _stage.Error;
                 if (_stage.Actors.Count == 0) EndStage();
             }
@@ -158,6 +160,7 @@ namespace YanK.PoseEditor
         private void EndStage()
         {
             if (_stage == null) return;
+            PoseView.Changed -= OnOptions;
             _stage.Dispose();
             _stage = null;
             _handles = null;
@@ -165,6 +168,16 @@ namespace YanK.PoseEditor
             if (_picker != null) _picker.Stage = null;
             EditorApplication.QueuePlayerLoopUpdate();
             SceneView.RepaintAll();
+        }
+
+        /// <summary>The switches of the posing take effect at once; the picture has the colours chosen.</summary>
+        private void OnOptions()
+        {
+            _stage.Symmetry = PoseView.Symmetry;
+            _stage.Limits = PoseView.Limits;
+            _stage.HipsFollow = PoseView.HipsFollow;
+            _stage.ShouldersFollow = PoseView.ShouldersFollow;
+            _picker?.MarkDirtyRepaint();
         }
 
         private void StopEditing()

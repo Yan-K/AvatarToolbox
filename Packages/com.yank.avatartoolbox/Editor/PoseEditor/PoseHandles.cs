@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 
@@ -6,6 +8,9 @@ namespace YanK.PoseEditor
 {
     /// <summary>The kinds of handles a character has. Pointer: an elbow's or knee's direction; Body: the one for the whole body.</summary>
     internal enum PosePart { Joint, EyeTarget, Pin, Pointer, Body }
+
+    /// <summary>The window's page, for <see cref="PoseHandles.Page"/>. All: no page in particular.</summary>
+    internal enum PosePage { All, Body, Hands, Face }
 
     /// <summary>What a right click in the Scene view fell on.</summary>
     internal struct PoseHit
@@ -19,10 +24,11 @@ namespace YanK.PoseEditor
     }
 
     /// <summary>
-    /// The skeleton in the Scene view. The Move tool drags joints (IK), the Rotate tool turns them (FK), the Transform tool
-    /// does both. One for the whole stage. So far only the active character has handles.
+    /// The skeletons in the Scene view. The Move tool drags joints (IK), the Rotate tool turns them (FK), the Transform tool
+    /// does both. One for the whole stage: the active character has all its handles, the others the seven main ones.
+    /// This part says what there is and what lies under the mouse; .Drag.cs is what the mouse then does, .Draw.cs how it looks.
     /// </summary>
-    internal sealed class PoseHandles
+    internal sealed partial class PoseHandles
     {
         /// <summary>
         /// The control ids: fixed, so a drag goes on while other joints come and go. Not from GetControlID, which goes by the
@@ -30,467 +36,487 @@ namespace YanK.PoseEditor
         /// Every character has its own range for its joints and its eyes' target; the arrows and rings are there only once.
         /// </summary>
         private const int kFirstId = 0x504D4C00, kRange = 0x4000, kDefaultId = kFirstId - 2, kTurnId = kFirstId - 10, kMoveId = kFirstId - 16;
-        private const float kJoint = 0.055f, kSmall = 0.032f, kEffector = 0.085f;
+        /// <summary>In a character's range, above its joints.</summary>
+        private const int kPin = 0x3000, kPointer = 0x3010, kBody = 0x3020, kBodyTurn = 0x3021, kBodyUp = 0x3022, kMarker = 0x3030;
+
+        /// <summary>Pixels.</summary>
+        private const float kJoint = 4.6f, kSmall = 2.8f, kEffector = 6.6f, kPinHalf = 11f, kDiamond = 7f;
+
+        private enum Grip { None, Empty, Joint, EyeTarget, Pin, Pointer, Body, BodyTurn, BodyUp, Marker, Arrow, Plane, Ring, Ball }
 
         private readonly PoseStage _stage;
+        private readonly List<PoseFigure> _figures = new List<PoseFigure>();
+        private GizmoCamera _camera;
+        private Vector2 _mouse;
+        private int _hovered, _lastNearest, _version = 1;
 
-        // A joint pressed, and dragged once the mouse has gone far enough.
-        private bool _dragging;
-        private Vector2 _pressed;
-        private Vector3 _grabbed, _from;
-        private int _hovered;
-
-        // The rotation handle's own turn while it is held.
-        private bool _turning;
-        private Quaternion _handle, _handleFrom, _boneFrom;
-
-        /// <summary>A right click on a handle that didn't turn the camera. While someone listens, Unity's own menu stays away there.</summary>
-        public event Action<PoseHit> RightClicked;
-        private PoseHit? _rightPressed;
-
-        public PoseHandles(PoseStage stage) => _stage = stage;
-
-        /// <summary>The control id of a joint, or with <see cref="PoseStage.EyeTarget"/> of the eyes' target.</summary>
-        private static int IdOf(PoseActor actor, int index) => kFirstId + actor.Id * kRange + (index == PoseStage.EyeTarget ? -1 : index);
-
-        /// <summary>The handle a control id belongs to. False for the arrows and rings and for controls that aren't ours.</summary>
-        private bool WhatIs(int id, out PoseHit hit)
+        /// <summary>The page the window shows: with <see cref="PoseView.OnlyPage"/> only its part of the body has handles.</summary>
+        public PosePage Page
         {
-            hit = default;
-            foreach (var actor in _stage.Actors)
+            get => _page;
+            set
             {
-                int index = id - IdOf(actor, 0);
-                if (index < -1 || index >= actor.Rig.Links.Count) continue;
-                hit = new PoseHit { Actor = actor, Part = index < 0 ? PosePart.EyeTarget : PosePart.Joint, Index = index, Position = Event.current.mousePosition };
-                return true;
+                if (_page == value) return;
+                _page = value;
+                SceneView.RepaintAll();
             }
-            return false;
+        }
+        private PosePage _page;
+
+        /// <summary>
+        /// A right click on a handle that didn't turn the camera. While someone listens, Unity's own menu stays away there.
+        /// Raised on mouse up within the Scene view's GUI; a listener may open a menu, but not leave by GUIUtility.ExitGUI.
+        /// </summary>
+        public event Action<PoseHit> RightClicked;
+
+        public PoseHandles(PoseStage stage)
+        {
+            _stage = stage;
+            _stage.Changed += () => _version++;
         }
 
         public static bool Moves => Tools.current == Tool.Move || Tools.current == Tool.Transform;
         public static bool Turns => Tools.current == Tool.Rotate || Tools.current == Tool.Transform;
 
+        /// <summary>The joints can be clicked: with the hand, or a tool of someone else, the mouse belongs to that.</summary>
+        private static bool Picks => Tools.current != Tool.View && Tools.current != Tool.None && Tools.current != Tool.Custom;
+
+        /// <summary>The control id of a joint, of one of the other handles, or with <see cref="PoseStage.EyeTarget"/> of the eyes' target.</summary>
+        private static int IdOf(PoseActor actor, int index) => kFirstId + actor.Id * kRange + (index == PoseStage.EyeTarget ? -1 : index);
+
+        /// <summary>The handle a control id belongs to. <paramref name="index"/>: the link, the limb, or which arrow or ring.</summary>
+        private Grip WhatIs(int id, out PoseActor actor, out int index)
+        {
+            actor = _stage.Active;
+            index = -1;
+            if (id == kDefaultId) return Grip.Empty;
+            if (id >= kMoveId && id < kMoveId + 6)
+            {
+                index = (id - kMoveId) % 3;
+                return id < kMoveId + 3 ? Grip.Arrow : Grip.Plane;
+            }
+            if (id >= kTurnId && id < kTurnId + 5)
+            {
+                index = id - kTurnId;
+                return index < 4 ? Grip.Ring : Grip.Ball;
+            }
+            // Every range begins one before its joints, with the eyes' target.
+            int place = id - kFirstId + 1;
+            if (place < 0 || place / kRange > 0xFFFF) return Grip.None;
+            actor = _stage.Find(place / kRange);
+            index = place % kRange - 1;
+            if (actor == null) return Grip.None;
+            if (index < 0) return Grip.EyeTarget;
+            if (index < kPin) return index < actor.Rig.Links.Count ? Grip.Joint : Grip.None;
+            int part = index;
+            if (part < kPin + 4)
+            {
+                index -= kPin;
+                return Grip.Pin;
+            }
+            if (part >= kPointer && part < kPointer + 4)
+            {
+                index -= kPointer;
+                return Grip.Pointer;
+            }
+            index = -1;
+            return part == kBody ? Grip.Body : part == kBodyTurn ? Grip.BodyTurn : part == kBodyUp ? Grip.BodyUp : part == kMarker ? Grip.Marker : Grip.None;
+        }
+
+        // ── Events ──
+
         public void OnSceneGUI(SceneView view)
         {
             var e = Event.current;
-            var actor = _stage.Active;
-            if (actor == null) return;
-            // Clicks beside a joint pick nothing else in the scene.
-            if (e.type == EventType.Layout) HandleUtility.AddDefaultControl(kDefaultId);
-            if (e.rawType == EventType.MouseUp) _turning = false;
-            Keys(view, actor, e);
-
-            var depth = Handles.zTest;
-            Handles.zTest = UnityEngine.Rendering.CompareFunction.Always;
-            _hovered = GUIUtility.hotControl == 0 && !e.alt ? HandleUtility.nearestControl : GUIUtility.hotControl;
-            if (e.type == EventType.Repaint && PoseView.Skeleton) Lines(actor);
-            if (e.type == EventType.Repaint) Pins(actor);
-            // What is registered last is picked where two lie on each other: the other joints win from the selected one's handles.
-            bool picks = Picks;
-            Joints(view, actor, picks ? link => link.Index == _stage.Primary : (Predicate<Link>)null);
-            EyeTarget(view, actor);
-            Selected(view, actor);
-            if (picks) Joints(view, actor, link => link.Index != _stage.Primary);
-            Handles.zTest = depth;
-
-            if (e.type == EventType.MouseMove && HandleUtility.nearestControl != _lastNearest)
+            Watch(e);
+            var active = _stage.Active;
+            if (active == null) return;
+            switch (e.type)
+            {
+                case EventType.Layout:
+                case EventType.MouseMove:
+                    Measure(view, e);
+                    if (Picks)
+                    {
+                        // Clicks beside a joint pick nothing else in the scene.
+                        if (e.type == EventType.Layout) HandleUtility.AddDefaultControl(kDefaultId);
+                        if (!e.alt) Register();
+                    }
+                    break;
+                case EventType.Repaint:
+                    Measure(view, e);
+                    _hovered = GUIUtility.hotControl != 0 ? GUIUtility.hotControl : Picks && !e.alt ? HandleUtility.nearestControl : 0;
+                    Draw();
+                    break;
+                case EventType.KeyDown:
+                case EventType.ValidateCommand:
+                case EventType.ExecuteCommand:
+                    Keys(view, active, e);
+                    break;
+            }
+            Mouse(view, e);
+            if (e.type == EventType.MouseMove && (HandleUtility.nearestControl != _lastNearest || PoseView.NearMouse > 0f))
             {
                 _lastNearest = HandleUtility.nearestControl;
                 view.Repaint();
             }
-            RightClick(e);
-            if (e.rawType == EventType.MouseUp) _stage.End();
+            RightClick(view, e);
         }
-
-        private void RightClick(Event e)
-        {
-            if (RightClicked == null) return;
-            if (e.type == EventType.MouseDown && e.button == 1)
-                _rightPressed = !e.alt && WhatIs(HandleUtility.nearestControl, out var hit) ? hit : (PoseHit?)null;
-            if (!(_rightPressed is PoseHit pressed)) return;
-            // Turning the camera.
-            if ((e.mousePosition - pressed.Position).sqrMagnitude > 9f) _rightPressed = null;
-            else if (e.rawType == EventType.MouseUp && e.button == 1)
-            {
-                _rightPressed = null;
-                e.Use();
-                RightClicked(pressed);
-            }
-        }
-
-        private int _lastNearest;
 
         private void Keys(SceneView view, PoseActor actor, Event e)
         {
-            if (_stage.Primary == PoseStage.Nothing) return;
-            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape)
+            if (e.type == EventType.KeyDown)
             {
-                _stage.ClearSelection();
+                if (e.keyCode != KeyCode.Escape) return;
+                if (_held.Grip != Grip.None && _held.Grip != Grip.Empty) Cancel();
+                else if (_stage.Primary != PoseStage.Nothing) _stage.ClearSelection();
+                else return;
                 e.Use();
-            }
-            else if ((e.type == EventType.ValidateCommand || e.type == EventType.ExecuteCommand) && e.commandName == "FrameSelected")
-            {
-                if (e.type == EventType.ExecuteCommand)
-                {
-                    var link = _stage.PrimaryLink;
-                    Vector3 at = actor.ToWorld(link != null ? link.Copy.position : actor.Data.eyeTarget);
-                    bool fine = link != null && (Humanoid.IsFinger(link.Bone) || Humanoid.IsEye(link.Bone) || !link.IsHuman);
-                    view.Frame(new Bounds(at, Vector3.one * (fine ? 0.12f : 0.5f) * actor.Rig.Scale), false);
-                }
-                e.Use();
-            }
-        }
-
-        // ── Drawing ──
-
-        private static Color Faded(Color c, float alpha) => new Color(c.r, c.g, c.b, alpha);
-        private static Color ColorOf(Link link) => link.IsHuman ? PoseView.ColorOf(Humanoid.SideOf(link.Bone)) : PoseView.Extra;
-
-        /// <summary>Fingers only show where there is room for them.</summary>
-        private static bool ShowsFingers(PoseActor actor, int side)
-        {
-            if (!PoseView.Fingers) return false;
-            var limb = Humanoid.Limbs[side];
-            Transform hand = actor.Rig[limb.End], lower = actor.Rig[limb.Lower];
-            if (hand == null || lower == null) return false;
-            return (HandleUtility.WorldToGUIPoint(actor.ToWorld(hand.position)) - HandleUtility.WorldToGUIPoint(actor.ToWorld(lower.position))).magnitude > 70f
-                || (hand.position - lower.position).magnitude / HandleUtility.GetHandleSize(actor.ToWorld(hand.position)) > 0.9f;
-        }
-
-        private static void Lines(PoseActor actor)
-        {
-            bool left = ShowsFingers(actor, 0), right = ShowsFingers(actor, 1);
-            foreach (var link in actor.Rig.Posed)
-            {
-                if (!link.IsHuman || link.Parent == null || !link.Parent.IsHuman || Humanoid.IsEye(link.Bone)) continue;
-                bool finger = Humanoid.IsFinger(link.Bone);
-                if (finger && !(Humanoid.SideOf(link.Bone) == 0 ? left : right)) continue;
-                Handles.color = Faded(ColorOf(link), 0.6f);
-                Handles.DrawAAPolyLine(finger ? 2f : 4f, actor.ToWorld(link.Parent.Copy.position), actor.ToWorld(link.Copy.position));
-            }
-            if (!PoseView.Extras) return;
-            foreach (var link in actor.Rig.Extras)
-            {
-                if (link.Parent == null) continue;
-                Handles.color = Faded(PoseView.Extra, 0.35f);
-                Handles.DrawAAPolyLine(1.5f, actor.ToWorld(link.Parent.Copy.position), actor.ToWorld(link.Copy.position));
-            }
-        }
-
-        /// <summary>A ring around what is pinned, and a dotted line to the pin when the limb can't reach it.</summary>
-        private static void Pins(PoseActor actor)
-        {
-            foreach (var limb in Humanoid.Limbs)
-            {
-                var pin = actor.PinOf(limb.Index);
-                if (!pin.on || actor.Rig[limb.End] == null) continue;
-                Vector3 at = actor.ToWorld(pin.position), end = actor.ToWorld(actor.Rig[limb.End].position);
-                Handles.color = PoseView.ColorOf(limb.Index & 1);
-                Handles.DrawWireDisc(at, Camera.current.transform.forward, HandleUtility.GetHandleSize(at) * kEffector * 1.75f, 2f);
-                if ((at - end).sqrMagnitude > 2.5e-5f) Handles.DrawDottedLine(at, end, 3f);
-            }
-        }
-
-        private void Joints(SceneView view, PoseActor actor, Predicate<Link> only)
-        {
-            var rig = actor.Rig;
-            bool moves = Moves, turns = Turns;
-            for (int b = 0; b < Humanoid.BoneCount; b++)
-            {
-                var bone = (HumanBodyBones)b;
-                var link = rig.LinkOf(bone);
-                if (link == null || only != null && !only(link)) continue;
-                bool finger = Humanoid.IsFinger(bone), movable = moves && actor.CanMove(bone);
-                if (!movable && !turns) continue;
-                if (finger && !ShowsFingers(actor, Humanoid.SideOf(bone)) && _stage.Primary != link.Index) continue;
-                if (Humanoid.IsEye(bone) && actor.Data.aimEyes) continue;
-                Vector3 at = actor.ToWorld(movable ? actor.HandleOf(bone) : link.Copy.position);
-                bool effector = movable && !finger && (bone == HumanBodyBones.Hips || IsEnd(bone));
-                Joint(view, actor, link, at, effector ? kEffector : finger || Humanoid.IsEye(bone) ? kSmall : kJoint, effector, movable);
-            }
-            if (!PoseView.Extras)
-            {
-                var selected = _stage.PrimaryLink;
-                if (selected != null && !selected.IsHuman && (only == null || only(selected))) Joint(view, actor, selected, actor.ToWorld(selected.Copy.position), kSmall, false, false);
                 return;
             }
-            foreach (var link in rig.Extras)
-                if (only == null || only(link)) Joint(view, actor, link, actor.ToWorld(link.Copy.position), kSmall * 0.8f, false, false);
-        }
-
-        private static bool IsEnd(HumanBodyBones bone)
-        {
-            int limb = Humanoid.LimbOf(bone);
-            return limb >= 0 && bone == Humanoid.Limbs[limb].End;
-        }
-
-        /// <summary>One joint: a click selects it; with the Move tool it can be dragged right away, level with the screen.</summary>
-        private void Joint(SceneView view, PoseActor actor, Link link, Vector3 at, float size, bool square, bool movable)
-        {
-            int id = IdOf(actor, link.Index);
-            if (Picks) Pick(id, at, size);
-            else if (Press(id, at, view.camera.transform.forward, true, () => _stage.Select(actor, link.Index), movable ? p => actor.Move(link.Bone, actor.ToAvatar(p)) : (Action<Vector3>)null)) return;
-            if (Event.current.type != EventType.Repaint) return;
-
-            bool selected = _stage.IsSelected(actor, link.Index), hovered = _hovered == id;
-            Color color = selected ? Color.white : ColorOf(link);
-            float radius = HandleUtility.GetHandleSize(at) * size * (hovered ? 1.3f : 1f);
-            Dot(view, at, radius, color, square);
-            if (hovered && GUIUtility.hotControl == 0) Handles.Label(at + view.camera.transform.right * radius * 1.8f + view.camera.transform.up * radius, link.Label, Styles.Name);
-        }
-
-        private static void Dot(SceneView view, Vector3 at, float radius, Color color, bool square)
-        {
-            Transform camera = view.camera.transform;
-            if (square)
+            if (e.commandName != "FrameSelected" || _stage.Primary == PoseStage.Nothing) return;
+            if (e.type == EventType.ExecuteCommand)
             {
-                Vector3 x = camera.right * radius * 0.85f, y = camera.up * radius * 0.85f;
-                Handles.color = Color.white;
-                Handles.DrawSolidRectangleWithOutline(new[] { at - x - y, at + x - y, at + x + y, at - x + y }, Faded(color, 0.85f), new Color(0f, 0f, 0f, 0.7f));
-                return;
+                var link = _stage.PrimaryLink;
+                Vector3 at = actor.ToWorld(link != null ? link.Copy.position : actor.EyePoint ?? Vector3.zero);
+                bool fine = link != null && (Humanoid.IsFinger(link.Bone) || Humanoid.IsEye(link.Bone) || !link.IsHuman);
+                view.Frame(new Bounds(at, Vector3.one * (fine ? 0.12f : 0.5f) * actor.Rig.Scale), false);
             }
-            Handles.color = new Color(0f, 0f, 0f, 0.55f);
-            Handles.DrawSolidDisc(at, camera.forward, radius * 1.22f);
-            Handles.color = Faded(color, 0.95f);
-            Handles.DrawSolidDisc(at, camera.forward, radius);
+            e.Use();
         }
 
-        // ── The mouse on a handle ──
+        // ── Right clicks ──
 
-        /// <summary>The events on which Unity looks for the handle nearest the mouse.</summary>
-        private static bool Picks => Event.current.type == EventType.Layout || Event.current.type == EventType.MouseMove;
-
-        private static void Pick(int id, Vector3 at, float size) =>
-            HandleUtility.AddControl(id, HandleUtility.DistanceToCircle(at, HandleUtility.GetHandleSize(at) * size * 1.2f));
+        private PoseHit? _rightPressed;
+        private bool _rightRaised;
+        private Vector3 _rightFrom;
+        private Quaternion _rightTurn;
 
         /// <summary>
-        /// Press, drag and release on a handle. What it moves goes with the mouse along an axis, or on the plane with that
-        /// normal. Returns whether the event was used.
+        /// Unity turns the camera with the same button, so pressing it is left alone. Letting go is ours only when nothing has
+        /// taken the mouse: Unity 2022.3 starts turning at once, and would never stop if it missed the button coming up. Later
+        /// versions open a menu of their own then, unless the event is used.
         /// </summary>
-        private bool Press(int id, Vector3 at, Vector3 axis, bool plane, Action click, Action<Vector3> drag)
+        private void RightClick(SceneView view, Event e)
         {
-            var e = Event.current;
-            switch (e.GetTypeForControl(id))
+            if (RightClicked == null) return;
+            // The system's own word for the same click, for whoever else opens menus on it.
+            if (e.type == EventType.ContextClick && _rightRaised) e.Use();
+            Transform camera = view.camera.transform;
+            if (e.type == EventType.MouseDown) _rightRaised = false;
+            if (e.type == EventType.MouseDown && e.button == 1)
             {
-                case EventType.MouseDown:
-                    if (HandleUtility.nearestControl != id || e.button != 0 || e.alt || GUIUtility.hotControl != 0) return false;
-                    GUIUtility.hotControl = id;
-                    _dragging = false;
-                    _pressed = e.mousePosition;
-                    _from = at;
-                    if (!(plane ? OnPlane(at, axis, out _grabbed) : OnAxis(at, axis, out _grabbed))) _grabbed = at;
-                    click?.Invoke();
-                    e.Use();
-                    return true;
-                case EventType.MouseDrag:
-                    if (GUIUtility.hotControl != id) return false;
-                    _dragging |= (e.mousePosition - _pressed).sqrMagnitude > 9f;
-                    if (_dragging && drag != null && (plane ? OnPlane(_from, axis, out var now) : OnAxis(_from, axis, out now))) drag(_from + now - _grabbed);
-                    e.Use();
-                    return true;
-                case EventType.MouseUp:
-                    if (GUIUtility.hotControl != id) return false;
-                    GUIUtility.hotControl = 0;
-                    e.Use();
-                    return true;
+                _rightPressed = !e.alt && GUIUtility.hotControl == 0 && Picks ? HitAt(HandleUtility.nearestControl, e.mousePosition) : null;
+                _rightFrom = camera.position;
+                _rightTurn = camera.rotation;
             }
+            if (!(_rightPressed is PoseHit pressed)) return;
+            // Turning the camera, or flying.
+            if ((e.mousePosition - pressed.Position).sqrMagnitude > 9f || camera.position != _rightFrom || camera.rotation != _rightTurn) _rightPressed = null;
+            else if (e.rawType == EventType.MouseUp && e.button == 1)
+            {
+                _rightPressed = null;
+                if (GUIUtility.hotControl == 0)
+                {
+                    e.Use();
+                    s_forgetButton?.Invoke(EventType.MouseDown, KeyCode.Mouse1);
+                }
+                _rightRaised = true;
+                if (_stage.Find(pressed.Actor.Id) == pressed.Actor) RightClicked(pressed);
+            }
+        }
+
+        /// <summary>
+        /// Unity's shortcuts wait for the button we pressed to come up or be dragged; as we used that event, they would take
+        /// the next drag for it and fly the camera. This is what they do themselves when the same button is pressed again.
+        /// </summary>
+        private static readonly Action<EventType, KeyCode> s_forgetButton = FindForget();
+
+        private static Action<EventType, KeyCode> FindForget()
+        {
+            var method = typeof(EditorWindow).Assembly.GetType("UnityEditor.ShortcutManagement.ShortcutIntegration")?.GetMethod("BeforeEventProcessedHandler",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            switch (method?.GetParameters().Length)
+            {
+                // Unity 2022.3, and from Unity 6 on.
+                case 2: return Delegate.CreateDelegate(typeof(Action<EventType, KeyCode>), method, false) as Action<EventType, KeyCode>;
+                case 3 when Delegate.CreateDelegate(typeof(Action<EventType, KeyCode, EventModifiers>), method, false) is Action<EventType, KeyCode, EventModifiers> with:
+                    return (type, key) => with(type, key, EventModifiers.None);
+                default: return null;
+            }
+        }
+
+        private PoseHit? HitAt(int id, Vector2 position)
+        {
+            PosePart part;
+            switch (WhatIs(id, out var actor, out int index))
+            {
+                case Grip.Joint: part = PosePart.Joint; break;
+                case Grip.EyeTarget: part = PosePart.EyeTarget; break;
+                case Grip.Pin: part = PosePart.Pin; break;
+                case Grip.Pointer: part = PosePart.Pointer; break;
+                case Grip.Body:
+                case Grip.BodyTurn:
+                case Grip.BodyUp:
+                case Grip.Marker: part = PosePart.Body; break;
+                // The arrows and rings stand for the joint they belong to.
+                case Grip.Arrow:
+                case Grip.Plane:
+                case Grip.Ring:
+                    if (_stage.Primary == PoseStage.Nothing) return null;
+                    index = _stage.Primary;
+                    part = index == PoseStage.EyeTarget ? PosePart.EyeTarget : PosePart.Joint;
+                    break;
+                default: return null;
+            }
+            return new PoseHit { Actor = actor, Part = part, Index = part == PosePart.EyeTarget || part == PosePart.Body ? -1 : index, Position = position };
+        }
+
+        // ── What there is ──
+
+        private PoseFigure FigureOf(PoseActor actor)
+        {
+            foreach (var figure in _figures)
+                if (figure.Rig == actor.Rig) return figure;
+            return null;
+        }
+
+        /// <summary>Finds where everything is for this event, and how much of it shows.</summary>
+        private void Measure(SceneView view, Event e)
+        {
+            var camera = Camera.current != null ? Camera.current : view.camera;
+            Transform eye = camera.transform;
+            float height = camera.pixelHeight / EditorGUIUtility.pixelsPerPoint;
+            bool flat = camera.orthographic;
+            _camera = new GizmoCamera(eye.position, eye.right, eye.up, eye.forward, flat,
+                2f * (flat ? camera.orthographicSize : Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad)) / Mathf.Max(height, 1f), HandleUtility.WorldToGUIPoint(eye.position + eye.forward * 10f));
+            _mouse = e.mousePosition;
+
+            for (int i = _figures.Count - 1; i >= 0; i--)
+            {
+                bool here = false;
+                foreach (var actor in _stage.Actors) here |= actor.Rig == _figures[i].Rig;
+                if (!here) _figures.RemoveAt(i);
+            }
+            foreach (var actor in _stage.Actors)
+            {
+                if (actor.Data.hidden) continue;
+                var figure = FigureOf(actor);
+                if (figure == null) _figures.Add(figure = new PoseFigure(actor));
+                figure.Measure(actor, Moves, _camera);
+                if (actor == _stage.Active) Show(actor, figure);
+                else if (PoseView.Others)
+                    foreach (var node in figure.Human)
+                        if (node.Key) node.Alpha = Near(node);
+            }
+        }
+
+        /// <summary>How much a joint shows where it is: 1, or less at the edge of the circle around the mouse.</summary>
+        private float Near(PoseNode node) => Near(node.Handle, node.Gui, node.Depth);
+
+        private float Near(Vector3 at) => Near(at, _camera.ToGui(at), _camera.DepthOf(at));
+
+        private float Near(Vector3 at, Vector2 gui, float depth)
+        {
+            if (!_camera.Sees(at) || PoseView.FarCamera > 0f && depth > PoseView.FarCamera) return 0f;
+            return HandleMath.Nearness((gui - _mouse).magnitude, PoseView.NearMouse);
+        }
+
+        private void Show(PoseActor actor, PoseFigure figure)
+        {
+            _fingers[0] = ShowsFingers(figure, 0);
+            _fingers[1] = ShowsFingers(figure, 1);
+            bool aimed = actor.EyePoint != null;
+            foreach (var node in figure.Human)
+            {
+                if (node.Kind == PoseKind.Eye && aimed) continue;
+                if (_stage.IsSelected(actor, node.Link.Index)) node.Alpha = _camera.Sees(node.Handle) ? 1f : 0f;
+                else if ((Tools.current != Tool.Move || node.Movable) && Belongs(node)) node.Alpha = Near(node);
+            }
+            bool extras = PoseView.Extras && OnPage(PosePage.Body);
+            foreach (var node in figure.Extras)
+            {
+                bool selected = _stage.IsSelected(actor, node.Link.Index);
+                if (!extras && !selected)
+                {
+                    node.Alpha = 0f;
+                    continue;
+                }
+                figure.MeasureExtra(node, _camera);
+                node.Alpha = selected ? 1f : Near(node);
+            }
+        }
+
+        private bool OnPage(PosePage page) => _page == PosePage.All || _page == page || !PoseView.OnlyPage;
+
+        private readonly bool[] _fingers = new bool[2];
+
+        /// <summary>Whether a joint is one of those to show: by the options, the page and the style. The Move tool leaves out what it can't move.</summary>
+        private bool Belongs(PoseNode node)
+        {
+            switch (node.Kind)
+            {
+                case PoseKind.Finger: return _fingers[node.Side] && OnPage(PosePage.Hands);
+                case PoseKind.Eye: return PoseView.Joints && OnPage(PosePage.Face);
+            }
+            if (!PoseView.Joints) return false;
+            if (PoseView.Style == GizmoStyle.Minimal && !node.Key && !Turns) return false;
+            if (!PoseView.OnlyPage || _page == PosePage.All || _page == PosePage.Body) return true;
+            if (_page == PosePage.Hands) return node.Limb == 0 || node.Limb == 1;
+            return node.Bone == HumanBodyBones.Head || node.Bone == HumanBodyBones.Neck || node.Bone == HumanBodyBones.Jaw;
+        }
+
+        /// <summary>Fingers only show where there is room for them, unless the user wants them always.</summary>
+        private static bool ShowsFingers(PoseFigure figure, int side)
+        {
+            if (!PoseView.Fingers) return false;
+            if (!PoseView.FingersAuto) return true;
+            PoseNode hand = figure.Limbs[side], lower = figure.NodeOf(Humanoid.Limbs[side].Lower);
+            return hand != null && lower != null && (hand.Gui - lower.Gui).magnitude > 70f;
+        }
+
+        /// <summary>Which directions show: those of the limbs with something selected, or all.</summary>
+        private bool ShowsPointer(PoseActor actor, int limb)
+        {
+            if (!Moves || PoseView.Pointers == PointerShow.Off || !OnPage(limb < 2 ? PosePage.Hands : PosePage.Body) && !OnPage(PosePage.Body)) return false;
+            if (PoseView.Pointers == PointerShow.Always || _held.Grip == Grip.Pointer && _held.Index == limb) return true;
+            foreach (int index in _stage.Selection)
+                if (index >= 0 && index < actor.Rig.Links.Count && actor.Rig.Links[index] is Link link && link.IsHuman && Humanoid.LimbOf(link.Bone) == limb) return true;
             return false;
         }
 
-        /// <summary>The mouse on a plane through a point.</summary>
-        private static bool OnPlane(Vector3 through, Vector3 normal, out Vector3 point)
+        private bool ShowsPins(int limb) => PoseView.Pins && (OnPage(PosePage.Body) || limb < 2 && OnPage(PosePage.Hands));
+        private bool ShowsBody => PoseView.Body && (Moves || Turns) && OnPage(PosePage.Body);
+        private bool ShowsMarkers => PoseView.Marker && _stage.Actors.Count > 1;
+
+        /// <summary>The joint whose arrows and rings show, or null.</summary>
+        private PoseNode Primary(PoseActor actor, PoseFigure figure)
         {
-            var ray = HandleUtility.GUIPointToWorldRay(Event.current.mousePosition);
-            bool hit = new Plane(normal, through).Raycast(ray, out float far);
-            point = ray.GetPoint(far);
-            return hit;
+            var node = figure.NodeOf(_stage.Primary);
+            return node == null || node.Alpha <= 0f || node.Kind == PoseKind.Eye && actor.EyePoint != null ? null : node;
         }
 
-        /// <summary>The point of an axis nearest the mouse.</summary>
-        private static bool OnAxis(Vector3 through, Vector3 axis, out Vector3 point)
+        /// <summary>Whether the rings show, and as what the Move tool has no use for: a joint that only turns.</summary>
+        private static bool ShowsRings(PoseNode node, out bool faint)
         {
-            var ray = HandleUtility.GUIPointToWorldRay(Event.current.mousePosition);
-            Vector3 to = through - ray.origin;
-            float slant = Vector3.Dot(axis, ray.direction), square = 1f - slant * slant;
-            point = through;
-            if (square < 1e-4f) return false;
-            float along = (slant * Vector3.Dot(to, ray.direction) - Vector3.Dot(to, axis)) / square;
-            point = through + axis * along;
-            // Past the axis' vanishing point the nearest one lies behind the camera.
-            return Vector3.Dot(to, ray.direction) + slant * along > 0f;
+            faint = Tools.current == Tool.Move && !node.Movable;
+            return PoseView.Rings && (Turns || faint);
         }
 
-        // ── The Move handle ──
+        // ── What lies under the mouse ──
 
         /// <summary>
-        /// Three arrows and three planes to drag a point by. <paramref name="ringed"/>: with the rotation rings around the same
-        /// point, the arrows stand outside them; Unity takes a ring for nearer than it is, so over one another the ring wins.
+        /// Tells Unity how far the mouse is from every handle. Where two are as near, the last one wins: the other characters
+        /// come first, then the arrows and rings, and the joints of the active one last, so a joint under an arrow can be had.
         /// </summary>
-        private void MoveHandle(SceneView view, Vector3 at, Quaternion turn, bool ringed, Action<Vector3> drag)
+        private void Register()
         {
-            Transform camera = view.camera.transform;
-            Vector3 look = view.camera.orthographic ? camera.forward : (at - camera.position).normalized;
-            Vector3 x = turn * Vector3.right, y = turn * Vector3.up, z = turn * Vector3.forward;
-            Flat(kMoveId + 3, at, x, y, z, look, Handles.xAxisColor, drag);
-            Flat(kMoveId + 4, at, y, z, x, look, Handles.yAxisColor, drag);
-            Flat(kMoveId + 5, at, z, x, y, look, Handles.zAxisColor, drag);
-            Arrow(kMoveId, at, x, look, ringed, Handles.xAxisColor, drag);
-            Arrow(kMoveId + 1, at, y, look, ringed, Handles.yAxisColor, drag);
-            Arrow(kMoveId + 2, at, z, look, ringed, Handles.zAxisColor, drag);
-        }
-
-        private void Arrow(int id, Vector3 at, Vector3 axis, Vector3 look, bool ringed, Color color, Action<Vector3> drag)
-        {
-            // Seen end on, there is no telling how far along it the mouse is.
-            if (Mathf.Abs(Vector3.Dot(axis, look)) > 0.97f && GUIUtility.hotControl != id) return;
-            float size = HandleUtility.GetHandleSize(at);
-            Vector3 from = at + axis * size * (ringed ? 1.2f : 0.17f), neck = at + axis * size * (ringed ? 1.45f : 0.95f);
-            if (Picks)
-            {
-                float far = Mathf.Min(HandleUtility.DistanceToLine(from, neck), HandleUtility.DistanceToCircle(neck + axis * size * 0.08f, size * 0.09f));
-                HandleUtility.AddControl(id, Mathf.Max(0f, far - 3f));
-                return;
-            }
-            if (Press(id, at, axis, false, null, drag) || Event.current.type != EventType.Repaint) return;
-            bool hovered = _hovered == id;
-            Handles.color = Tint(id, color);
-            Handles.DrawAAPolyLine(hovered ? 6f : 4f, from, neck);
-            Handles.ConeHandleCap(0, neck + axis * size * 0.08f, Quaternion.LookRotation(axis), size * (hovered ? 0.25f : 0.2f), EventType.Repaint);
-        }
-
-        private void Flat(int id, Vector3 at, Vector3 normal, Vector3 u, Vector3 v, Vector3 look, Color color, Action<Vector3> drag)
-        {
-            if (Mathf.Abs(Vector3.Dot(normal, look)) < 0.15f && GUIUtility.hotControl != id) return;
-            float size = HandleUtility.GetHandleSize(at), half = size * 0.1f;
-            // In the corner that faces the camera.
-            if (Vector3.Dot(u, look) > 0f) u = -u;
-            if (Vector3.Dot(v, look) > 0f) v = -v;
-            Vector3 middle = at + (u + v) * size * 0.3f;
-            if (Picks)
-            {
-                HandleUtility.AddControl(id, HandleUtility.DistanceToRectangle(middle, Quaternion.LookRotation(normal, v), half));
-                return;
-            }
-            if (Press(id, at, normal, true, null, drag) || Event.current.type != EventType.Repaint) return;
-            color = Tint(id, color);
-            u *= half;
-            v *= half;
-            Handles.color = Color.white;
-            Handles.DrawSolidRectangleWithOutline(new[] { middle - u - v, middle + u - v, middle + u + v, middle - u + v }, Faded(color, color.a * (_hovered == id ? 0.5f : 0.2f)), color);
-        }
-
-        /// <summary>Lit under the mouse and while dragged, when the others step back.</summary>
-        private Color Tint(int id, Color color)
-        {
-            int hot = GUIUtility.hotControl;
-            if (hot == id) return Handles.selectedColor;
-            if (hot >= kMoveId && hot < kMoveId + 6) return Faded(color, 0.3f);
-            return _hovered == id ? Handles.preselectionColor : color;
-        }
-
-        private void EyeTarget(SceneView view, PoseActor actor)
-        {
-            if (!(actor.EyePoint is Vector3 point)) return;
-            Vector3 at = actor.ToWorld(point);
-            int id = IdOf(actor, PoseStage.EyeTarget);
-            bool selected = _stage.IsSelected(actor, PoseStage.EyeTarget);
-            if (Event.current.type == EventType.Repaint)
-            {
-                for (int side = 0; side < 2; side++)
+            foreach (var actor in _stage.Actors)
+                if (actor != _stage.Active && PoseView.Others && FigureFor(actor) is PoseFigure figure)
                 {
-                    var eye = actor.Rig[side == 0 ? HumanBodyBones.LeftEye : HumanBodyBones.RightEye];
-                    if (eye == null) continue;
-                    Handles.color = Faded(PoseView.ColorOf(side), 0.6f);
-                    Handles.DrawDottedLine(actor.ToWorld(eye.position), at, 4f);
+                    RegisterMarker(actor, figure);
+                    RegisterPins(actor, figure);
+                    foreach (var node in figure.Human)
+                        if (node.Alpha > 0f) HandleUtility.AddControl(IdOf(actor, node.Link.Index), FromDot(node, RadiusOf(node)));
                 }
-            }
-            if (Picks) Pick(id, at, kEffector);
-            else if (Press(id, at, view.camera.transform.forward, true, () => _stage.Select(actor, PoseStage.EyeTarget), p => actor.MoveEyeTarget(actor.ToAvatar(p)))) return;
-            if (Event.current.type == EventType.Repaint)
+
+            var active = _stage.Active;
+            if (!(FigureFor(active) is PoseFigure own)) return;
+            RegisterMarker(active, own);
+            if (ShowsBody) RegisterBody(active, own);
+            RegisterPins(active, own);
+            var primary = Primary(active, own);
+            float size = primary != null ? HandleSize(primary.Handle) : 0f;
+            bool rings = primary != null && ShowsRings(primary, out _);
+            // The ball is large: whatever lies on it comes before it.
+            if (rings && FreeAxes(primary) == 7) HandleUtility.AddControl(kTurnId + 4, Mathf.Max(4f, (_mouse - _camera.ToGui(primary.At)).magnitude - 80f * PoseView.HandleSize));
+            foreach (var node in own.Human) RegisterJoint(active, node, node == primary);
+            foreach (var node in own.Extras) RegisterJoint(active, node, node == primary);
+            RegisterEyeTarget(active);
+            if (primary != null && Moves && primary.Movable && PoseView.Arrows) RegisterMove(primary.Handle, size, MoveAxes(active, primary), rings && Turns);
+            if (rings) RegisterRings(active, primary, size);
+            for (int limb = 0; limb < 4; limb++)
+                if (ShowsPointer(active, limb) && own.PointerOf(active, limb, _version, out var pointer) && Near(DiamondOf(own, pointer)) > 0f)
+                    HandleUtility.AddControl(IdOf(active, kPointer + limb), Mathf.Max(0f, (_mouse - _camera.ToGui(DiamondOf(own, pointer))).magnitude - kDiamond * PoseView.PointSize));
+            foreach (var node in own.Human) RegisterJoint(active, node, node != primary);
+            foreach (var node in own.Extras) RegisterJoint(active, node, node != primary);
+        }
+
+        /// <summary>The figure of a character that can be clicked.</summary>
+        private PoseFigure FigureFor(PoseActor actor) => actor.Data.hidden || actor.Data.locked ? null : FigureOf(actor);
+
+        private void RegisterJoint(PoseActor actor, PoseNode node, bool now)
+        {
+            if (now && node.Alpha > 0f) HandleUtility.AddControl(IdOf(actor, node.Link.Index), FromJoint(node));
+        }
+
+        private static float RadiusOf(PoseNode node)
+        {
+            float radius = node.Kind == PoseKind.Finger || node.Kind == PoseKind.Eye ? kSmall : node.Kind == PoseKind.Extra ? kSmall * 0.9f
+                : PoseView.Style == GizmoStyle.Minimal && !node.Key ? kSmall
+                : Moves && (node.End || node.Bone == HumanBodyBones.Hips) ? kEffector : node.Bone == HumanBodyBones.LeftToes || node.Bone == HumanBodyBones.RightToes ? kSmall * 1.3f : kJoint;
+            return radius * PoseView.PointSize;
+        }
+
+        private float FromDot(PoseNode node, float radius) => Mathf.Max(0f, (_mouse - node.Gui).magnitude - radius * 1.2f);
+
+        /// <summary>The mouse's distance from a joint as the style draws it.</summary>
+        private float FromJoint(PoseNode node)
+        {
+            float dot = FromDot(node, RadiusOf(node));
+            if (dot <= 0f || node.Kind == PoseKind.Extra || node.Kind == PoseKind.Eye) return dot;
+            var style = PoseView.Style;
+            if (style == GizmoStyle.Lines || style == GizmoStyle.Minimal || !_camera.Sees(node.Tail)) return dot;
+            if (style == GizmoStyle.Rings)
             {
-                float radius = HandleUtility.GetHandleSize(at) * kEffector * (_hovered == id ? 1.2f : 1f);
-                Dot(view, at, radius * 0.5f, selected ? Color.white : PoseView.ColorOf(-1), false);
-                Handles.color = selected ? Color.white : PoseView.ColorOf(-1);
-                Handles.DrawWireDisc(at, view.camera.transform.forward, radius * 1.2f, 2f);
+                int count = RingOf(node);
+                for (int i = 0; i < count; i++) s_flat[i] = _camera.ToGui(s_line[i]);
+                return Mathf.Min(dot, HandleMath.ToLine(_mouse, s_flat, count));
             }
-            if (selected) MoveHandle(view, at, AxesOf(actor), false, p => actor.MoveEyeTarget(actor.ToAvatar(p)));
+            // A shape reaches from joint to joint: where two meet, and where something smaller lies on it, that wins.
+            float near = node.Wide / _camera.PixelAt(node.At), far = style == GizmoStyle.Capsules ? node.TailWide / _camera.PixelAt(node.Tail) : 1f;
+            return Mathf.Min(dot, HandleMath.ToCapsule(_mouse, _camera.ToGui(node.At), style == GizmoStyle.Capsules ? near : near * 0.6f, _camera.ToGui(node.Tail), far) + 2.5f);
         }
 
-        /// <summary>The Move handle's axes: the world's, or with Local the avatar's.</summary>
-        private static Quaternion AxesOf(PoseActor actor) => Tools.pivotRotation == PivotRotation.Global ? Quaternion.identity : actor.ToWorld(Quaternion.identity);
-
-        // ── The selected joint's handles ──
-
-        private void Selected(SceneView view, PoseActor actor)
+        private void RegisterMarker(PoseActor actor, PoseFigure figure)
         {
-            var link = _stage.PrimaryLink;
-            if (link == null || link.IsHuman && Humanoid.IsEye(link.Bone) && actor.Data.aimEyes) return;
-            bool movable = Moves && link.IsHuman && actor.CanMove(link.Bone);
-            if (movable) MoveHandle(view, actor.ToWorld(actor.HandleOf(link.Bone)), AxesOf(actor), Turns, p => actor.Move(link.Bone, actor.ToAvatar(p)));
-            // Bones the Move tool has no use for still turn.
-            if (Turns || !movable) Turn(view, actor, link);
+            if (ShowsMarkers && figure.Head != null && Near(MarkerOf(figure)) > 0f) HandleUtility.AddControl(IdOf(actor, kMarker), Mathf.Max(0f, (_mouse - _camera.ToGui(MarkerOf(figure))).magnitude - 6f));
         }
 
-        private void Turn(SceneView view, PoseActor actor, Link link)
-        {
-            Vector3 at = actor.ToWorld(link.Copy.position);
-            var frame = link.IsHuman ? actor.Rig.Frame(link.Bone) : null;
-            bool global = Tools.pivotRotation == PivotRotation.Global;
-            int free = link.IsHuman ? FreeAxes(link.Bone) : 7;
-            if (!_turning) _handle = global && free == 7 ? Quaternion.identity : actor.ToWorld(frame ?? link.Copy.rotation);
+        private static Vector3 MarkerOf(PoseFigure figure) => figure.Head.Tail + figure.ToWorld(Vector3.up * figure.Rig.Scale * 0.12f) - figure.ToWorld(Vector3.zero);
 
-            EditorGUI.BeginChangeCheck();
-            var turned = _handle;
-            float size = HandleUtility.GetHandleSize(at);
-            bool whole = free == 7 || frame == null;
-            if (whole)
+        /// <summary>A pin is had by its frame; where the limb doesn't reach it, all of it.</summary>
+        private void RegisterPins(PoseActor actor, PoseFigure figure)
+        {
+            for (int limb = 0; limb < 4; limb++)
             {
-                // As Handles.RotationHandle: a ball inside the rings, and a ring around them that faces the camera.
-                free = 7;
-                Handles.color = new Color(0f, 0f, 0f, 0.3f);
-                turned = Handles.FreeRotateHandle(kTurnId + 4, turned, at, size);
+                if (!ShowsPins(limb) || figure.Limbs[limb] == null) continue;
+                var pin = actor.PinOf(limb);
+                if (!pin.on) continue;
+                Vector3 at = figure.ToWorld(pin.position);
+                if (Near(at) <= 0f) continue;
+                Vector2 off = _mouse - _camera.ToGui(at);
+                float edge = Mathf.Max(Mathf.Abs(off.x), Mathf.Abs(off.y)) - kPinHalf * PoseView.PointSize;
+                if ((at - figure.Limbs[limb].At).sqrMagnitude < 4e-6f) edge = Mathf.Abs(edge);
+                HandleUtility.AddControl(IdOf(actor, kPin + limb), Mathf.Max(0f, edge) + 1f);
             }
-            // Only the rings the joint can turn on.
-            float snap = whole ? EditorSnapSettings.rotate : 0f;
-            if ((free & 1) != 0) turned = Ring(kTurnId, turned, at, Vector3.right, size * (whole ? 1f : 0.85f), Handles.xAxisColor, snap);
-            if ((free & 2) != 0) turned = Ring(kTurnId + 1, turned, at, Vector3.up, size, Handles.yAxisColor, snap);
-            if ((free & 4) != 0) turned = Ring(kTurnId + 2, turned, at, Vector3.forward, size, Handles.zAxisColor, snap);
-            if (whole)
-            {
-                Handles.color = Handles.centerColor;
-                turned = Handles.Disc(kTurnId + 3, turned, at, view.camera.transform.forward, size * 1.1f, false, 0f);
-            }
-            if (!EditorGUI.EndChangeCheck()) return;
-            if (!_turning)
-            {
-                _turning = true;
-                _handleFrom = _handle;
-                _boneFrom = actor.ToWorld(link.Copy.rotation);
-            }
-            _handle = turned;
-            actor.Rotate(link, actor.ToAvatar(turned * Quaternion.Inverse(_handleFrom) * _boneFrom));
         }
 
-        private static Quaternion Ring(int id, Quaternion rotation, Vector3 at, Vector3 axis, float size, Color color, float snap)
+        private void RegisterEyeTarget(PoseActor actor)
         {
-            Handles.color = color;
-            return Handles.Disc(id, rotation, at, rotation * axis, size, true, snap);
+            if (!ShowsEyeTarget(actor, out var at) || !actor.CanMoveEyePoint) return;
+            HandleUtility.AddControl(IdOf(actor, PoseStage.EyeTarget), Mathf.Max(0f, (_mouse - _camera.ToGui(at)).magnitude - kEffector * 1.3f * PoseView.PointSize));
+            if (_stage.Primary == PoseStage.EyeTarget && PoseView.Arrows && (Moves || Turns)) RegisterMove(at, HandleSize(at), MoveAxes(actor, null), false);
         }
 
-        /// <summary>The axes of Mecanim's bone frame a joint turns on: 1 X (twist), 2 Y, 4 Z.</summary>
-        private static int FreeAxes(HumanBodyBones bone)
+        private bool ShowsEyeTarget(PoseActor actor, out Vector3 at)
         {
-            // The hips turn freely, and a hand's or foot's roll goes into the bone above it.
-            if (bone == HumanBodyBones.Hips || IsEnd(bone)) return 7;
-            int axes = 0;
-            for (int dof = 0; dof < 3; dof++)
-                if (HumanTrait.MuscleFromBone((int)bone, dof) >= 0) axes |= 1 << dof;
-            return axes;
+            at = default;
+            if (!(actor.EyePoint is Vector3 point)) return false;
+            at = actor.ToWorld(point);
+            return _camera.Sees(at) && (_stage.Primary == PoseStage.EyeTarget || PoseView.EyeTarget && Near(at) > 0f && (OnPage(PosePage.Face) || OnPage(PosePage.Body)));
         }
 
-        private static class Styles
-        {
-            public static readonly GUIStyle Name = new GUIStyle(EditorStyles.whiteMiniLabel) { fontSize = 11, fontStyle = FontStyle.Bold };
-        }
+        private static Vector3 DiamondOf(PoseFigure figure, in LimbPointer pointer) => figure.ToWorld(pointer.Joint + pointer.Out * (pointer.Length * PoseView.PointerLength));
     }
 }
