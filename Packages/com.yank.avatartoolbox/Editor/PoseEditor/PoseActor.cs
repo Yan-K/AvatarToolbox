@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using UnityEditor;
 using UnityEngine;
 
 namespace YanK.PoseEditor
@@ -9,6 +10,15 @@ namespace YanK.PoseEditor
 
     /// <summary>The ways an elbow or knee is turned to at once (<see cref="PoseActor.PointTo"/>).</summary>
     internal enum PointWay { Start, Toes, Down, Back }
+
+    /// <summary>A bone a hand or foot can be pinned to, and how far from it the hand or foot is (<see cref="PoseActor.PlacesFor"/>).</summary>
+    internal struct PinPlace
+    {
+        public PoseActor Actor;
+        public Link Link;
+        /// <summary>Metres in the scene, to the line of the bone.</summary>
+        public float Distance;
+    }
 
     /// <summary>Which way an elbow or knee points, in the avatar's space; also known for a straight limb.</summary>
     internal struct LimbPointer
@@ -27,7 +37,7 @@ namespace YanK.PoseEditor
 
     /// <summary>
     /// One character on the stage: its rig, its solver and every edit the Scene handles and the window make on it. An edit is
-    /// always worked out from the pose it started on (<see cref="PoseStage.Begin"/>), so dragging back undoes it exactly. All
+    /// always worked out from the pose it started on (<see cref="PoseStage.FromStart"/>), so dragging back undoes it exactly. All
     /// points and turns are in the avatar's space; <see cref="ToWorld(Vector3)"/> and <see cref="ToAvatar(Vector3)"/> change over.
     /// </summary>
     internal sealed class PoseActor : IDisposable
@@ -38,6 +48,14 @@ namespace YanK.PoseEditor
         public readonly PoseSolver Solver;
         private readonly PoseData _from = new PoseData();
         private readonly Pin[] _pinsFrom = new Pin[4];
+        private (bool aims, EyeAim aim, Vector3 target, Transform item, int actor, bool edited) _restFrom;
+        /// <summary>Where the collarbones leaned when the edit started (<see cref="PoseSolver.Lean"/>).</summary>
+        private readonly Quaternion[] _lean = new Quaternion[2];
+        private const int kLimbs = 15;
+        /// <summary>Limbs as bits: edited by themselves, so that their pins go with them; and done with in this round.</summary>
+        private int _moved, _solved = kLimbs;
+        private readonly List<int> _picked = new List<int>(), _turned = new List<int>();
+        private int _turns;
 
         public PoseActor(PoseStage stage, int id, PoseRig rig)
         {
@@ -67,8 +85,20 @@ namespace YanK.PoseEditor
         /// <summary>Remembers the pose an edit starts on.</summary>
         internal void Remember()
         {
-            _from.CopyFrom(Pose);
-            Array.Copy(Data.pins, _pinsFrom, 4);
+            var data = Data;
+            _from.CopyFrom(data.pose);
+            Array.Copy(data.pins, _pinsFrom, 4);
+            _restFrom = (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.edited);
+        }
+
+        /// <summary>All that an edit can change is in the document again as it was when the edit started.</summary>
+        internal void TakeBack()
+        {
+            var data = Data;
+            if (data == null) return;
+            data.pose.CopyFrom(_from);
+            Array.Copy(_pinsFrom, data.pins, 4);
+            (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.edited) = _restFrom;
         }
 
         /// <summary>Back to the pose the edit started on.</summary>
@@ -77,49 +107,115 @@ namespace YanK.PoseEditor
             Pose.CopyFrom(_from);
             Array.Copy(_pinsFrom, Data.pins, 4);
             Rig.Set(Pose);
+            MeasureLean();
         }
 
-        private void Begin(string key, string name) => Stage.Begin(this, key, name);
+        private void MeasureLean()
+        {
+            if (Stage.ShouldersFollow <= 0f) return;
+            for (int side = 0; side < 2; side++)
+            {
+                var hand = Rig[Humanoid.Limbs[side].End];
+                var pin = Data.pins[side];
+                if (hand != null) _lean[side] = Solver.Lean(side, pin.on ? pin.position : hand.position, Stage.ShouldersFollow);
+            }
+        }
+
+        /// <summary>Starts an edit or goes on with it. <paramref name="part"/>: what <paramref name="act"/> is done to; another one is another edit.</summary>
+        private void Begin(string act, int part = 0, string name = null)
+        {
+            // Putting the name together costs more than the rest of this, and only the start of an edit needs it.
+            if (!Stage.GoesOn(this, act, part)) Stage.Start(this, act, part, name ?? NameOf(act, part));
+            Stage.FromStart(this);
+        }
+
+        private string NameOf(string act, int part) => act == "move" ? "Move " + Humanoid.Label((HumanBodyBones)part) : "Rotate " + Rig.Links[part].Label;
+
+        /// <summary><paramref name="side"/>: the side Symmetry copies to the other one, or −1. <paramref name="moved"/>: the limbs edited, as bits; their pins go with them.</summary>
         private void Finish(int side, int moved) => Stage.Finish(this, side, moved);
 
-        /// <summary>
-        /// What follows from an edit: symmetry, the pins and the eyes' target. <paramref name="side"/>: the side to copy to the
-        /// other one, or −1. <paramref name="moved"/>: the limb edited, whose pin goes with it, or −1.
-        /// </summary>
-        internal void Resolve(int side, int moved)
+        private static int Bit(int limb) => limb >= 0 ? 1 << limb : 0;
+
+        // ── What follows from an edit ──
+
+        /// <summary>Symmetry, and the limbs left to solve. The arguments are those of <see cref="Finish"/>.</summary>
+        internal void Prepare(int side, int moved)
         {
-            int other = moved >= 0 ? moved ^ 1 : -1;
             if (side >= 0)
             {
+                var pose = Pose;
                 for (int m = 0; m < Humanoid.MuscleCount; m++)
-                    if (Humanoid.SideOf(m) == side && !Humanoid.IsEye(Humanoid.BoneOf(m)) && !Mathf.Approximately(Pose.muscles[m], _from.muscles[m]))
-                        Pose.muscles[Humanoid.Partner(m)] = Pose.muscles[m];
-                Rig.Settle(Pose, Rig.Hips.position, Rig.Hips.rotation);
+                    if (Humanoid.SideOf(m) == side && !Humanoid.IsEye(Humanoid.BoneOf(m)) && !Mathf.Approximately(pose.muscles[m], _from.muscles[m]))
+                        pose.muscles[Humanoid.Partner(m)] = pose.muscles[m];
+                Rig.Settle(pose, Rig.Hips.position, Rig.Hips.rotation);
+                moved |= (moved & 5) << 1 | (moved & 10) >> 1;
             }
-            else other = -1;
-
-            var pins = Data.pins;
-            foreach (var limb in Humanoid.Limbs)
-            {
-                if (!pins[limb.Index].on) continue;
-                if (limb.Index == moved || limb.Index == other) Hold(limb.Index);
-                else Solver.Reach(Pose, limb, pins[limb.Index].position, pins[limb.Index].rotation);
-            }
-            if (Data.aimEyes) Solver.Aim(Pose, Data.eyeTarget);
-            Data.edited = true;
+            _moved = moved;
+            _solved = 0;
         }
 
-        /// <summary>Pins a hand or foot where it is now.</summary>
+        /// <summary>For a character that only goes along with another one's edit.</summary>
+        internal void PrepareToFollow()
+        {
+            Remember();
+            MeasureLean();
+            Prepare(-1, 0);
+        }
+
+        internal void SolvePins()
+        {
+            for (int limb = 0; limb < 4; limb++) SolvePin(limb);
+        }
+
+        /// <summary>Puts a pinned hand or foot where its pin is, or the pin where the limb was moved to; but first what it hangs on.</summary>
+        private void SolvePin(int limb)
+        {
+            // Marked before going on to the next: should pins hang on each other in a ring, the last one takes the first as it was.
+            if ((_solved & Bit(limb)) != 0) return;
+            _solved |= Bit(limb);
+            if (!Data.pins[limb].on || Rig[Humanoid.Limbs[limb].End] == null) return;
+            if (HeldOn(limb, out var on, out var bone))
+            {
+                int under = on.Rig.LimbOf(bone);
+                if (under >= 0) on.SolvePin(under);
+            }
+            if ((_moved & Bit(limb)) != 0)
+            {
+                Hold(limb);
+                return;
+            }
+            var pin = PinOf(limb);
+            Data.pins[limb] = pin;
+            ReachFor(Humanoid.Limbs[limb], pin.position, pin.rotation);
+        }
+
+        private void ReachFor(Limb limb, Vector3 target, Quaternion? rotation)
+        {
+            if (!limb.Leg && Stage.ShouldersFollow > 0f) Solver.Follow(Pose, limb.Index, target, _lean[limb.Index], Stage.ShouldersFollow);
+            Solver.Reach(Pose, limb, target, rotation);
+        }
+
+        internal void SolveEyes()
+        {
+            var data = Data;
+            if (!data.aimEyes) return;
+            if (LookTarget(out Vector3 point)) data.eyeTarget = point;
+            Solver.Aim(data.pose, data.eyeTarget);
+        }
+
+        /// <summary>Pins a hand or foot where it is now; on the bone it hangs on, when it does.</summary>
         private void Hold(int limb)
         {
             var end = Rig[Humanoid.Limbs[limb].End];
-            Data.pins[limb] = new Pin { on = true, position = end.position, rotation = end.rotation };
-        }
-
-        private void HoldAll()
-        {
-            for (int i = 0; i < 4; i++)
-                if (Data.pins[i].on) Hold(i);
+            if (end == null) return;
+            ref Pin pin = ref Data.pins[limb];
+            pin.on = true;
+            pin.position = end.position;
+            pin.rotation = end.rotation;
+            if (!HeldOn(limb, out var on, out var bone)) return;
+            var back = Quaternion.Inverse(bone.Copy.rotation);
+            pin.localPosition = back * ((on == this ? end.position : on.ToAvatar(ToWorld(end.position))) - bone.Copy.position);
+            pin.localRotation = (back * (on == this ? end.rotation : on.ToAvatar(ToWorld(end.rotation)))).normalized;
         }
 
         // ── Where the pose comes from ──
@@ -140,7 +236,8 @@ namespace YanK.PoseEditor
             data.edited = false;
             data.loaded = true;
             Rig.Set(Pose);
-            HoldAll();
+            Prepare(-1, kLimbs);
+            SolvePins();
             Stage.Refresh(this);
         }
 
@@ -161,34 +258,46 @@ namespace YanK.PoseEditor
         /// <summary>Turns a bone (avatar space): FK.</summary>
         public void Rotate(Link link, Quaternion rotation)
         {
-            Begin("rotate" + link.Index, "Rotate " + link.Label);
+            Begin("rotate", link.Index);
             Put(link, rotation);
-            Finish(SideOf(link), LimbOf(link));
+            Finish(SideOf(link), Bit(LimbOf(link)));
         }
 
         /// <summary>
-        /// Turns several joints, each by as much around itself on top of what the ones above it turn it. <paramref name="by"/>:
-        /// since the drag began.
+        /// Turns several joints, each by as much around itself on top of what the ones above it turn it; the pins of the limbs
+        /// they are in go along. <paramref name="by"/>: since the drag began. With Symmetry the other side does the same, unless
+        /// joints of both sides are turned.
         /// </summary>
         public void Turn(IReadOnlyList<int> links, Quaternion by)
         {
-            var picked = new List<int>();
-            foreach (int index in links)
-                if (index >= 0 && index < Rig.Links.Count) picked.Add(index);
-            if (picked.Count == 0) return;
+            _picked.Clear();
+            for (int i = 0; i < links.Count; i++)
+                if (links[i] >= 0 && links[i] < Rig.Links.Count) _picked.Add(links[i]);
+            if (_picked.Count == 0) return;
             // A link's index is higher than that of any above it.
-            picked.Sort();
-            var first = Rig.Links[picked[0]];
-            bool one = picked.Count == 1;
-            Begin("rotate" + string.Join(",", picked), one ? "Rotate " + first.Label : "Rotate Joints");
-            int side = SideOf(first);
-            foreach (int index in picked)
+            _picked.Sort();
+            if (_picked.Count == 1) Begin("rotate", _picked[0]);
+            else
+            {
+                bool same = _picked.Count == _turned.Count;
+                for (int i = 0; same && i < _picked.Count; i++) same = _picked[i] == _turned[i];
+                if (!same)
+                {
+                    _turned.Clear();
+                    _turned.AddRange(_picked);
+                    _turns++;
+                }
+                Begin("turn", _turns, "Rotate Joints");
+            }
+            int sides = 0, moved = 0;
+            foreach (int index in _picked)
             {
                 var link = Rig.Links[index];
                 Put(link, by * link.Copy.rotation);
-                if (SideOf(link) != side) side = -1;
+                sides |= Bit(SideOf(link));
+                moved |= Bit(LimbOf(link));
             }
-            Finish(side, one ? LimbOf(first) : -1);
+            Finish(sides == 1 ? 0 : sides == 2 ? 1 : -1, moved);
         }
 
         private void Put(Link link, Quaternion rotation)
@@ -237,8 +346,8 @@ namespace YanK.PoseEditor
         /// <summary>Moves a bone's joint to a point (avatar space): IK, whichever kind the bone calls for.</summary>
         public void Move(HumanBodyBones bone, Vector3 target)
         {
-            Begin("move" + (int)bone, "Move " + Humanoid.Label(bone));
-            int limbIndex = Humanoid.LimbOf(bone), side = Humanoid.SideOf(bone);
+            Begin("move", (int)bone);
+            int limbIndex = Humanoid.LimbOf(bone), side = Humanoid.SideOf(bone), moved = Bit(limbIndex);
             if (Humanoid.IsFinger(bone))
             {
                 int i = (int)bone - (int)HumanBodyBones.LeftThumbProximal;
@@ -252,13 +361,31 @@ namespace YanK.PoseEditor
                 if (bone == limb.Upper)
                 {
                     Solver.MoveShoulder(Pose, limbIndex, target);
-                    limbIndex = -1;
+                    moved = 0;
                 }
-                else if (bone == limb.Lower) Solver.Reach(Pose, limb, Rig[limb.End].position, Rig[limb.End].rotation, target);
-                // Pinned, a hand or foot keeps its direction; free, it follows the limb.
-                else Solver.Reach(Pose, limb, target, Data.pins[limbIndex].on ? Rig[bone].rotation : (Quaternion?)null);
+                else if (bone == limb.Lower)
+                {
+                    if (!Data.pins[limbIndex].on) Solver.Draw(Pose, limb, target);
+                    else
+                    {
+                        // The pin stays where it is.
+                        moved = 0;
+                        if (limb.Leg && Stage.HipsFollow) Solver.Crouch(Pose, limb, target, Stage.Symmetry);
+                        else
+                        {
+                            Swivel(limbIndex, target);
+                            side = -1;
+                        }
+                    }
+                }
+                else
+                {
+                    if (!limb.Leg && Stage.ShouldersFollow > 0f) _lean[limbIndex] = Solver.Lean(limbIndex, Rig[bone].position, Stage.ShouldersFollow);
+                    // Pinned, a hand or foot keeps its direction; free, it follows the limb.
+                    ReachFor(limb, target, Data.pins[limbIndex].on ? Rig[bone].rotation : (Quaternion?)null);
+                }
             }
-            Finish(side, limbIndex);
+            Finish(side, moved);
         }
 
         // ── The whole body ──
@@ -267,19 +394,23 @@ namespace YanK.PoseEditor
         public Vector3 BodyPoint => new Vector3(Rig.Hips.position.x, 0f, Rig.Hips.position.z);
 
         /// <summary>
-        /// Moves and turns all of the body with its pins. <paramref name="to"/>: where <see cref="BodyPoint"/> goes;
-        /// <paramref name="turn"/>: around it, since the drag began.
+        /// Moves and turns all of the body with its pins, but those that hang on a bone. <paramref name="to"/>: where
+        /// <see cref="BodyPoint"/> goes; <paramref name="turn"/>: around it, since the drag began.
         /// </summary>
         public void MoveBody(Vector3 to, Quaternion turn)
         {
-            Begin("body", "Move Body");
+            Begin("body", 0, "Move Body");
             Vector3 from = BodyPoint;
             Vector3 Go(Vector3 point) => to + turn * (point - from);
             var pins = Data.pins;
             for (int i = 0; i < 4; i++)
-                if (pins[i].on) pins[i] = new Pin { on = true, position = Go(pins[i].position), rotation = turn * pins[i].rotation };
+            {
+                if (!pins[i].on || HeldOn(i, out _, out _)) continue;
+                pins[i].position = Go(pins[i].position);
+                pins[i].rotation = turn * pins[i].rotation;
+            }
             Rig.Settle(Pose, Go(Rig.Hips.position), turn * Rig.Hips.rotation);
-            Finish(-1, -1);
+            Finish(-1, 0);
         }
 
         // ── Which way elbows and knees point ──
@@ -301,20 +432,34 @@ namespace YanK.PoseEditor
         /// </summary>
         public void SetPointing(int limb, float angle)
         {
-            Begin("point" + limb, limb < 2 ? "Elbow Direction" : "Knee Direction");
-            if (PointerOf(limb, out var was))
-            {
-                Point(limb, angle);
-                if (Stage.Symmetry && PointerOf(limb ^ 1, out var other)) Point(limb ^ 1, other.Angle - (angle - was.Angle));
-            }
+            Begin("point", limb, limb < 2 ? "Elbow Direction" : "Knee Direction");
+            if (PointerOf(limb, out var was)) Point(limb, angle, was.Angle);
             // The pins stay where they are, and the sides are done.
-            Finish(-1, -1);
+            Finish(-1, 0);
+        }
+
+        /// <summary>Turns the elbow or knee of a hand or foot that stays toward a point it is dragged to.</summary>
+        private void Swivel(int limb, Vector3 target)
+        {
+            if (!PointerOf(limb, out var was)) return;
+            var l = Humanoid.Limbs[limb];
+            // A straight limb's doesn't stick out; taken as if by a tenth of its length, it turns with the drag instead of jumping there.
+            float sticks = Mathf.Max(Vector3.Dot(was.Joint - Rig[l.Upper].position, was.Out), was.Length * 0.1f);
+            Vector3 way = was.Out * sticks + Vector3.ProjectOnPlane(target - was.Joint, was.Axis);
+            if (way.sqrMagnitude > 1e-6f) Point(limb, Solver.PointingTo(l, way), was.Angle);
+        }
+
+        /// <summary>From an angle to another, and with Symmetry the other side as far the other way round.</summary>
+        private void Point(int limb, float angle, float was)
+        {
+            Point(limb, angle);
+            if (Stage.Symmetry && PointerOf(limb ^ 1, out var other)) Point(limb ^ 1, other.Angle - (angle - was));
         }
 
         private void Point(int limb, float angle)
         {
             var l = Humanoid.Limbs[limb];
-            var pin = Data.pins[limb];
+            var pin = PinOf(limb);
             if (pin.on) Solver.Reach(Pose, l, pin.position, pin.rotation, null, angle);
             else Solver.Reach(Pose, l, Rig[l.End].position, Rig[l.End].rotation, null, angle);
         }
@@ -344,13 +489,43 @@ namespace YanK.PoseEditor
             return toes != null ? toes.position - foot.position : Vector3.forward;
         }
 
+        // ── Feet on the ground ──
+
+        /// <summary>How far a foot (limb 2 or 3) tips, in degrees: up on its toes above 0, back on its heel below, flat at 0. 0 without such a foot.</summary>
+        public float FootRoll(int limb) => limb >= 2 && Rig[Humanoid.Limbs[limb].End] != null ? Solver.FootRoll(limb - 2, out _) : 0f;
+
+        /// <summary>
+        /// Tips a foot to an angle (<see cref="FootRoll"/>) on its ball or its heel, whichever is down then; up on the toes they
+        /// stay flat. The leg follows, the hips stay.
+        /// </summary>
+        public void SetFootRoll(int limb, float degrees)
+        {
+            if (limb < 2) return;
+            Begin("foot", limb, "Tip Foot");
+            Solver.RollFoot(Pose, limb - 2, degrees);
+            Finish(limb & 1, Bit(limb));
+        }
+
+        /// <summary>Lays a foot flat on the lowest point of its sole, facing as it does; an edit of its own.</summary>
+        public void FlattenFoot(int limb)
+        {
+            if (limb < 2) return;
+            Stage.End();
+            Begin("flat", limb, "Flat Foot");
+            Solver.FlattenFoot(Pose, limb - 2);
+            Finish(limb & 1, Bit(limb));
+            Stage.End();
+        }
+
+        // ── Muscles: the sliders of the body, the neck, the head and the jaw ──
+
         public void SetMuscle(int muscle, float value)
         {
-            Begin("muscle" + muscle, "Pose");
+            Begin("muscle", muscle, "Pose");
             Solver.SetMuscle(Pose, muscle, value);
             var bone = Humanoid.BoneOf(muscle);
             if (Humanoid.IsEye(bone)) Data.aimEyes = false;
-            Finish(Humanoid.SideOf(muscle), Humanoid.LimbOf(bone));
+            Finish(Humanoid.SideOf(muscle), Bit(Humanoid.LimbOf(bone)));
         }
 
         // ── Fingers ──
@@ -367,7 +542,7 @@ namespace YanK.PoseEditor
 
         public void SetCurl(int side, int finger, float value)
         {
-            Begin("curl" + side + finger, "Finger");
+            Begin("curl", side * 5 + finger, "Finger");
             float change = value - Curl(_from, side, finger);
             for (int part = 0; part < 3; part++)
             {
@@ -386,7 +561,7 @@ namespace YanK.PoseEditor
 
         public void SetSpread(int side, float value)
         {
-            Begin("spread" + side, "Finger Spread");
+            Begin("spread", side, "Finger Spread");
             float was = 0f;
             for (int finger = 1; finger < 5; finger++) was += _from.muscles[Humanoid.FingerMuscle(side, finger, 3)] / 4f;
             for (int finger = 1; finger < 5; finger++)
@@ -400,7 +575,7 @@ namespace YanK.PoseEditor
         public void SetHand(int side, int shape)
         {
             Stage.End();
-            Begin("hand" + side, HandShapes.Names[shape]);
+            Begin("hand", side, HandShapes.Names[shape]);
             var hand = HandShapes.Get(shape);
             for (int finger = 0; finger < 5; finger++)
                 for (int part = 0; part < 4; part++)
@@ -415,69 +590,272 @@ namespace YanK.PoseEditor
         private void FingersDone(int side)
         {
             Rig.Settle(Pose, Rig.Hips.position, Rig.Hips.rotation);
-            Finish(side, -1);
+            Finish(side, 0);
         }
 
         // ── Eyes ──
 
         /// <summary>Where the eyes' target is now, or null without one.</summary>
-        public Vector3? EyePoint => Data.aimEyes ? Data.eyeTarget : (Vector3?)null;
+        public Vector3? EyePoint => !Data.aimEyes ? (Vector3?)null : LookTarget(out Vector3 point) ? point : Data.eyeTarget;
 
-        /// <summary>Whether the target is a free point, that <see cref="MoveEyeTarget"/> can move.</summary>
-        public bool CanMoveEyePoint => Data.aimEyes;
+        /// <summary>Whether the target is a free point, that <see cref="MoveEyeTarget"/> can move; not a camera, an object or another character.</summary>
+        public bool CanMoveEyePoint => Data.aimEyes && Data.eyeAim == EyeAim.Point;
 
-        public Vector2 Gaze => PoseSolver.GazeOf(Pose);
-
-        public void SetGaze(Vector2 way)
+        /// <summary>A target that moves by itself, in the avatar's space. False for a free point, and for one that is gone: the eyes stay on where it was.</summary>
+        private bool LookTarget(out Vector3 point)
         {
-            Begin("gaze", "Eyes");
-            PoseSolver.Gaze(Pose, way);
-            Rig.Settle(Pose, Rig.Hips.position, Rig.Hips.rotation);
-            Data.aimEyes = false;
-            Finish(-1, -1);
+            var data = Data;
+            point = data.eyeTarget;
+            switch (data.eyeAim)
+            {
+                case EyeAim.Camera:
+                    var view = SceneView.lastActiveSceneView;
+                    var camera = data.eyeObject != null ? data.eyeObject : view != null && view.camera != null ? view.camera.transform : null;
+                    if (camera == null) return false;
+                    point = ToAvatar(camera.position);
+                    return true;
+                case EyeAim.Object:
+                    if (data.eyeObject == null) return false;
+                    point = ToAvatar(data.eyeObject.position);
+                    return true;
+                case EyeAim.Actor:
+                    var other = Stage.Find(data.eyeActor);
+                    if (other == null || other == this || !other.Rig.IsValid) return false;
+                    point = ToAvatar(other.ToWorld(other.Solver.Look().origin));
+                    return true;
+            }
+            return false;
         }
 
-        /// <summary>A point in front of the eyes that they keep looking at, starting where they look now.</summary>
+        /// <summary>The way both eyes look: x −1 … 1 to the avatar's right, y up.</summary>
+        public Vector2 Gaze => PoseSolver.GazeOf(Pose);
+
+        /// <summary>The way one eye looks: 0 left, 1 right.</summary>
+        public Vector2 GazeOf(int side) => PoseSolver.GazeOf(Pose, side);
+
+        /// <summary>Turns both eyes, and lets go of their target.</summary>
+        public void SetGaze(Vector2 way) => SetGaze(-1, way);
+
+        /// <summary>Turns one eye (0 left, 1 right) or with −1 both, and lets go of their target.</summary>
+        public void SetGaze(int side, Vector2 way)
+        {
+            Begin("gaze", side, "Eyes");
+            if (side < 0) PoseSolver.Gaze(Pose, way);
+            else PoseSolver.Gaze(Pose, side, way);
+            Rig.Settle(Pose, Rig.Hips.position, Rig.Hips.rotation);
+            Data.aimEyes = false;
+            Finish(-1, 0);
+        }
+
+        /// <summary>A point in front of the eyes that they keep looking at, starting where they look now; false lets go of any target.</summary>
         public void SetAim(bool on)
         {
-            Stage.End();
-            Begin("aim", "Eye Target");
-            Data.aimEyes = on;
-            if (on) Data.eyeTarget = Solver.Look().GetPoint(0.6f * Rig.Scale);
-            Finish(-1, -1);
-            Stage.End();
+            Aim(on, EyeAim.Point, null, -1);
             Stage.Select(this, on ? PoseStage.EyeTarget : PoseStage.Nothing);
         }
 
-        public void MoveEyeTarget(Vector3 target)
+        /// <summary>The eyes keep looking at a camera, or with none at the Scene view's.</summary>
+        public void AimAtCamera(Camera camera = null) => Aim(true, EyeAim.Camera, camera != null ? camera.transform : null, -1);
+
+        /// <summary>The eyes keep looking at an object in the scene; another character's avatar means its eyes.</summary>
+        public void AimAt(Transform target)
         {
-            Begin("eyeTarget", "Eye Target");
-            Data.eyeTarget = target;
-            Finish(-1, -1);
+            var owner = Stage.Owner(target);
+            if (owner != null && owner != this && target == owner.Root) AimAt(owner);
+            else if (target != null) Aim(true, EyeAim.Object, target, -1);
         }
 
-        // ── Whole pose ──
+        /// <summary>The eyes keep looking into another character's.</summary>
+        public void AimAt(PoseActor other)
+        {
+            if (other != null && other != this) Aim(true, EyeAim.Actor, null, other.Id);
+        }
 
+        private void Aim(bool on, EyeAim aim, Transform target, int actor)
+        {
+            Stage.End();
+            Begin("aim", 0, "Eye Target");
+            var data = Data;
+            data.aimEyes = on;
+            data.eyeAim = aim;
+            data.eyeObject = target;
+            data.eyeActor = actor;
+            if (on && aim == EyeAim.Point) data.eyeTarget = Solver.Look().GetPoint(0.6f * Rig.Scale);
+            Finish(-1, 0);
+            Stage.End();
+        }
+
+        /// <summary>Moves the eyes' target; one that was a camera, an object or a character becomes a free point.</summary>
+        public void MoveEyeTarget(Vector3 target)
+        {
+            Begin("eyeTarget", 0, "Eye Target");
+            Data.eyeAim = EyeAim.Point;
+            Data.eyeTarget = target;
+            Finish(-1, 0);
+        }
+
+        // ── Pins ──
+
+        /// <summary>Pins a hand or foot in space, where it is, or lets go of it. One that hung on a bone leaves that either way.</summary>
         public void SetPin(int limb, bool on)
         {
             Stage.Record(on ? "Pin" : "Unpin");
-            Stage.End();
             Rig.Set(Pose);
+            Data.pins[limb] = default;
             if (on) Hold(limb);
-            else Data.pins[limb].on = false;
             Stage.Show(this);
         }
 
         /// <summary>A hand's or foot's pin as it stands now, whatever it hangs on.</summary>
-        public Pin PinOf(int limb) => Data.pins[limb];
+        public Pin PinOf(int limb)
+        {
+            var pin = Data.pins[limb];
+            if (!HeldOn(limb, out var on, out var bone)) return pin;
+            pin.position = bone.Copy.position + bone.Copy.rotation * pin.localPosition;
+            pin.rotation = (bone.Copy.rotation * pin.localRotation).normalized;
+            if (on == this) return pin;
+            pin.position = ToAvatar(on.ToWorld(pin.position));
+            pin.rotation = ToAvatar(on.ToWorld(pin.rotation)).normalized;
+            return pin;
+        }
 
-        /// <summary>What a pin hangs on: a bone of this character or of another. False for a pin in free space.</summary>
+        /// <summary>What a pin hangs on: a bone of this character or of another. False for a pin in free space, and while that character or bone is missing.</summary>
         public bool HeldOn(int limb, out PoseActor on, out Link bone)
         {
             on = null;
             bone = null;
+            var pin = Data.pins[limb];
+            if (!pin.on || !pin.held) return false;
+            on = Stage.Find(pin.actor);
+            if (on != null && on.Rig.IsValid) bone = pin.bone != HumanBodyBones.LastBone ? on.Rig.LinkOf(pin.bone) : on.Rig.Find(pin.path);
+            return bone != null;
+        }
+
+        /// <summary>
+        /// Pins a hand or foot, where it is, to a bone of another character or of this one, and it goes with that from then on.
+        /// Returns whether it can (<see cref="CanHold"/>).
+        /// </summary>
+        public bool HoldOn(int limb, PoseActor on, Link bone)
+        {
+            if (!CanHold(limb, on, bone)) return false;
+            Stage.Record("Pin To");
+            Rig.Set(Pose);
+            Data.pins[limb] = new Pin { on = true, held = true, actor = on.Id, bone = bone.Bone, path = bone.IsHuman ? null : bone.Path };
+            Hold(limb);
+            Stage.Show(this);
+            return true;
+        }
+
+        /// <summary>
+        /// Whether a hand or foot can hang on a bone. Not when that bone goes where the hand or foot does, by itself or through
+        /// other pins: neither would know where to stop.
+        /// </summary>
+        public bool CanHold(int limb, PoseActor on, Link bone)
+        {
+            if (on == null || bone == null || Stage.Find(on.Id) != on || !on.Rig.IsValid || Rig[Humanoid.Limbs[limb].End] == null) return false;
+            // An avatar that is an object under this one's skeleton is carried around by it.
+            if (on != this && on.Root.IsChildOf(Rig.LinkOf(HumanBodyBones.Hips).Source)) return false;
+            var at = on;
+            int under = on.Rig.LimbOf(bone);
+            for (int step = 0; under >= 0 && step < Stage.Actors.Count * 4; step++)
+            {
+                if (at == this && under == limb) return false;
+                if (!at.HeldOn(under, out var next, out var link)) return true;
+                at = next;
+                under = next.Rig.LimbOf(link);
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// The bones nearest to a hand or foot that it can be pinned to (<see cref="HoldOn"/>), of all characters, the nearest
+        /// first. Fingers, toes, eyes and jaws are left out.
+        /// </summary>
+        public List<PinPlace> PlacesFor(int limb, int count = 3)
+        {
+            var places = new List<PinPlace>();
+            var end = Rig[Humanoid.Limbs[limb].End];
+            if (end == null) return places;
+            Vector3 at = ToWorld(end.position);
+            var far = new float[Humanoid.BoneCount];
+            foreach (var actor in Stage.Actors)
+            {
+                if (!actor.Rig.IsValid) continue;
+                for (int b = 0; b < far.Length; b++) far[b] = float.PositiveInfinity;
+                foreach (var link in actor.Rig.Posed)
+                {
+                    if (!link.IsHuman || Humanoid.IsEye(link.Bone) || link.Bone == HumanBodyBones.Jaw) continue;
+                    Vector3 joint = actor.ToWorld(link.Copy.position);
+                    far[(int)link.Bone] = Mathf.Min(far[(int)link.Bone], (at - joint).magnitude);
+                    var above = link.Parent;
+                    while (above != null && !above.IsHuman) above = above.Parent;
+                    if (above == null) continue;
+                    // The line down to a bone belongs to the one above it.
+                    Vector3 from = actor.ToWorld(above.Copy.position), along = joint - from;
+                    float part = along.sqrMagnitude > 1e-10f ? Mathf.Clamp01(Vector3.Dot(at - from, along) / along.sqrMagnitude) : 0f;
+                    far[(int)above.Bone] = Mathf.Min(far[(int)above.Bone], (at - from - along * part).magnitude);
+                }
+                for (int b = 0; b < far.Length; b++)
+                {
+                    var bone = (HumanBodyBones)b;
+                    if (float.IsInfinity(far[b]) || Humanoid.IsFinger(bone) || bone == HumanBodyBones.LeftToes || bone == HumanBodyBones.RightToes) continue;
+                    var link = actor.Rig.LinkOf(bone);
+                    if (CanHold(limb, actor, link)) places.Add(new PinPlace { Actor = actor, Link = link, Distance = far[b] });
+                }
+            }
+            places.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+            if (places.Count > count) places.RemoveRange(count, places.Count - count);
+            return places;
+        }
+
+        // ── Its part in what others do ──
+
+        /// <summary>Whether a pin hangs on that character, or the eyes look at it.</summary>
+        internal bool DependsOn(PoseActor actor)
+        {
+            var data = Data;
+            if (data.aimEyes && data.eyeAim == EyeAim.Actor && data.eyeActor == actor.Id) return true;
+            foreach (var pin in data.pins)
+                if (pin.on && pin.held && pin.actor == actor.Id) return true;
             return false;
         }
+
+        /// <summary>Whether what a pin hangs on went elsewhere since the pin was solved, by other means than an edit: an avatar moved in the scene.</summary>
+        internal bool PinsMoved()
+        {
+            for (int limb = 0; limb < 4; limb++)
+            {
+                if (!HeldOn(limb, out _, out _)) continue;
+                Pin was = Data.pins[limb], now = PinOf(limb);
+                if ((now.position - was.position).sqrMagnitude > 1e-10f || Quaternion.Angle(now.rotation, was.rotation) > 0.05f) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Whether the eyes' target is somewhere else than when they were aimed at it.</summary>
+        internal bool EyesMoved() => Data.aimEyes && LookTarget(out Vector3 point) && (point - Data.eyeTarget).sqrMagnitude > 1e-8f;
+
+        // ── In the Scene view ──
+
+        /// <summary>No handles in the Scene view; the avatar still shows its pose.</summary>
+        public void SetHidden(bool on)
+        {
+            if (Data.hidden == on) return;
+            Stage.Record(on ? "Hide Character" : "Show Character");
+            Data.hidden = on;
+            Stage.Repaint();
+        }
+
+        /// <summary>Its handles show but can't be clicked.</summary>
+        public void SetLocked(bool on)
+        {
+            if (Data.locked == on) return;
+            Stage.Record(on ? "Lock Character" : "Unlock Character");
+            Data.locked = on;
+            Stage.Repaint();
+        }
+
+        // ── Whole pose ──
 
         /// <summary>Left ↔ right.</summary>
         public void Mirror()
@@ -492,8 +870,15 @@ namespace YanK.PoseEditor
                 // Mecanim's centre of mass isn't quite in the middle; the hips are.
                 Rig.Settle(Pose, new Vector3(-hips.x, hips.y, hips.z), Rig.Hips.rotation);
                 var pins = Data.pins;
-                (pins[0].on, pins[1].on) = (pins[1].on, pins[0].on);
-                (pins[2].on, pins[3].on) = (pins[3].on, pins[2].on);
+                (pins[0], pins[1]) = (pins[1], pins[0]);
+                (pins[2], pins[3]) = (pins[3], pins[2]);
+                for (int i = 0; i < 4; i++)
+                {
+                    // What hung on this character's own left now hangs on its right.
+                    if (!HeldOn(i, out var on, out var bone) || on != this || !(Rig.PartnerOf(bone) is Link partner)) continue;
+                    pins[i].bone = partner.Bone;
+                    pins[i].path = partner.IsHuman ? null : partner.Path;
+                }
                 Data.eyeTarget.x = -Data.eyeTarget.x;
             });
         }
@@ -557,26 +942,37 @@ namespace YanK.PoseEditor
             });
         }
 
-        /// <summary>Lowers or lifts the avatar until its lowest sole is on the ground (the avatar's own height 0).</summary>
+        /// <summary>
+        /// Lowers or lifts the avatar until its lowest sole is on the ground (the avatar's own height 0). What holds on to
+        /// another character keeps its hold.
+        /// </summary>
         public void Ground()
         {
+            int free = kLimbs;
+            for (int i = 0; i < 4; i++)
+                if (HeldOn(i, out var on, out _) && on != this) free &= ~Bit(i);
             Whole("Ground", () =>
             {
                 Rig.Set(Pose);
                 Rig.Settle(Pose, Rig.Hips.position + Vector3.down * Rig.LowestSole(), Rig.Hips.rotation);
-            });
+            }, free);
         }
 
-        /// <summary>An edit of the whole pose: the pins go along with it. <paramref name="edit"/> leaves the copy in the new pose.</summary>
-        private void Whole(string name, Action edit)
+        /// <summary>
+        /// An edit of the whole pose: the pins go along with it, or only those of the limbs in <paramref name="moved"/>.
+        /// <paramref name="edit"/> leaves the copy in the new pose.
+        /// </summary>
+        private void Whole(string name, Action edit, int moved = kLimbs)
         {
             Stage.Record(name);
-            Stage.End();
+            Remember();
+            MeasureLean();
             edit();
-            HoldAll();
-            if (Data.aimEyes) Solver.Aim(Pose, Data.eyeTarget);
+            Prepare(-1, moved);
+            SolvePins();
+            SolveEyes();
             Data.edited = true;
-            Stage.Show(this);
+            Stage.ShowWithFollowers(this);
         }
 
         private static bool In(int muscle, Region region)

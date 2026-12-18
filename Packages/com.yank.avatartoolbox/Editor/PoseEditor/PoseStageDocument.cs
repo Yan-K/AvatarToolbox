@@ -4,6 +4,19 @@ using UnityEngine;
 
 namespace YanK.PoseEditor
 {
+    /// <summary>What the eyes' target is.</summary>
+    internal enum EyeAim
+    {
+        /// <summary>A point of the avatar's space, with a handle of its own.</summary>
+        Point,
+        /// <summary>The Scene view's camera, or the one given.</summary>
+        Camera,
+        /// <summary>An object in the scene.</summary>
+        Object,
+        /// <summary>Another character's eyes.</summary>
+        Actor,
+    }
+
     /// <summary>One character of the stage: its avatar, its pose and where the pose came from.</summary>
     [Serializable]
     internal sealed class PoseActorData
@@ -25,8 +38,13 @@ namespace YanK.PoseEditor
         /// <summary>Left and right hand, left and right foot (<see cref="Humanoid.Limbs"/>).</summary>
         public Pin[] pins = new Pin[4];
         public bool aimEyes;
-        /// <summary>What the eyes look at, in the avatar's space.</summary>
+        /// <summary>What the eyes look at, in the avatar's space. Of a target that moves by itself: where it was last.</summary>
         public Vector3 eyeTarget;
+        public EyeAim eyeAim;
+        /// <summary>The camera or object of <see cref="eyeAim"/>; no camera: the Scene view's.</summary>
+        public Transform eyeObject;
+        /// <summary>The id of the character of <see cref="eyeAim"/>.</summary>
+        public int eyeActor;
         /// <summary>Changed since it was loaded or saved.</summary>
         public bool edited;
         /// <summary>No handles in the Scene view; the avatar itself still shows its pose.</summary>
@@ -83,11 +101,17 @@ namespace YanK.PoseEditor
             return data;
         }
 
-        /// <summary>Puts a character in another's place.</summary>
+        /// <summary>Puts a character in another's place. What hangs on the last one, or looks at it, goes over to the next.</summary>
         public void Replace(PoseActorData last, PoseActorData next)
         {
             actors[actors.IndexOf(last)] = next;
             active = next.id;
+            foreach (var data in actors)
+            {
+                for (int i = 0; i < data.pins.Length; i++)
+                    if (data.pins[i].held && data.pins[i].actor == last.id) data.pins[i].actor = next.id;
+                if (data.eyeActor == last.id) data.eyeActor = next.id;
+            }
         }
     }
 }

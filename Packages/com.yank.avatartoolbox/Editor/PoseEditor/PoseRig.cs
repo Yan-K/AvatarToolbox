@@ -49,7 +49,9 @@ namespace YanK.PoseEditor
         private readonly Quaternion[] _axes = new Quaternion[Humanoid.BoneCount];
         private readonly Vector3[] _eyeForward = new Vector3[2];
         private readonly Vector3[] _soles = new Vector3[4];
-        private readonly Vector3[] _home = new Vector3[4], _homeSide = new Vector3[4];
+        private readonly Vector3[] _balls = new Vector3[2], _footWay = new Vector3[2];
+        private readonly Quaternion[] _footFlat = new Quaternion[2], _toesFlat = new Quaternion[2];
+        private readonly Vector3[] _home = new Vector3[4], _homeSide = new Vector3[4], _shoulderWay = new Vector3[2];
         private readonly Dictionary<string, Link> _byPath = new Dictionary<string, Link>(StringComparer.Ordinal);
         private readonly HumanPoseHandler _handler;
         private readonly List<Link> _turned = new List<Link>();
@@ -382,7 +384,30 @@ namespace YanK.PoseEditor
                 var t = this[kSoleBones[i]];
                 if (t != null) _soles[i] = Quaternion.Inverse(t.rotation) * new Vector3(0f, -t.position.y, 0f);
             }
+            for (int side = 0; side < 2; side++)
+            {
+                Transform foot = this[kSoleBones[side]], toes = this[kSoleBones[side + 2]];
+                if (foot == null) continue;
+                Vector3 under = new Vector3(foot.position.x, 0f, foot.position.z);
+                // Without toes the ball is a guess, from the height of the ankle.
+                Vector3 ball = toes != null ? new Vector3(toes.position.x, 0f, toes.position.z) : under + Vector3.forward * Mathf.Abs(foot.position.y) * 1.5f;
+                Vector3 way = ball - under;
+                _balls[side] = Quaternion.Inverse(foot.rotation) * (ball - foot.position);
+                _footWay[side] = way.sqrMagnitude > 1e-6f ? way.normalized : Vector3.forward;
+                _footFlat[side] = foot.rotation;
+                _toesFlat[side] = toes != null ? Quaternion.Inverse(foot.rotation) * toes.rotation : Quaternion.identity;
+            }
         }
+
+        // Feet (side 0 left, 1 right) as they stand on the ground in the T-pose, which high heels do with their soles on a slope.
+
+        /// <summary>The sole's points a foot tips on, from the ankle in the foot's own space: under the ankle, and under the toes' joint.</summary>
+        public Vector3 HeelOf(int side) => _soles[side];
+        public Vector3 BallOf(int side) => _balls[side];
+        /// <summary>The foot's rotation flat on the ground, the way it points then, and the toes' rotation in the foot's space.</summary>
+        public Quaternion FootFlat(int side) => _footFlat[side];
+        public Vector3 FootWay(int side) => _footWay[side];
+        public Quaternion ToesFlat(int side) => _toesFlat[side];
 
         private static readonly HumanBodyBones[] kSoleBones =
             { HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot, HumanBodyBones.LeftToes, HumanBodyBones.RightToes };
@@ -412,8 +437,13 @@ namespace YanK.PoseEditor
                 Vector3 way = (limb.Leg ? new Vector3(0f, -1f, 0.3f) : new Vector3(0.6f * out_, -0.3f, 0.75f)).normalized;
                 _home[limb.Index] = toAbove * way;
                 _homeSide[limb.Index] = toAbove * Vector3.Cross(way, limb.Leg ? Vector3.forward : Vector3.up).normalized;
+                var shoulder = limb.Leg ? null : this[limb.Index == 0 ? HumanBodyBones.LeftShoulder : HumanBodyBones.RightShoulder];
+                if (shoulder != null) _shoulderWay[limb.Index] = (Quaternion.Inverse(shoulder.parent.rotation) * (this[limb.Upper].position - shoulder.position)).normalized;
             }
         }
+
+        /// <summary>The way a collarbone (side 0 left, 1 right) points in the T-pose, in the chest's space.</summary>
+        public Vector3 ShoulderWay(int side) => _shoulderWay[side];
 
         /// <summary>
         /// A direction across <paramref name="way"/> (from a limb's root to its end) that depends on nothing but that way: an
@@ -452,6 +482,84 @@ namespace YanK.PoseEditor
             return values;
         }
 
+        // ── What belongs together ──
+
+        /// <summary>
+        /// The limb that takes a link along when its hand or foot is solved anew, or −1: its own bones, its fingers or toes,
+        /// the collarbone and all that hangs on them.
+        /// </summary>
+        public int LimbOf(Link link)
+        {
+            while (link != null && !link.IsHuman) link = link.Parent;
+            if (link == null) return -1;
+            if (Humanoid.IsFinger(link.Bone)) return Humanoid.SideOf(link.Bone);
+            if (link.Bone == HumanBodyBones.LeftShoulder) return 0;
+            if (link.Bone == HumanBodyBones.RightShoulder) return 1;
+            return Humanoid.LimbOf(link.Bone);
+        }
+
+        private static readonly HumanBodyBones[][] kChains =
+        {
+            new[] { HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.UpperChest },
+            new[] { HumanBodyBones.Neck, HumanBodyBones.Head },
+            new[] { HumanBodyBones.LeftShoulder, HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand },
+            new[] { HumanBodyBones.RightShoulder, HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand },
+            new[] { HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot, HumanBodyBones.LeftToes },
+            new[] { HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot, HumanBodyBones.RightToes },
+            new[] { HumanBodyBones.LeftEye, HumanBodyBones.RightEye },
+        };
+
+        /// <summary>The links of the chain one is part of: the spine, an arm, a leg, a finger, a strand or a tail. The one asked for comes last.</summary>
+        public List<int> ChainOf(Link link)
+        {
+            var chain = new List<int>();
+            void Add(Link each)
+            {
+                if (each != null && each != link) chain.Add(each.Index);
+            }
+            if (!link.IsHuman)
+            {
+                var top = link;
+                while (top.Parent != null && !top.Parent.IsHuman && Next(top.Parent) == top) top = top.Parent;
+                for (var l = top; l != null; l = Next(l)) Add(l);
+            }
+            else if (Humanoid.IsFinger(link.Bone))
+            {
+                int joint = ((int)link.Bone - (int)HumanBodyBones.LeftThumbProximal) % 3;
+                for (int j = 0; j < 3; j++) Add(LinkOf(link.Bone - joint + j));
+            }
+            else
+                foreach (var bones in kChains)
+                    if (Array.IndexOf(bones, link.Bone) >= 0)
+                        foreach (var bone in bones) Add(LinkOf(bone));
+            chain.Add(link.Index);
+            return chain;
+        }
+
+        /// <summary>The extra bone a strand goes on with: where it branches the longest way, or none when several are as long and each is a strand of its own.</summary>
+        private Link Next(Link link)
+        {
+            Link next = null;
+            int longest = 0;
+            foreach (var extra in Extras)
+            {
+                if (extra.Parent != link) continue;
+                int length = LengthFrom(extra);
+                if (length < longest) continue;
+                next = length > longest ? extra : null;
+                longest = length;
+            }
+            return next;
+        }
+
+        private int LengthFrom(Link link)
+        {
+            int length = 0;
+            foreach (var extra in Extras)
+                if (extra.Parent == link) length = Mathf.Max(length, LengthFrom(extra));
+            return length + 1;
+        }
+
         // ── Extra bones ──
 
         private static readonly string[][] kSides =
@@ -460,8 +568,10 @@ namespace YanK.PoseEditor
             new[] { "L_", "R_" },
         };
 
-        private Link PartnerOf(Link link)
+        /// <summary>The bone on the other side, or null.</summary>
+        public Link PartnerOf(Link link)
         {
+            if (link.IsHuman) return Enum.TryParse(Humanoid.Swap(link.Bone.ToString()), out HumanBodyBones bone) && bone != link.Bone ? LinkOf(bone) : null;
             foreach (var pair in kSides)
                 for (int side = 0; side < 2; side++)
                 {

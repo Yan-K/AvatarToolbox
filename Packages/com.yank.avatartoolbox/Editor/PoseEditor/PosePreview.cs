@@ -27,6 +27,8 @@ namespace YanK.PoseEditor
 
         private AnimationModeDriver _driver;
         private readonly Dictionary<PoseRig, Held> _held = new Dictionary<PoseRig, Held>();
+        /// <summary>What avatars that were deleted meanwhile stood like. Undoing that may bring them back in the pose they were deleted in.</summary>
+        private readonly Dictionary<PoseRig, Held> _deleted = new Dictionary<PoseRig, Held>();
 
         private Held Of(PoseRig rig)
         {
@@ -82,30 +84,50 @@ namespace YanK.PoseEditor
         /// </summary>
         public bool Drop(PoseRig rig)
         {
-            if (!_held.ContainsKey(rig)) return false;
+            if (!_held.TryGetValue(rig, out var held)) return false;
+            if (rig.Animator == null)
+            {
+                _held.Remove(rig);
+                _deleted[rig] = held;
+                return false;
+            }
             bool active = IsActive;
             Stop();
             return active && Start();
         }
 
+        /// <summary>An avatar that was deleted while it was posed is here again: it stands as before the preview.</summary>
+        public void GiveBack(Animator animator)
+        {
+            foreach (var rig in _deleted.Keys)
+            {
+                if (rig.Animator != animator) continue;
+                PutBack(_deleted[rig]);
+                _deleted.Remove(rig);
+                return;
+            }
+        }
+
         /// <summary>AnimationMode has done this already, unless something else sampled in it meanwhile.</summary>
         private void PutBack()
         {
-            foreach (var held in _held.Values)
+            foreach (var held in _held.Values) PutBack(held);
+        }
+
+        private static void PutBack(Held held)
+        {
+            foreach (var pair in held.Links)
             {
-                foreach (var pair in held.Links)
-                {
-                    var source = pair.Key.Source;
-                    var (position, rotation) = pair.Value;
-                    if (source == null || source.localPosition.Equals(position) && source.localRotation.Equals(rotation)) continue;
-                    source.localPosition = position;
-                    source.localRotation = rotation;
-                }
-                foreach (var pair in held.Shapes)
-                {
-                    var (renderer, index) = pair.Key;
-                    if (renderer != null && renderer.GetBlendShapeWeight(index) != pair.Value) renderer.SetBlendShapeWeight(index, pair.Value);
-                }
+                var source = pair.Key.Source;
+                var (position, rotation) = pair.Value;
+                if (source == null || source.localPosition.Equals(position) && source.localRotation.Equals(rotation)) continue;
+                source.localPosition = position;
+                source.localRotation = rotation;
+            }
+            foreach (var pair in held.Shapes)
+            {
+                var (renderer, index) = pair.Key;
+                if (renderer != null && renderer.GetBlendShapeWeight(index) != pair.Value) renderer.SetBlendShapeWeight(index, pair.Value);
             }
         }
 

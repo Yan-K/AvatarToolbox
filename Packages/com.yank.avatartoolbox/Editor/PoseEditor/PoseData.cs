@@ -79,12 +79,27 @@ namespace YanK.PoseEditor
         public string Shape => !isObject && property.StartsWith(kShape, StringComparison.Ordinal) ? property.Substring(kShape.Length) : null;
     }
 
-    /// <summary>A hand or foot that stays where it is (in the avatar's space) while the rest of the body moves.</summary>
+    /// <summary>
+    /// A hand or foot that stays where it is while the rest of the body moves: at a point of the avatar's space, or on a bone
+    /// of a character, its own or another one, with which it then goes.
+    /// </summary>
     [Serializable]
     internal struct Pin
     {
         public bool on;
+        /// <summary>In the avatar's space. On a bone: where that had it the last time; <see cref="PoseActor.PinOf"/> tells where it is now.</summary>
         public Vector3 position;
         public Quaternion rotation;
+        /// <summary>On a bone of the character <see cref="actor"/>: the humanoid one, or with LastBone the one at <see cref="path"/>.</summary>
+        public bool held;
+        public int actor;
+        public HumanBodyBones bone;
+        public string path;
+        /// <summary>From that bone, in metres of its avatar's space.</summary>
+        public Vector3 localPosition;
+        public Quaternion localRotation;
+
+        /// <summary>The same pin, let go of the bone: it stays where it was last.</summary>
+        public Pin Free() => new Pin { on = on, position = position, rotation = rotation };
     }
 }

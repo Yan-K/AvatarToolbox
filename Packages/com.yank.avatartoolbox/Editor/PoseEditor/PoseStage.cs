@@ -23,13 +23,24 @@ namespace YanK.PoseEditor
         public readonly PosePreview Preview = new PosePreview();
         private readonly List<PoseActor> _actors = new List<PoseActor>();
         private readonly List<int> _selection = new List<int>();
-        private string _edit;
+        /// <summary>The characters the edit under way changes, the one edited first (<see cref="Touch"/>).</summary>
+        private readonly List<PoseActor> _touched = new List<PoseActor>();
+        private string _act, _name;
+        private int _part;
         private PoseActor _editing;
         private int _group;
         private bool _limits;
+        /// <summary>Avatars are being moved in the scene: the characters remember the poses they had before.</summary>
+        private bool _carried;
 
         /// <summary>Left and right move together.</summary>
         public bool Symmetry;
+
+        /// <summary>Dragging the knee of a pinned foot takes the hips along: the character crouches. Off, the knee only turns, like an elbow.</summary>
+        public bool HipsFollow = true;
+
+        /// <summary>How far the collarbones go along with their hands: 0 not at all … 1.</summary>
+        public float ShouldersFollow = 0f;
 
         /// <summary>Keeps what is edited within the avatars' muscle limits.</summary>
         public bool Limits
@@ -75,14 +86,18 @@ namespace YanK.PoseEditor
 
         public PoseActor Find(int id) => _actors.Find(a => a.Id == id);
 
-        /// <summary>The character a transform in the scene belongs to, or null.</summary>
+        /// <summary>The character a transform in the scene belongs to, or null. Of an avatar inside another one's, its own.</summary>
         public PoseActor Owner(Transform transform)
         {
+            PoseActor owner = null;
             if (transform == null) return null;
-            return _actors.Find(a => a.Rig.Animator != null && transform.IsChildOf(a.Rig.Animator.transform));
+            foreach (var actor in _actors)
+                if (actor.Rig.Animator != null && transform.IsChildOf(actor.Rig.Animator.transform)
+                    && (owner == null || actor.Rig.Animator.transform.IsChildOf(owner.Rig.Animator.transform))) owner = actor;
+            return owner;
         }
 
-        /// <summary>False once an avatar is gone.</summary>
+        /// <summary>False once an avatar is gone, until <see cref="Tick"/> has dropped it; and without any left.</summary>
         public bool IsValid => _actors.Count > 0 && _actors.TrueForAll(a => a.Rig.IsValid);
 
         /// <summary>Adds an avatar as it stands in the scene and works on it. Null, and <see cref="Error"/>, when it can't be posed or is here already.</summary>
@@ -96,19 +111,91 @@ namespace YanK.PoseEditor
             return Find(id);
         }
 
+        /// <summary>Adds several avatars in one Undo step; the last one becomes the active one. Returns how many it added; <see cref="Error"/>: what was wrong with the first that can't be posed.</summary>
+        public int Add(IEnumerable<Animator> animators)
+        {
+            int added = 0;
+            string error = null;
+            foreach (var animator in animators)
+                if (Add(animator) != null) added++;
+                else error = error ?? Error;
+            Error = error;
+            return added;
+        }
+
         /// <summary>Takes a character off the stage; its avatar stands as in the scene again.</summary>
-        public void Remove(PoseActor actor)
+        public void Remove(PoseActor actor) => Remove(actor.Id);
+
+        /// <summary>The same by its id, also for one whose avatar is gone. What hung on it stays where it is, and so do eyes that looked at it.</summary>
+        public void Remove(int id)
         {
             Record("Remove Character");
-            Doc.actors.RemoveAll(d => d.id == actor.Id);
+            foreach (var data in Doc.actors)
+            {
+                for (int i = 0; i < data.pins.Length; i++)
+                    if (data.pins[i].held && data.pins[i].actor == id) data.pins[i] = (Find(data.id)?.PinOf(i) ?? data.pins[i]).Free();
+                if (data.eyeAim == EyeAim.Actor && data.eyeActor == id) data.eyeAim = EyeAim.Point;
+            }
+            Doc.actors.RemoveAll(d => d.id == id);
             Sync();
         }
 
+        /// <summary>Hides the handles of all characters but one; when they are hidden already, shows them all.</summary>
+        public void ShowOnly(PoseActor actor)
+        {
+            bool alone = !actor.Data.hidden && Doc.actors.TrueForAll(d => d.id == actor.Id || d.hidden);
+            Record(alone ? "Show Characters" : "Show Only One Character");
+            foreach (var data in Doc.actors) data.hidden = !alone && data.id != actor.Id;
+            Repaint();
+        }
+
         /// <summary>
-        /// Once per editor update while Edit is on: for what changes without an edit (an avatar moved in the scene, a camera the
-        /// eyes follow). So far nothing does.
+        /// Once per editor update while Edit is on, for what changes without an edit: avatars deleted or moved in the scene, and
+        /// cameras, objects and characters the eyes follow.
         /// </summary>
-        public void Tick() { }
+        public void Tick()
+        {
+            // The character stays in the document: undoing the deletion brings it back with its pose.
+            foreach (var actor in _actors)
+                if (!actor.Rig.IsValid)
+                {
+                    Sync();
+                    break;
+                }
+            if (_actors.Count == 0 || !Preview.IsActive || IsDragging) return;
+
+            _touched.Clear();
+            foreach (var actor in _actors)
+                if (actor.PinsMoved()) _touched.Add(actor);
+            if (_touched.Count > 0)
+            {
+                // Worked out from the poses before the avatars were moved, each time: moved back, all is as it was.
+                if (!_carried)
+                {
+                    End();
+                    foreach (var actor in _actors) actor.Remember();
+                    _carried = true;
+                }
+                TouchFollowers();
+                foreach (var actor in _touched) actor.Recall();
+                foreach (var actor in _touched) actor.Prepare(-1, 0);
+                Solve();
+                ShowTouched();
+                return;
+            }
+            bool looked = false;
+            foreach (var actor in _actors)
+            {
+                if (!actor.EyesMoved()) continue;
+                actor.SolveEyes();
+                Preview.Show(actor.Rig, actor.Pose);
+                looked = true;
+            }
+            if (looked) Repaint();
+        }
+
+        /// <summary>A handle of the stage is being dragged: the pose belongs to that edit.</summary>
+        private bool IsDragging => _act != null && _group == Undo.GetCurrentGroup() && GUIUtility.hotControl != 0;
 
         /// <summary>Works on another character. What was selected belonged to the last one.</summary>
         public void Activate(PoseActor actor) => Select(actor, Nothing);
@@ -118,7 +205,7 @@ namespace YanK.PoseEditor
         {
             var was = Active;
             bool changed = Match();
-            if (was != Active) ClearSelection();
+            if (was != Active || Primary == EyeTarget && !Active.Data.aimEyes) ClearSelection();
             Refresh();
             if (changed || was != Active) ActorsChanged?.Invoke();
         }
@@ -141,6 +228,7 @@ namespace YanK.PoseEditor
             foreach (var data in Doc.actors)
             {
                 if (Find(data.id) != null) continue;
+                if (data.animator != null) Preview.GiveBack(data.animator);
                 var rig = PoseRig.Create(data.animator, out string error);
                 Error = Error ?? error;
                 if (rig == null) continue;
@@ -150,6 +238,8 @@ namespace YanK.PoseEditor
                 changed = true;
             }
             _actors.Sort((a, b) => Doc.actors.IndexOf(a.Data).CompareTo(Doc.actors.IndexOf(b.Data)));
+            // One without an avatar can't be worked on; the window shows the one that is.
+            if (_actors.Count > 0) Doc.active = Active.Id;
             return changed;
         }
 
@@ -193,8 +283,12 @@ namespace YanK.PoseEditor
             Put(actor, next);
         }
 
-        /// <summary>Selects all of the chain a joint is part of (a double click).</summary>
-        public void SelectChain(PoseActor actor, int index) => Select(actor, index);
+        /// <summary>Selects all of the chain a joint is part of (a double click): the spine, an arm, a leg, a finger, a strand. The joint itself stays the primary one.</summary>
+        public void SelectChain(PoseActor actor, int index)
+        {
+            if (index >= 0 && index < actor.Rig.Links.Count) Select(actor, actor.Rig.ChainOf(actor.Rig.Links[index]));
+            else Select(actor, index);
+        }
 
         public void ClearSelection() => Put(null, new List<int>());
 
@@ -215,42 +309,90 @@ namespace YanK.PoseEditor
 
         // ── The frame around an edit ──
 
-        /// <summary>One Undo step covers the whole document.</summary>
-        internal void Record(string name) => Undo.RegisterCompleteObjectUndo(Doc, name);
+        /// <summary>Before any change of the document: an edit of its own, with one Undo step for the whole document.</summary>
+        internal void Record(string name)
+        {
+            End();
+            _carried = false;
+            Undo.RegisterCompleteObjectUndo(Doc, name);
+        }
+
+        /// <summary>Whether this is still the edit that was started last: the same thing done to the same part, with the mouse down all the while.</summary>
+        internal bool GoesOn(PoseActor actor, string act, int part) => _act == act && _part == part && _editing == actor && _group == Undo.GetCurrentGroup();
+
+        /// <summary>Starts an edit and its Undo step.</summary>
+        internal void Start(PoseActor actor, string act, int part, string name)
+        {
+            foreach (var each in _actors) each.Remember();
+            // A group of its own, for Cancel to take back nothing else.
+            Undo.IncrementCurrentGroup();
+            Record(name);
+            _act = act;
+            _name = name;
+            _part = part;
+            _editing = actor;
+            _group = Undo.GetCurrentGroup();
+        }
+
+        /// <summary>All that an edit of the character can change stands as it did at the start.</summary>
+        internal void FromStart(PoseActor actor)
+        {
+            Touch(actor);
+            foreach (var each in _touched) each.Recall();
+        }
+
+        /// <summary>The next change is a new edit, whatever it is. The Scene handles call it when the mouse is let go.</summary>
+        public void End() => _act = null;
 
         /// <summary>
-        /// Starts an edit, or goes on with it: the same <paramref name="key"/> while the mouse stays down is one edit and one
-        /// Undo step. All it can change stands as it did at the start.
+        /// Takes back the edit under way (Esc while dragging), as if it had never begun: the poses, the pins, the eyes' target
+        /// and whether anything is unsaved, with no Undo step left. Does nothing without one.
         /// </summary>
-        internal void Begin(PoseActor actor, string key, string name)
+        public void Cancel()
         {
-            if (_edit != key || _editing != actor || _group != Undo.GetCurrentGroup())
-            {
-                _edit = key;
-                _editing = actor;
-                foreach (var each in _actors) each.Remember();
-                Record(name);
-                _group = Undo.GetCurrentGroup();
-            }
-            foreach (var each in Touched(actor)) each.Recall();
+            if (_act == null) return;
+            End();
+            // Not only the current group: a key pressed starts another one. The last step has another name when something else
+            // was changed since; that isn't ours to take back, so then the step stays, without effect.
+            if (Undo.GetCurrentGroupName() == _name) Undo.RevertAllDownToGroup(_group);
+            foreach (var actor in _actors) actor.TakeBack();
+            Sync();
         }
 
-        /// <summary>The next change is a new edit, whatever its key. The Scene handles call it when the mouse is let go.</summary>
-        public void End() => _edit = null;
-
-        /// <summary>What follows from an edit of a character, then all of it is shown. The arguments are those of <see cref="PoseActor.Resolve"/>.</summary>
+        /// <summary>What follows from an edit of a character, then all of it is shown. The arguments are those of <see cref="PoseActor.Prepare"/>.</summary>
         internal void Finish(PoseActor actor, int side, int moved)
         {
-            foreach (var each in Touched(actor))
-                if (each == actor) each.Resolve(Symmetry ? side : -1, moved);
-                else each.Resolve(-1, -1);
-            Show(actor);
+            foreach (var each in _touched)
+                if (each == actor) each.Prepare(Symmetry ? side : -1, moved);
+                else each.Prepare(-1, 0);
+            Solve();
+            ShowTouched();
         }
 
-        /// <summary>The characters an edit of one changes, itself first. So far nothing ties one to another.</summary>
-        private IEnumerable<PoseActor> Touched(PoseActor actor)
+        /// <summary>The pins and eyes of all characters touched. Each pin sees to it that what it hangs on is solved before it; heads stay where they are, so the eyes come last.</summary>
+        private void Solve()
         {
-            yield return actor;
+            foreach (var actor in _touched) actor.SolvePins();
+            foreach (var actor in _touched)
+            {
+                actor.SolveEyes();
+                actor.Data.edited = true;
+            }
+        }
+
+        /// <summary>Lists the characters an edit of one changes, itself first: those with a hand or foot on it, or their eyes, and those that hang on them.</summary>
+        private void Touch(PoseActor actor)
+        {
+            _touched.Clear();
+            _touched.Add(actor);
+            TouchFollowers();
+        }
+
+        private void TouchFollowers()
+        {
+            for (int i = 0; i < _touched.Count; i++)
+                foreach (var other in _actors)
+                    if (!_touched.Contains(other) && other.DependsOn(_touched[i])) _touched.Add(other);
         }
 
         // ── Showing ──
@@ -259,16 +401,18 @@ namespace YanK.PoseEditor
         public void Refresh()
         {
             End();
+            _carried = false;
             foreach (var actor in _actors) Restore(actor);
             Repaint();
         }
 
-        /// <summary>The same for one character.</summary>
+        /// <summary>The same for one character, and what hangs on it.</summary>
         internal void Refresh(PoseActor actor)
         {
             End();
+            _carried = false;
             Restore(actor);
-            Repaint();
+            ShowWithFollowers(actor);
         }
 
         private void Restore(PoseActor actor)
@@ -278,14 +422,34 @@ namespace YanK.PoseEditor
             Preview.Show(actor.Rig, actor.Pose);
         }
 
-        /// <summary>Puts a character's pose, and those it changed with it, on the avatars, and tells the window.</summary>
+        /// <summary>Puts a character's pose on its avatar, and tells the window.</summary>
         internal void Show(PoseActor actor)
         {
-            foreach (var each in Touched(actor)) Preview.Show(each.Rig, each.Pose);
+            Preview.Show(actor.Rig, actor.Pose);
             Repaint();
         }
 
-        private void Repaint()
+        /// <summary>The same, after those that hang on the character or look at it have gone along with its new pose.</summary>
+        internal void ShowWithFollowers(PoseActor actor)
+        {
+            Touch(actor);
+            for (int i = 1; i < _touched.Count; i++) _touched[i].PrepareToFollow();
+            for (int i = 1; i < _touched.Count; i++) _touched[i].SolvePins();
+            for (int i = 1; i < _touched.Count; i++)
+            {
+                _touched[i].SolveEyes();
+                _touched[i].Data.edited = true;
+            }
+            ShowTouched();
+        }
+
+        private void ShowTouched()
+        {
+            foreach (var actor in _touched) Preview.Show(actor.Rig, actor.Pose);
+            Repaint();
+        }
+
+        internal void Repaint()
         {
             // The meshes are skinned once a frame, and the editor has no frames of its own.
             EditorApplication.QueuePlayerLoopUpdate();

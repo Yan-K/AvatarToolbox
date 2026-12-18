@@ -136,6 +136,43 @@ namespace YanK.PoseEditor
             return AngleAround(_rig.Across(limb, way), Vector3.Cross(direction, way), way);
         }
 
+        /// <summary>
+        /// Draws the elbow or knee of a free hand or foot to a point: the upper bone points there, and the hand or foot goes along
+        /// only as far as the lower one needs, keeping its direction. Works on a straight limb too, which then bends.
+        /// </summary>
+        public void Draw(PoseData pose, Limb limb, Vector3 target)
+        {
+            Transform upper = _rig[limb.Upper], lower = _rig[limb.Lower], end = _rig[limb.End];
+            if (upper == null || lower == null || end == null) return;
+            Vector3 way = target - upper.position;
+            if (way.sqrMagnitude < 1e-8f) return;
+            Vector3 joint = upper.position + way.normalized * (lower.position - upper.position).magnitude, on = end.position - joint;
+            // Where it is already: a straight limb would only roll to a way of no meaning.
+            if ((joint - lower.position).sqrMagnitude < 1e-10f) return;
+            if (on.sqrMagnitude < 1e-8f) on = end.position - lower.position;
+            Reach(pose, limb, joint + on.normalized * (end.position - lower.position).magnitude, end.rotation, joint);
+        }
+
+        /// <summary>
+        /// Draws the knee of a foot that stays to a point: the shin points there from the foot, and the hips go as little as the
+        /// thigh needs to reach it. <paramref name="level"/>: the hips stay in the body's middle, for both legs doing the same.
+        /// </summary>
+        public void Crouch(PoseData pose, Limb limb, Vector3 target, bool level)
+        {
+            Transform upper = _rig[limb.Upper], lower = _rig[limb.Lower], end = _rig[limb.End];
+            if (upper == null || lower == null || end == null) return;
+            Vector3 foot = end.position, way = target - foot;
+            if (way.sqrMagnitude < 1e-8f) return;
+            float thigh = (lower.position - upper.position).magnitude;
+            Vector3 joint = foot + way.normalized * (lower.position - foot).magnitude, root = upper.position - joint;
+            Vector3 aside = level ? Vector3.Project(root, pose.bodyRotation * Vector3.right) : Vector3.zero, ahead = root - aside;
+            float left = thigh * thigh - aside.sqrMagnitude;
+            // Too far aside for the middle: then they leave it.
+            root = left > 0f && ahead.sqrMagnitude > 1e-8f ? aside + ahead.normalized * Mathf.Sqrt(left) : root.normalized * thigh;
+            MoveHips(pose, _rig.Hips.position + joint + root - upper.position, _rig.Hips.rotation);
+            Reach(pose, limb, foot, end.rotation, joint);
+        }
+
         /// <summary>The axis an elbow or knee bends on, found by bending it: a straight limb doesn't show it, and it is seldom quite square to the two bones.</summary>
         private Vector3 Hinge(PoseData pose, Limb limb)
         {
@@ -161,7 +198,7 @@ namespace YanK.PoseEditor
             return from.sqrMagnitude > 1e-9f && to.sqrMagnitude > 1e-9f ? Vector3.SignedAngle(from, to, axis) : 0f;
         }
 
-        // ── Torso, shoulders, fingers: bending muscles toward a target ──
+        // ── Torso and shoulders: bending muscles toward a target ──
 
         /// <summary>Bends the spine up to <paramref name="bone"/> so it goes to the target; the head keeps its direction when it is the one moved.</summary>
         public void BendTorso(PoseData pose, HumanBodyBones bone, Vector3 target)
@@ -183,14 +220,116 @@ namespace YanK.PoseEditor
             _rig.Commit(pose, MusclesFor(bone), Limit);
         }
 
+        private static readonly HumanBodyBones[] kShoulders = { HumanBodyBones.LeftShoulder, HumanBodyBones.RightShoulder };
+        private static readonly int[][][] s_shoulders = Array.ConvertAll(kShoulders, b => Array.ConvertAll(Humanoid.MusclesOf(b), m => new[] { m }));
+
         /// <summary>Lifts or pulls the collarbone so the upper arm's joint goes to the target.</summary>
         public void MoveShoulder(PoseData pose, int side, Vector3 target)
         {
-            var shoulder = side == 0 ? HumanBodyBones.LeftShoulder : HumanBodyBones.RightShoulder;
-            var arm = Humanoid.Limbs[side].Upper;
-            if (_rig[shoulder] == null) return;
-            Bend(pose, Array.ConvertAll(Humanoid.MusclesOf(shoulder), m => new[] { m }), _rig[shoulder].parent, () => _rig[arm].position, target, Limits ? 1f : 2f);
+            Transform shoulder = _rig[kShoulders[side]], arm = _rig[Humanoid.Limbs[side].Upper];
+            if (shoulder != null && arm != null) Bend(pose, s_shoulders[side], shoulder.parent, () => arm.position, target, Limits ? 1f : 2f);
         }
+
+        /// <summary>How far, at the most, a hand takes its collarbone along each way: the tangent of the angle.</summary>
+        private const float kLean = 0.35f;
+
+        /// <summary>
+        /// How a hand that is at a point turns its collarbone, in the chest's space. It depends on nothing but that point:
+        /// whichever way and in however many drags the hand gets there, the shoulder ends up the same.
+        /// </summary>
+        public Quaternion Lean(int side, Vector3 hand, float strength)
+        {
+            var limb = Humanoid.Limbs[side];
+            Transform shoulder = _rig[kShoulders[side]], upper = _rig[limb.Upper], lower = _rig[limb.Lower], end = _rig[limb.End];
+            if (shoulder == null || upper == null || lower == null || end == null) return Quaternion.identity;
+            float reach = (upper.position - shoulder.position).magnitude + (lower.position - upper.position).magnitude + (end.position - lower.position).magnitude;
+            Vector3 way = Vector3.ClampMagnitude(Quaternion.Inverse(shoulder.parent.rotation) * (hand - shoulder.position) / reach, 1f), rest = _rig.ShoulderWay(side);
+            return Quaternion.FromToRotation(rest, rest + way * (kLean * strength));
+        }
+
+        /// <summary>Takes the collarbone along with a hand going to a point, before the arm reaches for it. <paramref name="from"/>: its <see cref="Lean"/> before.</summary>
+        public void Follow(PoseData pose, int side, Vector3 hand, Quaternion from, float strength)
+        {
+            Transform shoulder = _rig[kShoulders[side]];
+            if (shoulder == null) return;
+            Quaternion chest = shoulder.parent.rotation, turn = chest * Lean(side, hand, strength) * Quaternion.Inverse(chest * from);
+            Vector3 was = _rig[Humanoid.Limbs[side].Upper].position, to = shoulder.position + turn * (was - shoulder.position);
+            if ((to - was).sqrMagnitude > 1e-12f) MoveShoulder(pose, side, to);
+        }
+
+        // ── Feet on the ground ──
+
+        /// <summary>
+        /// How far a foot (side 0 left, 1 right) tips from standing flat: degrees, up on its toes above 0, back on its heel below.
+        /// <paramref name="across"/>: the level axis it tips around.
+        /// </summary>
+        public float FootRoll(int side, out Vector3 across)
+        {
+            Quaternion turn = _rig[Humanoid.Limbs[side + 2].End].rotation * Quaternion.Inverse(_rig.FootFlat(side));
+            Vector3 way = turn * _rig.FootWay(side);
+            across = Vector3.Cross(Vector3.up, way);
+            // Straight up or down, only its side tells.
+            if (across.sqrMagnitude < 1e-6f) across = turn * Vector3.Cross(Vector3.up, _rig.FootWay(side));
+            across.Normalize();
+            return Mathf.Asin(Mathf.Clamp(-way.y, -1f, 1f)) * Mathf.Rad2Deg;
+        }
+
+        /// <summary>
+        /// Tips a foot to that many degrees on the point it stands on: the ball, where its toes then stay flat, or the heel. The
+        /// leg follows.
+        /// </summary>
+        public void RollFoot(PoseData pose, int side, float degrees)
+        {
+            var limb = Humanoid.Limbs[side + 2];
+            if (_rig[limb.End] == null) return;
+            Transform foot = _rig[limb.End], toes = _rig[ToesOf(side)];
+            float was = FootRoll(side, out Vector3 across);
+            Vector3 ankle = foot.position;
+            Quaternion rotation = foot.rotation, toesWere = toes != null ? Quaternion.Inverse(foot.rotation) * toes.rotation : Quaternion.identity;
+            void Tip(float by, float on)
+            {
+                Vector3 point = on > 0f ? _rig.BallOf(side) : _rig.HeelOf(side), stays = ankle + rotation * point;
+                rotation = Quaternion.AngleAxis(by, across) * rotation;
+                ankle = stays - rotation * point;
+            }
+            // Over from the toes to the heel it stands flat in between.
+            if (was > 0f != degrees > 0f)
+            {
+                Tip(-was, was);
+                Tip(degrees, degrees);
+            }
+            else Tip(degrees - was, degrees);
+            Reach(pose, limb, ankle, rotation);
+            if (toes == null) return;
+
+            // Up on them the toes bend back as far as the foot tips; on the way down no further than they were bent.
+            Vector3 hinge = Quaternion.Inverse(_rig.FootFlat(side)) * Vector3.Cross(Vector3.up, _rig.FootWay(side));
+            float more = Mathf.Max(degrees, 0f) - Mathf.Max(was, 0f);
+            if (more < 0f) more = -Mathf.Min(-more, Mathf.Max(0f, -Twist(toesWere * Quaternion.Inverse(_rig.ToesFlat(side)), hinge)));
+            if (Mathf.Abs(more) > 1e-3f) Rotate(pose, ToesOf(side), rotation * Quaternion.AngleAxis(-more, hinge) * toesWere);
+        }
+
+        /// <summary>Lays a foot and its toes flat, facing as it does, on the lowest point of its sole.</summary>
+        public void FlattenFoot(PoseData pose, int side)
+        {
+            var limb = Humanoid.Limbs[side + 2];
+            Transform foot = _rig[limb.End], toes = _rig[ToesOf(side)];
+            if (foot == null) return;
+            FootRoll(side, out Vector3 across);
+            Quaternion rotation = Quaternion.AngleAxis(AngleAround(Vector3.Cross(Vector3.up, _rig.FootWay(side)), across, Vector3.up), Vector3.up) * _rig.FootFlat(side);
+            Vector3 heel = foot.rotation * _rig.HeelOf(side), ball = foot.rotation * _rig.BallOf(side);
+            bool onHeel = heel.y < ball.y;
+            Reach(pose, limb, foot.position + (onHeel ? heel : ball) - rotation * (onHeel ? _rig.HeelOf(side) : _rig.BallOf(side)), rotation);
+            if (toes != null) Rotate(pose, ToesOf(side), rotation * _rig.ToesFlat(side));
+        }
+
+        private static HumanBodyBones ToesOf(int side) => side == 0 ? HumanBodyBones.LeftToes : HumanBodyBones.RightToes;
+
+        /// <summary>The part of a turn that goes around an axis, in degrees.</summary>
+        private static float Twist(Quaternion turn, Vector3 axis) =>
+            Mathf.DeltaAngle(0f, 2f * Mathf.Atan2(Vector3.Dot(new Vector3(turn.x, turn.y, turn.z), axis), turn.w) * Mathf.Rad2Deg);
+
+        // ── Fingers ──
 
         /// <summary>Curls and spreads a finger so its tip goes to the target.</summary>
         public void MoveFingertip(PoseData pose, int side, int finger, Vector3 target)
@@ -353,21 +492,24 @@ namespace YanK.PoseEditor
         /// <summary>Both eyes the same way: x −1 … 1 to the avatar's right, y up.</summary>
         public static void Gaze(PoseData pose, Vector2 way)
         {
-            for (int side = 0; side < 2; side++)
-            {
-                var eye = side == 0 ? HumanBodyBones.LeftEye : HumanBodyBones.RightEye;
-                foreach (int m in Humanoid.MusclesOf(eye))
-                    pose.muscles[m] = Humanoid.ShortName(m) == "Down-Up" ? way.y : side == 0 ? -way.x : way.x;
-            }
+            for (int side = 0; side < 2; side++) Gaze(pose, side, way);
         }
 
-        public static Vector2 GazeOf(PoseData pose)
+        /// <summary>One eye, 0 left or 1 right.</summary>
+        public static void Gaze(PoseData pose, int side, Vector2 way)
+        {
+            foreach (int m in Humanoid.MusclesOf(side == 0 ? HumanBodyBones.LeftEye : HumanBodyBones.RightEye))
+                pose.muscles[m] = Humanoid.ShortName(m) == "Down-Up" ? way.y : side == 0 ? -way.x : way.x;
+        }
+
+        public static Vector2 GazeOf(PoseData pose) => (GazeOf(pose, 0) + GazeOf(pose, 1)) / 2f;
+
+        public static Vector2 GazeOf(PoseData pose, int side)
         {
             var way = Vector2.zero;
-            for (int side = 0; side < 2; side++)
-                foreach (int m in Humanoid.MusclesOf(side == 0 ? HumanBodyBones.LeftEye : HumanBodyBones.RightEye))
-                    if (Humanoid.ShortName(m) == "Down-Up") way.y += pose.muscles[m] / 2f;
-                    else way.x += (side == 0 ? -1f : 1f) * pose.muscles[m] / 2f;
+            foreach (int m in Humanoid.MusclesOf(side == 0 ? HumanBodyBones.LeftEye : HumanBodyBones.RightEye))
+                if (Humanoid.ShortName(m) == "Down-Up") way.y = pose.muscles[m];
+                else way.x = side == 0 ? -pose.muscles[m] : pose.muscles[m];
             return way;
         }
 

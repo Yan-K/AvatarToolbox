@@ -111,11 +111,12 @@ namespace YanK.PoseEditor
             if (_resume) Resume();
             if (Tools.current != _shownTool) RefreshTools();
             if (_stage == null) return;
-            // Taken over by another preview, or an avatar is gone.
+            // First: it lets go of the avatars that were deleted.
+            _stage.Tick();
+            // Taken over by another preview, or no avatar is left.
             if (!_stage.IsValid || !_stage.Preview.IsActive) StopEditing();
             // Idle Master shows its idle on the same avatars: going to its window hands them over.
             else if (focusedWindow != null && focusedWindow.GetType().FullName == kIdleMaster) StopEditing();
-            else _stage.Tick();
         }
 
         // ── The stage ──
