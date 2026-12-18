@@ -27,6 +27,8 @@ namespace YanK.PoseEditor
         private const float kSag = 0.2f;
         /// <summary>Where a strand has to give way to another side all at once, its middle goes at most so many times as fast as the hand.</summary>
         private const float kTurnover = 3f;
+        /// <summary>Pushed together by this part of how far its ends were apart, a strand that hung bowed toward the body is bowed away from it.</summary>
+        private const float kOver = 0.2f;
         /// <summary>With its tip this near to its root, as a part of its length, a strand is rolled up.</summary>
         private const float kRolled = 0.25f;
         private const double kTiny = 1e-9;
@@ -140,11 +142,12 @@ namespace YanK.PoseEditor
             toward = toward.normalized * (swung * (float)(1.0 - Math.Pow(swung / Math.PI, 4.0)));
             double pushed = Math.Atan2((target - tip).magnitude, Math.Max(far, 0.05f * length));
             double pullX = -Vector3.Dot(toward, right), pullY = -Vector3.Dot(toward, up);
+            TurnOver(Vector3.Dot(aside, right), Vector3.Dot(aside, up), pullX, pullY, pushed, 1.0 - far / was, out double bowX, out double bowY);
             for (int k = 0; k < last - 1; k++)
             {
                 double root0 = _waves[k * last] / _give[0];
-                _pullX[k] = _stiff[k] * _ownX[k] + root0 * (pullX + (k == 0 ? pushed * Vector3.Dot(aside, right) : 0.0));
-                _pullY[k] = _stiff[k] * _ownY[k] + root0 * (pullY + (k == 0 ? pushed * Vector3.Dot(aside, up) : 0.0));
+                _pullX[k] = _stiff[k] * (k == 0 ? bowX : _ownX[k]) + root0 * (pullX + (k == 0 ? pushed * Vector3.Dot(aside, right) : 0.0));
+                _pullY[k] = _stiff[k] * (k == 0 ? bowY : _ownY[k]) + root0 * (pullY + (k == 0 ? pushed * Vector3.Dot(aside, up) : 0.0));
             }
             right = swing * right;
             up = swing * up;
@@ -182,6 +185,27 @@ namespace YanK.PoseEditor
             if (aside.magnitude < 0.02f) aside = Vector3.back - line * Vector3.Dot(Vector3.back, line);
             if (aside.magnitude < 0.02f) aside = Vector3.right;
             return aside;
+        }
+
+        /// <summary>
+        /// Hair whose tips curl outward hangs bowed toward the neck. Pushed together it would go on that way, into the body: instead
+        /// its bow goes around to the outside, by the side it is nearer to, the further the more it is <paramref name="shorter"/>.
+        /// Not when it is pulled outward: then the tip leads and the middle stays behind.
+        /// </summary>
+        private void TurnOver(double outX, double outY, double pullX, double pullY, double pushed, double shorter, out double bowX, out double bowY)
+        {
+            bowX = _ownX[0];
+            bowY = _ownY[0];
+            double own = Math.Sqrt(_ownX[0] * _ownX[0] + _ownY[0] * _ownY[0]), size = Math.Sqrt(outX * outX + outY * outY);
+            double allX = pullX + pushed * outX, allY = pullY + pushed * outY, all = Math.Sqrt(allX * allX + allY * allY);
+            if (shorter <= 0.0 || own < kTiny || size < kTiny || all < kTiny) return;
+            double apart = Math.Atan2(_ownX[0] * outY - _ownY[0] * outX, _ownX[0] * outX + _ownY[0] * outY);
+            double inward = 2.0 * (Math.Abs(apart) - Math.PI / 2.0), by = Math.Min(1.0, shorter / kOver);
+            if (inward <= 0.0) return;
+            by *= Math.Max(0.0, (allX * outX + allY * outY) / (all * size)) * Math.Min(1.0, size / kOutward);
+            double turn = Math.Sign(apart) * inward * by, cos = Math.Cos(turn), sin = Math.Sin(turn);
+            bowX = _ownX[0] * cos - _ownY[0] * sin;
+            bowY = _ownX[0] * sin + _ownY[0] * cos;
         }
 
         private void Grow()
