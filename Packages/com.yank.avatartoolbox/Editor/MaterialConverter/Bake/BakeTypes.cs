@@ -73,7 +73,7 @@ namespace YanK.MaterialConverter.Bake
         public Vector4? St;                                        // has to be written to this texture's own ST (tiling.xy, offset.zw); null = nothing to change
     }
 
-    /// <summary>The conversion uses the bake system only through this interface. BakePlan of task 2 implements it, tests can put in a fake one; the preview uses another implementation (small size, only in memory).</summary>
+    /// <summary>The conversion uses the bake system only through this interface. BakePlan implements it, tests can put in a fake one; the preview uses another implementation (small size, only in memory).</summary>
     internal interface IBakePlan
     {
         BakeHandle Request(BakeJob job, TargetSlot slot);          // adds it to the list, returns right away. slot is null = that slot can do nothing

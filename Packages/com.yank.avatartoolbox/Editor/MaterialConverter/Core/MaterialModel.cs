@@ -53,7 +53,7 @@ namespace YanK.MaterialConverter
     /// <summary>Format of a face SDF texture. RightLeftRG = lilToon style (R light on the right, G light on the left, B blends back to the normal shadow, A strength); Mirrored = one channel, flipped left to right for the other side.</summary>
     internal enum SdfLayout { RightLeftRG, Mirrored }
 
-    /// <summary>The factor a detail texture is multiplied with. Formulas in model.md §2.5.</summary>
+    /// <summary>How a detail texture acts on the base color. Formulas in model.md §2.5.</summary>
     internal enum DetailMode { X2Srgb, X2Linear, HdrpOverlay, Multiply, Add, AlphaBlend, Overlay, Screen }
 
     internal enum PbrWorkflow { Metallic, Specular }
@@ -471,7 +471,7 @@ namespace YanK.MaterialConverter
         public ShadeSource source = ShadeSource.Albedo;            // how the shadow color is computed
         public ColorValue color = ColorValue.Gray(0.75f);          // shadow color, linear
         public TexInput map;                                       // shadow color texture; null = white. source = Map and null here is a plain color
-        public bool mapAlphaIsWeight;                              // true = the texture's alpha is the blend amount for "use the texture or the base color"
+        public bool mapAlphaIsWeight;                              // true = the texture's alpha says how much of it is used; where it is 0: the base color (source = Map) or white (AlbedoTimesMap), model.md §2.2
         public float strength = 1f;                                // 0–1, strength of this step. Steps with 0 do not go in the list
         public float normalStrength = 1f;                          // 0 = vertex normal, 1 = normal map
         public float receiveShadow = 1f;                           // 0–1, how much shadow is received
@@ -805,7 +805,7 @@ namespace YanK.MaterialConverter
     internal sealed class NativeBag
     {
         public string compatKey;                                   // for example "liltoon", "standard.metallic"; null = cannot take the fast path
-        public List<NativeProp> props = new List<NativeProp>();    // leftover properties that do not belong to the current shader have to be taken out first
+        public List<NativeProp> props = new List<NativeProp>();    // without leftovers of other shaders: CaptureNative only takes what the current shader declares (everything when the shader is gone)
         public List<string> keywords = new List<string>();         // keywords that are on, m_ValidKeywords plus m_InvalidKeywords (when the shader is gone, all are in the latter)
         public List<string> disabledPasses = new List<string>();   // LightModes that are switched off
         public Dictionary<string, string> overrideTags = new Dictionary<string, string>();
@@ -860,7 +860,7 @@ namespace YanK.MaterialConverter
         Glitter, Dissolve, DistanceFade, Refraction, Gem, Fur, Udim, DepthRim, VrcFallback
     }
 
-    /// <summary>E = exactly the same; A = approximate; B = a texture has to be baked; None = not possible.</summary>
+    /// <summary>Exact = the same; Approx = only looks similar; Bake = a texture has to be baked; None = not possible. E, A, B in model.md §3.</summary>
     internal enum WriteCap { None, Exact, Approx, Bake }
 
     [Flags] internal enum PipelineMask { None = 0, BuiltIn = 1, Urp = 2, Hdrp = 4 }
