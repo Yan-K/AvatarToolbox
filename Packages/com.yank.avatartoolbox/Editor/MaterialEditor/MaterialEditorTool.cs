@@ -6,10 +6,10 @@ using System.Linq;
 
 namespace YanK
 {
-	public partial class MaterialEditorTool : YanKEditorWindow
+	public partial class MaterialEditorTool : YanKWindow
 	{
-		protected override string ToolTitleKey => "ymeTitle";
-		protected override string ToolTitleDefault => "Yan-K Material Editor";
+		protected override string ToolTitle => "Yan-K Material Editor";
+		protected override string TabIcon => "Material Icon";
 
 		// Single source of truth for the YME include-inactive EditorPref key.
 		private const string IncludeInactivePrefKey = "YME_IncludeInactive";
@@ -17,16 +17,8 @@ namespace YanK
 		// Serialized so the target survives script reloads.
 		[SerializeField] private UnityEngine.Object rootObject;
 		[SerializeField] private int currentTab;
-		private Vector2 scrollPosition;
 		private bool includeInactive;
-		private bool needsRescan; // Slots aren't serialized; rebuild them after a reload.
-
-		private void SetIncludeInactive(bool value)
-		{
-			if (includeInactive == value) return;
-			includeInactive = value;
-			EditorPrefs.SetBool(IncludeInactivePrefKey, value);
-		}
+		[System.NonSerialized] private bool needsRescan; // Slots aren't serialized; rebuild them after a reload.
 
 		private string materialSearchFilter = "";
 		private string textureSearchFilter = "";
@@ -34,91 +26,38 @@ namespace YanK
 		[MenuItem("Tools/Yan-K/Material Editor")]
 		public static void ShowWindow()
 		{
-			GetWindow<MaterialEditorTool>("Yan-K Material Editor");
+			GetWindow<MaterialEditorTool>();
 		}
 
 		protected override void OnEnable()
 		{
 			base.OnEnable();
+			minSize = new Vector2(320f, 360f);
 			includeInactive = EditorPrefs.GetBool(IncludeInactivePrefKey, false);
 			Undo.undoRedoPerformed += OnUndoRedoPerformed;
 			needsRescan = rootObject != null;
 		}
 
-		private void OnDisable()
+		protected override void OnDisable()
 		{
+			base.OnDisable();
 			Undo.undoRedoPerformed -= OnUndoRedoPerformed;
+			KeepScroll();
 		}
 
 		private void OnUndoRedoPerformed()
 		{
 			Rescan();
 			RefreshUnsavedState();
-			Repaint();
 		}
 
-		private void OnInspectorUpdate()
+		private void SetIncludeInactive(bool value)
 		{
-			if (!needsRescan) return;
-			needsRescan = false;
+			if (includeInactive == value) return;
+			includeInactive = value;
+			EditorPrefs.SetBool(IncludeInactivePrefKey, value);
 			Rescan();
 			RefreshUnsavedState();
-			Repaint();
-		}
-
-		private void OnGUI()
-		{
-			InitStyles();
-			if (Event.current.type == EventType.Layout)
-			{
-				if (needsRescan)
-				{
-					needsRescan = false;
-					Rescan();
-				}
-				RefreshUnsavedState();
-			}
-			DrawHeader();
-
-			if (currentTab == 0)
-			{
-				DrawMaterialControlPanel();
-				if (rootObject != null)
-					DrawMaterialList();
-				else
-					DrawEmptyState();
-			}
-			else
-			{
-				DrawTextureControlPanel();
-				if (rootObject != null)
-					DrawTextureList();
-				else
-					DrawEmptyState();
-			}
-		}
-
-		protected override void DrawHeader()
-		{
-			base.DrawHeader();
-
-			// Row 2: Root Object field
-			EditorGUILayout.BeginHorizontal();
-			EditorGUILayout.LabelField(L("rootObject", "Root Object"), EditorStyles.boldLabel, GUILayout.Width(80));
-			var newRoot = EditorGUILayout.ObjectField(rootObject, typeof(UnityEngine.Object), true);
-			if (rootObject != null)
-			{
-				if (GUILayout.Button("✕", GUILayout.Width(22), GUILayout.Height(18)))
-					newRoot = null;
-			}
-			EditorGUILayout.EndHorizontal();
-
-			if (newRoot != rootObject && (newRoot == null || newRoot is GameObject || newRoot is Material))
-			{
-				ChangeRoot(newRoot);
-				// The change may open a dialog and changes the layout, so end this GUI pass.
-				GUIUtility.ExitGUI();
-			}
 		}
 
 		private void ChangeRoot(UnityEngine.Object newRoot)
@@ -136,6 +75,7 @@ namespace YanK
 		{
 			ScanMaterials();
 			if (currentTab == 1) ScanTextures();
+			RefreshList();
 		}
 
 		// --- Session originals ---
@@ -275,37 +215,14 @@ namespace YanK
 			Rescan();
 		}
 
-		private void DrawTabBar()
-		{
-			string[] tabNames = {
-				L("materialMode", "Material Mode"),
-				L("textureMode", "Texture Mode")
-			};
-			int newTab = GUILayout.Toolbar(currentTab, tabNames, GUILayout.Height(22));
-			if (newTab != currentTab)
-			{
-				currentTab = newTab;
-				if (currentTab == 0)
-					inspectedMaterials.Clear();
-				else
-					ScanTextures();
-			}
-		}
-
-		private void DrawEmptyState()
-		{
-			DrawCenteredMessage(L("noRootObject", "Drop a GameObject or Material in the Root Object field above to begin."), "d_GameObject Icon");
-		}
-
 		// --- Utilities ---
 
 		private void ClearAllData()
 		{
 			materialSlots.Clear();
-			selectAll = false;
 			textureSlots.Clear();
-			textureSelectAll = false;
 			inspectedMaterials.Clear();
+			RefreshList();
 		}
 
 		private static string GenerateClonePath(string originalPath)

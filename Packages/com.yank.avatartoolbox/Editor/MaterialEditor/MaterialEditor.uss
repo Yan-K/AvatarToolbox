@@ -1,0 +1,112 @@
+/* Only what YanKUI.uss doesn't have. */
+
+/* ── Above the list ── */
+
+.yme-bar {
+    flex-shrink: 0;
+    padding: 1px 8px 5px 10px;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--yk-border);
+}
+
+.yme-count {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 0;
+}
+
+.yme-filter {
+    flex-shrink: 1;
+    min-width: 40px;
+    max-width: 45%;
+    margin: 0 0 0 4px;
+}
+
+/* ── Rows ── */
+
+.yme-part {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    align-items: center;
+    min-width: 0;
+    height: 22px;
+}
+
+.yme-part--line {
+    padding-left: 20px;
+}
+
+.yme-part > .yk-field {
+    flex-grow: 3;
+    min-width: 100px;
+    height: 18px;
+    margin: 0 4px;
+}
+
+.yme-info {
+    flex-grow: 2;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    max-width: 220px;
+    margin: 0 4px 0 0;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    -unity-text-align: middle-right;
+}
+
+.yme-info--size {
+    flex-grow: 0;
+    flex-shrink: 0;
+    flex-basis: auto;
+    width: 72px;
+}
+
+.yme-narrow .yme-info {
+    display: none;
+}
+
+/* As wide for one as for hundreds, so the buttons stand in columns. */
+.yme-part > .yme-users {
+    width: 40px;
+    overflow: hidden;
+}
+
+.yme-users > .yk-button__text {
+    margin-left: 3px;
+}
+
+.yme-users--open > .yk-icon {
+    rotate: 90deg;
+}
+
+.yme-property {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    max-width: 220px;
+    margin: 0 0 0 4px;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    -unity-text-align: middle-right;
+}
+
+/* ── Below the list ── */
+
+.yme-narrow .yme-short > .yk-button__text {
+    display: none;
+}
+
+/* The space beside it gets only what it leaves. */
+.yk-line > .yme-with {
+    flex-grow: 100;
+    min-width: 80px;
+    max-width: 260px;
+}
