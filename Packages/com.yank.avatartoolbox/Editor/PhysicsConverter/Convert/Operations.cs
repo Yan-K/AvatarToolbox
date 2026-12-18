@@ -136,6 +136,12 @@ namespace YanK.PhysicsConverter
 
         internal int NextElement() => ++_elements;
 
+        /// <summary>The operation that makes a new object; null when the plan doesn't have it any more.</summary>
+        internal Operation MadeBy(int id) => _made.TryGetValue(id, out var made) ? made.owner.Find(o => Makes(o, id)) : null;
+
+        private static bool Makes(Operation operation, int id) =>
+            operation is AddObject added && added.NewId == id || operation is AddComponent component && component.NewId == id || operation is CreateAsset asset && asset.NewId == id;
+
         // Items are carried out one after the other within a phase, so what another item makes may not be there before the next one.
         internal Phase WriteFrom(int id, List<Operation> writer) => _made.TryGetValue(id, out var made) && ReferenceEquals(made.owner, writer) ? made.phase : Phase.Links;
     }

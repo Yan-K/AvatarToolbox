@@ -162,7 +162,231 @@ namespace YanK.PhysicsConverter
     /// <summary>Finds and reads everything that can be converted. Changes nothing.</summary>
     public sealed class Scanner
     {
-        public Scanner(IReadOnlyList<ISystemAdapter> adapters, ITypeFinder types, IDefaults defaults) => throw new NotImplementedException();
-        public ScanResult Scan(IReadOnlyList<SourceRoot> roots, bool includeInactive) => throw new NotImplementedException();
+        private readonly IReadOnlyList<ISystemAdapter> _adapters;
+        private readonly ITypeFinder _types;
+        private readonly IDefaults _defaults;
+
+        public Scanner(IReadOnlyList<ISystemAdapter> adapters, ITypeFinder types, IDefaults defaults)
+        {
+            _adapters = adapters ?? throw new ArgumentNullException(nameof(adapters));
+            _types = types ?? throw new ArgumentNullException(nameof(types));
+            _defaults = defaults ?? throw new ArgumentNullException(nameof(defaults));
+        }
+
+        /// <param name="roots">One inside another, or the same one again, is left out.</param>
+        public ScanResult Scan(IReadOnlyList<SourceRoot> roots, bool includeInactive) => new Pass(this, includeInactive).Run(roots);
+
+        /// <summary>The number of missing scripts under an object, those in nested prefabs included.</summary>
+        internal static int MissingScripts(GameObject root, ICollection<UnityEngine.Object> objects = null)
+        {
+            int count = 0;
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+            {
+                int here = GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(t.gameObject);
+                if (here > 0) objects?.Add(t.gameObject);
+                count += here;
+            }
+            return count;
+        }
+
+        internal static Issue Unexpected(Exception e)
+        {
+            Debug.LogException(e);
+            return new Issue(IssueLevel.Error, "ypcUnexpected", "{0}", e.Message);
+        }
+
+        /// <summary>One scan.</summary>
+        private sealed class Pass
+        {
+            private readonly IReadOnlyList<ISystemAdapter> _adapters;
+            private readonly ITypeFinder _types;
+            private readonly IDefaults _defaults;
+            private readonly bool _includeInactive;
+
+            private readonly ScanResult _result = new ScanResult();
+            private readonly List<(SourceItem item, ISystemAdapter adapter)> _found = new List<(SourceItem item, ISystemAdapter adapter)>();
+            private readonly Dictionary<(ISystemAdapter, Type), bool> _supported = new Dictionary<(ISystemAdapter, Type), bool>();
+            private readonly Dictionary<Component, (IReadOnlyList<ColliderSpec> specs, List<Issue> issues)> _colliders = new Dictionary<Component, (IReadOnlyList<ColliderSpec> specs, List<Issue> issues)>();
+            private readonly ReadCache _cache = new ReadCache();
+
+            public Pass(Scanner scanner, bool includeInactive)
+            {
+                _adapters = scanner._adapters;
+                _types = scanner._types;
+                _defaults = scanner._defaults;
+                _includeInactive = includeInactive;
+            }
+
+            public ScanResult Run(IReadOnlyList<SourceRoot> roots)
+            {
+                for (int i = 0; i < roots.Count; i++)
+                    if (roots[i] != null && roots[i].Root && !IsInside(roots, i)) _result.Roots.Add(roots[i]);
+
+                foreach (var root in _result.Roots) Find(root);
+                ReportMissingScripts();
+                // Only now: reading one chain takes knowing where the others start.
+                foreach (var (item, adapter) in _found) Read(item, adapter);
+                NumberConstraints();
+                _result.Animations = AnimationIndex.Build(_result.Roots);
+                FindReferences();
+                return _result;
+            }
+
+            private static bool IsInside(IReadOnlyList<SourceRoot> roots, int index)
+            {
+                var own = roots[index].Root;
+                for (int i = 0; i < roots.Count; i++)
+                    if (i != index && roots[i] != null && roots[i].Covers(own.transform) && (roots[i].Root != own || i < index)) return true;
+                return false;
+            }
+
+            private void Find(SourceRoot root)
+            {
+                void Report(Issue issue) => Issue.Add(_result.Issues, issue);
+                var contexts = new List<(ISystemAdapter adapter, ScanContext context)>();
+                foreach (var adapter in _adapters)
+                    contexts.Add((adapter, new ScanContext(root, _types, _includeInactive, (component, element) => Add(root, adapter, component, element), Report)));
+
+                foreach (var component in root.Root.GetComponentsInChildren<Component>(true))
+                {
+                    if (!component || component is Transform) continue;
+                    foreach (var (adapter, context) in contexts)
+                    {
+                        try
+                        {
+                            if (!IsSupported(adapter, component)) continue;
+                            adapter.Find(component, context);
+                            if (adapter is IPhysicsAdapter physics && physics.IsCollider(component) && !_result.Colliders.Contains(component)) _result.Colliders.Add(component);
+                        }
+                        catch (Exception e) when (!(e is OperationCanceledException)) { Report(Unexpected(e)); }
+                    }
+                }
+            }
+
+            private void Add(SourceRoot root, ISystemAdapter adapter, Component component, int element)
+            {
+                var item = new SourceItem { System = adapter.Id, Root = root, Component = component, Element = element };
+                _found.Add((item, adapter));
+                (_includeInactive || IsOn(root, component) ? _result.Items : _result.Unlisted).Add(item);
+            }
+
+            // Not activeInHierarchy: that is off for everything in a file, and in an avatar that is turned off as a whole.
+            private static bool IsOn(SourceRoot root, Component component)
+            {
+                if (component is Behaviour behaviour && !behaviour.enabled) return false;
+                for (var t = component.transform; t && t != root.Root.transform; t = t.parent)
+                    if (!t.gameObject.activeSelf) return false;
+                return true;
+            }
+
+            /// <summary>Whether this version of the type has all that the adapter needs.</summary>
+            private bool IsSupported(ISystemAdapter adapter, Component component)
+            {
+                var type = component.GetType();
+                if (_supported.TryGetValue((adapter, type), out bool supported)) return supported;
+                supported = true;
+                foreach (var spec in adapter.Types)
+                {
+                    var issue = spec.FullName == type.FullName ? TypeCheck.Unsupported(type, spec) : null;
+                    if (issue == null) continue;
+                    Issue.Add(_result.Issues, issue);
+                    supported = false;
+                }
+                _supported.Add((adapter, type), supported);
+                return supported;
+            }
+
+            private void ReportMissingScripts()
+            {
+                var objects = new List<UnityEngine.Object>();
+                int count = _result.Roots.Sum(root => MissingScripts(root.Root, objects));
+                if (count == 0) return;
+                var issue = new Issue(IssueLevel.Warning, "ypcMissingScripts", "Missing scripts: {0}", count);
+                issue.Objects.AddRange(objects);
+                _result.Issues.Add(issue);
+            }
+
+            private void Read(SourceItem item, ISystemAdapter adapter)
+            {
+                void Report(Issue issue) => Issue.Add(item.Issues, issue);
+                var context = new ReadContext(item.Root, _types, _defaults, Report, collider => Collider(collider, item, adapter), _cache);
+                try { item.Model = adapter.Read(item, context); }
+                catch (Exception e) when (!(e is OperationCanceledException)) { Report(Unexpected(e)); }
+
+                if (item.Model == null && !item.Issues.Exists(i => i.Level == IssueLevel.Error))
+                    Report(new Issue(IssueLevel.Error, "ypcUnexpected", "{0}", adapter.DisplayName + " could not be read"));
+            }
+
+            private IReadOnlyList<ColliderSpec> Collider(Component collider, SourceItem user, ISystemAdapter adapter)
+            {
+                if (!_colliders.TryGetValue(collider, out var known))
+                {
+                    known = (Array.Empty<ColliderSpec>(), new List<Issue>());
+                    var issues = known.issues;
+                    try
+                    {
+                        // Its own system first, in case another one takes the same component.
+                        var reader = _adapters.Where(a => a == adapter).Concat(_adapters).OfType<IPhysicsAdapter>().FirstOrDefault(a => IsSupported(a, collider) && a.IsCollider(collider));
+                        if (reader != null)
+                        {
+                            var root = _result.Roots.Find(r => r.Covers(collider.transform)) ?? user.Root;
+                            known.specs = reader.ReadCollider(collider, new ReadContext(root, _types, _defaults, issue => Issue.Add(issues, issue), null, _cache)) ?? known.specs;
+                        }
+                    }
+                    catch (Exception e) when (!(e is OperationCanceledException)) { Issue.Add(issues, Unexpected(e)); }
+                    _colliders.Add(collider, known);
+                }
+                foreach (var issue in known.issues) Issue.Add(user.Issues, issue.Copy());
+                return known.specs;
+            }
+
+            /// <summary>Until here the order is what the system itself goes by, if it has a number for that.</summary>
+            private void NumberConstraints()
+            {
+                var all = _found.Select(f => f.item.Model).OfType<ConstraintSpec>().ToList();
+                foreach (var same in all.GroupBy(c => c.Target))
+                {
+                    int next = 0;
+                    foreach (var constraint in same.OrderBy(c => c.System).ThenBy(c => c.Order).ToList()) constraint.Order = next++;
+                }
+            }
+
+            private void FindReferences()
+            {
+                var systems = new Dictionary<Component, HashSet<SystemId>>();
+                void Know(Component component, SystemId system)
+                {
+                    if (!systems.TryGetValue(component, out var of)) systems.Add(component, of = new HashSet<SystemId>());
+                    of.Add(system);
+                }
+                foreach (var (item, _) in _found) Know(item.Component, item.System);
+                foreach (var collider in _result.Colliders)
+                    foreach (var adapter in _adapters)
+                        if (adapter is IPhysicsAdapter physics && physics.IsCollider(collider)) Know(collider, adapter.Id);
+                if (systems.Count == 0) return;
+
+                var seen = new HashSet<Component>();
+                foreach (var root in _result.Roots)
+                    foreach (var component in References.AvatarOf(root).GetComponentsInChildren<Component>(true))
+                    {
+                        if (!component || component is Transform || !seen.Add(component)) continue;
+                        foreach (var reference in References.Of(component))
+                        {
+                            if (!(reference is Component to) || to == component || !systems.TryGetValue(to, out var of) || IsPartOf(component, of, systems)) continue;
+                            if (!_result.ReferencedBy.TryGetValue(to, out var by)) _result.ReferencedBy.Add(to, by = new List<Component>());
+                            if (!by.Contains(component)) by.Add(component);
+                        }
+                    }
+            }
+
+            /// <summary>Whether a component belongs to the same system and was looked at, so that its references are accounted for.</summary>
+            private bool IsPartOf(Component component, HashSet<SystemId> systems, Dictionary<Component, HashSet<SystemId>> known)
+            {
+                if (!_result.Roots.Exists(r => r.Covers(component.transform))) return false;
+                if (known.TryGetValue(component, out var own) && own.Overlaps(systems)) return true;
+                string name = component.GetType().FullName;
+                return _adapters.Any(a => systems.Contains(a.Id) && a.Types.Any(t => t.FullName == name));
+            }
+        }
     }
 }

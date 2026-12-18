@@ -1,66 +1,182 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 
 namespace YanK.PhysicsConverter
 {
-    /// <summary>Where a plan is carried out: in the scene with Undo, or in the copy of a file without.</summary>
-    public interface IApplyTarget
-    {
-        /// <summary>Makes the copy first if there is to be one. Throws when it can't.</summary>
-        CopyMap Begin();
-        GameObject AddObject(Transform parent, string name);
-        /// <summary>Null when Unity refuses.</summary>
-        Component AddComponent(GameObject gameObject, Type type);
-        /// <summary>Writes the changed fields into the object.</summary>
-        void Commit(SerializedObject changed);
-        void Remove(Component component);
-        UnityEngine.Object CreateAsset(Type scriptableObject, string fileName);
-
-        /// <summary>Saves a file and loads it again. Given the objects in use, returns the same ones as loaded, null for those that are gone. In a scene they stay as they are.</summary>
-        IReadOnlyList<UnityEngine.Object> Save(IReadOnlyList<UnityEngine.Object> used);
-        /// <summary>Puts everything back, and deletes the copy and the new assets.</summary>
-        void Revert();
-        /// <summary>Always called at the end, and never throws.</summary>
-        void End();
-    }
-
-    public sealed class SceneTarget : IApplyTarget
-    {
-        public SceneTarget(PlanSession session) => throw new NotImplementedException();
-        public CopyMap Begin() => throw new NotImplementedException();
-        public GameObject AddObject(Transform parent, string name) => throw new NotImplementedException();
-        public Component AddComponent(GameObject gameObject, Type type) => throw new NotImplementedException();
-        public void Commit(SerializedObject changed) => throw new NotImplementedException();
-        public void Remove(Component component) => throw new NotImplementedException();
-        public UnityEngine.Object CreateAsset(Type scriptableObject, string fileName) => throw new NotImplementedException();
-        public IReadOnlyList<UnityEngine.Object> Save(IReadOnlyList<UnityEngine.Object> used) => throw new NotImplementedException();
-        public void Revert() => throw new NotImplementedException();
-        public void End() => throw new NotImplementedException();
-    }
-
-    public sealed class AssetTarget : IApplyTarget
-    {
-        public AssetTarget(PlanSession session) => throw new NotImplementedException();
-        public CopyMap Begin() => throw new NotImplementedException();
-        public GameObject AddObject(Transform parent, string name) => throw new NotImplementedException();
-        public Component AddComponent(GameObject gameObject, Type type) => throw new NotImplementedException();
-        public void Commit(SerializedObject changed) => throw new NotImplementedException();
-        public void Remove(Component component) => throw new NotImplementedException();
-        public UnityEngine.Object CreateAsset(Type scriptableObject, string fileName) => throw new NotImplementedException();
-        public IReadOnlyList<UnityEngine.Object> Save(IReadOnlyList<UnityEngine.Object> used) => throw new NotImplementedException();
-        public void Revert() => throw new NotImplementedException();
-        public void End() => throw new NotImplementedException();
-    }
-
     /// <summary>Carries out a plan, reads back what it wrote, and puts everything back when that is not the same.</summary>
     public sealed class Applier
     {
-        /// <param name="targets">Null = <see cref="AssetTarget"/> for files and <see cref="SceneTarget"/> for the rest.</param>
-        public Applier(Func<PlanSession, IApplyTarget> targets = null) => throw new NotImplementedException();
+        private readonly Func<PlanSession, IApplyTarget> _targets;
+
+        /// <param name="targets">Asked once for every attempt. Null = <see cref="AssetTarget"/> for files and <see cref="SceneTarget"/> for the rest.</param>
+        public Applier(Func<PlanSession, IApplyTarget> targets = null)
+        {
+            _targets = targets ?? (session => session.IsAsset ? (IApplyTarget)new AssetTarget(session) : new SceneTarget(session));
+        }
 
         /// <param name="rebuild">Plans again with the items that are left after one failed, as <see cref="Planner.Build"/> with the same scan does.</param>
-        public Report Apply(ConversionPlan plan, Func<ConversionRequest, ConversionPlan> rebuild) => throw new NotImplementedException();
+        public Report Apply(ConversionPlan plan, Func<ConversionRequest, ConversionPlan> rebuild)
+        {
+            if (plan == null) throw new ArgumentNullException(nameof(plan));
+            if (rebuild == null) throw new ArgumentNullException(nameof(rebuild));
+
+            var report = new Report { Time = DateTime.Now, Request = plan.Request };
+            var reason = WhyNotNow();
+            if (reason != null)
+            {
+                report.Issues.Add(reason);
+                return report;
+            }
+            foreach (var issue in plan.Issues) Issue.Add(report.Issues, issue.Copy());
+            foreach (var item in plan.Items)
+            {
+                if (item.Source == null) continue;
+                var entry = new ReportItem { Source = item.Source, Target = item.Target };
+                report.Items.Add(entry);
+                if (item.Blocked) Finish(entry, item, ItemResult.Skipped);
+            }
+            for (int i = 0; i < plan.Sessions.Count; i++) ApplySession(plan, i, rebuild, report);
+            return report;
+        }
+
+        private static Issue WhyNotNow()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return new Issue(IssueLevel.Error, "ypcPlaying", "Leave Play Mode");
+            if (AnimationMode.InAnimationMode()) return new Issue(IssueLevel.Error, "ypcPreviewing", "Stop the animation preview");
+            return EditorApplication.isCompiling ? new Issue(IssueLevel.Error, "ypcCompiling", "Wait until scripts are compiled") : null;
+        }
+
+        private static void Finish(ReportItem entry, PlanItem item, ItemResult result, IEnumerable<Issue> more = null)
+        {
+            entry.Result = result;
+            entry.Issues.Clear();
+            foreach (var issue in item.Issues.Concat(more ?? Enumerable.Empty<Issue>())) Issue.Add(entry.Issues, issue.Copy());
+        }
+
+        private void ApplySession(ConversionPlan plan, int session, Func<ConversionRequest, ConversionPlan> rebuild, Report report)
+        {
+            ReportItem EntryOf(SourceItem source) => report.Items.Find(i => i.Source == source);
+            while (true)
+            {
+                var items = plan.Items.FindAll(i => i.Session == session && i.Source != null && !i.Blocked);
+                if (items.Count == 0) return;
+                var run = new ApplyRun(plan, session, _targets(plan.Sessions[session]));
+                if (run.Go())
+                {
+                    foreach (var done in run.Entries.Where(e => e.Item.Source != null))
+                    {
+                        var entry = EntryOf(done.Item.Source);
+                        Finish(entry, done.Item, ItemResult.Converted, done.Issues);
+                        entry.Created.AddRange(run.CreatedFor(done));
+                        entry.Animations.AddRange(done.Item.Animations);
+                    }
+                    report.NewAssets.AddRange(run.NewFiles);
+                    return;
+                }
+
+                var left = new List<PlanItem>();
+                foreach (var entry in run.Entries.Where(e => e.Item.Source != null))
+                    if (entry.Failed || run.Broken != null) Finish(EntryOf(entry.Item.Source), entry.Item, ItemResult.Failed, run.Broken != null ? entry.Issues.Append(run.Broken) : entry.Issues);
+                    else left.Add(entry.Item);
+                if (left.Count == 0) return;
+
+                // Not the same plan without the operations of those that failed: what others leave out, share and retire changes too.
+                ConversionPlan next = null;
+                Issue why = null;
+                try
+                {
+                    if (left.Count < items.Count) next = rebuild(RequestFor(plan.Request, left));
+                }
+                catch (Exception e) { why = Scanner.Unexpected(e); }
+
+                foreach (var item in left)
+                {
+                    var again = next?.Items.Find(i => i.Source == item.Source);
+                    if (again != null && again.Blocked) Finish(EntryOf(item.Source), again, ItemResult.Skipped);
+                    else if (again == null) Finish(EntryOf(item.Source), item, ItemResult.Failed, why != null ? new[] { why } : null);
+                }
+                var first = next?.Items.Find(i => i.Source != null);
+                if (first == null) return;
+                foreach (var issue in next.Issues) Issue.Add(report.Issues, issue.Copy());
+                plan = next;
+                session = first.Session;
+            }
+        }
+
+        private static ConversionRequest RequestFor(ConversionRequest request, List<PlanItem> items)
+        {
+            var next = new ConversionRequest { PhysicsTarget = request.PhysicsTarget, ConstraintTarget = request.ConstraintTarget, Originals = request.Originals, Options = request.Options };
+            next.Selected.AddRange(items.Select(i => i.Source));
+            return next;
+        }
+
+        // ── Curves ──
+
+        /// <summary>
+        /// Gives every serialized curve field an AnimationCurve of its own. Fields of a new component can all refer to the same
+        /// one, which can even be a static one of its type. Unity writes into the one that is there, so they would all get the last
+        /// curve that is written, and so would every component that is added later.
+        /// </summary>
+        public static void SeparateCurves(object component)
+        {
+            if (component != null) Separate(component, new HashSet<object>(new ByReference()));
+        }
+
+        private sealed class ByReference : IEqualityComparer<object>
+        {
+            bool IEqualityComparer<object>.Equals(object a, object b) => ReferenceEquals(a, b);
+            int IEqualityComparer<object>.GetHashCode(object o) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(o);
+        }
+
+        private static void Separate(object owner, HashSet<object> seen)
+        {
+            const BindingFlags own = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+            if (!owner.GetType().IsValueType && !seen.Add(owner)) return;
+            for (var type = owner.GetType(); type != null && type != typeof(object); type = type.BaseType)
+                foreach (var field in type.GetFields(own))
+                {
+                    if (!IsSerialized(field) || !CanHoldCurves(field.FieldType, field.IsDefined(typeof(SerializeReference), false))) continue;
+                    var value = field.GetValue(owner);
+                    if (value == null) continue;
+                    var separate = Separated(value, seen);
+                    // A struct comes out as a copy, which has to go back in to have any effect.
+                    if (!ReferenceEquals(separate, value) || value.GetType().IsValueType) field.SetValue(owner, separate);
+                }
+        }
+
+        private static object Separated(object value, HashSet<object> seen)
+        {
+            if (value is AnimationCurve curve) return CurveParam.Clone(curve);
+            if (value.GetType().IsArray || value.GetType().IsGenericType && value.GetType().GetGenericTypeDefinition() == typeof(List<>))
+            {
+                var list = (IList)value;
+                for (int i = 0; i < list.Count; i++)
+                    if (list[i] != null) list[i] = Separated(list[i], seen);
+                return value;
+            }
+            Separate(value, seen);
+            return value;
+        }
+
+        private static bool IsSerialized(FieldInfo field) =>
+            (field.Attributes & (FieldAttributes.NotSerialized | FieldAttributes.InitOnly)) == 0
+            && (field.IsPublic || field.IsDefined(typeof(SerializeField), false) || field.IsDefined(typeof(SerializeReference), false));
+
+        /// <param name="byReference">The field can have any type then, also one that could not be saved otherwise.</param>
+        private static bool CanHoldCurves(Type type, bool byReference)
+        {
+            if (type == typeof(AnimationCurve)) return true;
+            if (type.IsArray) return type.GetArrayRank() == 1 && CanHoldCurves(type.GetElementType(), byReference);
+            if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>)) return CanHoldCurves(type.GetGenericArguments()[0], byReference);
+            // The types of .NET and the basic ones of Unity have no curves inside.
+            return (type.IsSerializable || byReference) && !type.IsPrimitive && !type.IsEnum
+                && !typeof(UnityEngine.Object).IsAssignableFrom(type) && !typeof(Delegate).IsAssignableFrom(type)
+                && type.Assembly != typeof(object).Assembly && type.Assembly != typeof(Vector3).Assembly;
+        }
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 
 namespace YanK.PhysicsConverter
@@ -55,6 +56,8 @@ namespace YanK.PhysicsConverter
         public readonly List<Operation> Operations = new List<Operation>();
         public readonly List<Issue> Issues = new List<Issue>();
         public readonly List<BrokenBinding> Bindings = new List<BrokenBinding>();
+        /// <summary>The curves behind the <see cref="Bindings"/>, each once.</summary>
+        public readonly List<AnimationHit> Animations = new List<AnimationHit>();
         public bool Blocked => Issues.Exists(i => i.Level == IssueLevel.Error);
     }
 
@@ -94,58 +97,96 @@ namespace YanK.PhysicsConverter
     /// <summary>What an adapter can ask and tell while planning.</summary>
     public sealed class PlanContext
     {
-        public SystemId Source { get; }
-        public SystemId Target { get; }
-        public SourceRoot Root { get; }
-        public ConvertOptions Options { get; }
-        public ITypeFinder Types { get; }
+        private readonly Planning _planning;
+        private readonly Draft _draft;
+        private readonly bool _retiring;
+
+        public SystemId Source => _draft.From;
+        public SystemId Target => _draft.Item.Target;
+        public SourceRoot Root => _draft.Root;
+        public ConvertOptions Options => _planning.Request.Options;
+        public ITypeFinder Types => _planning.Types;
         /// <summary>Never null.</summary>
-        public AnimationIndex Animations { get; }
+        public AnimationIndex Animations => _planning.Animations;
         /// <summary>All that is converted to the same target together, in the order it is carried out, without those that are blocked.</summary>
-        public IReadOnlyList<SourceItem> Items { get; }
+        public IReadOnlyList<SourceItem> Items => _draft.Session.ItemsTo(Target);
         /// <summary>What was there of the target's system before, inactive and unlisted ones included.</summary>
-        public IReadOnlyList<SourceItem> Existing { get; }
+        public IReadOnlyList<SourceItem> Existing => _draft.Session.Of(Target);
         public OpWriter Ops { get; }
 
+        /// <param name="components">When new components are added; Retire for taking care of the originals.</param>
+        /// <param name="operations">Where the operations go; null = to the item.</param>
+        internal PlanContext(Planning planning, Draft draft, Phase components, List<Operation> operations = null)
+        {
+            _planning = planning;
+            _draft = draft;
+            _retiring = components == Phase.Retire;
+            Ops = new OpWriter(operations ?? draft.Item.Operations, planning.Ids, components);
+        }
+
         /// <summary>The type to add; never null once the system's check has passed.</summary>
-        public Type TypeOf(string fullName) => throw new NotImplementedException();
+        public Type TypeOf(string fullName) => _planning.TypeOf(Target, fullName);
         /// <summary>Whether something can be added on or under it. To be asked every time before doing so.</summary>
-        public bool CanWrite(Transform t) => throw new NotImplementedException();
+        public bool CanWrite(Transform t) => _draft.Session.CanWrite(t);
         /// <summary>Whether it is in any chain, one that is there or one that is planned.</summary>
-        public bool IsSimulated(Transform t) => throw new NotImplementedException();
+        public bool IsSimulated(Transform t) => t && _draft.Session.Bones.Contains(t);
         /// <summary>In the world, also for an object that is only planned.</summary>
-        public Vector3 PositionOf(ObjectRef transform) => throw new NotImplementedException();
+        public Vector3 PositionOf(ObjectRef transform) => _planning.MatrixOf(transform).GetColumn(3);
 
         /// <summary>The target's objects for a collider, planned when the first chain asks for them.</summary>
-        public IReadOnlyList<ObjectRef> Colliders(ColliderSpec collider) => throw new NotImplementedException();
-        /// <summary>Plans something that several items need once for every key.</summary>
-        public T Shared<T>(object key, Func<PlanContext, T> create) => throw new NotImplementedException();
+        public IReadOnlyList<ObjectRef> Colliders(ColliderSpec collider) => collider != null ? _planning.Colliders(_draft, collider) : Array.Empty<ObjectRef>();
+
+        /// <summary>
+        /// Plans something that several items need once for every key. For a collider that takes more than itself to plan, the key
+        /// is a tuple that starts with the <see cref="ColliderSpec"/>.
+        /// </summary>
+        public T Shared<T>(object key, Func<PlanContext, T> create) =>
+            _planning.Shared(_draft, key, key as ColliderSpec ?? (key is ITuple parts && parts.Length > 0 ? parts[0] as ColliderSpec : null), create);
+
         /// <summary>Tells about a new component and the chains it takes care of. Needed for every one.</summary>
-        public void Chains(ObjectRef component, IReadOnlyList<Chain> chains) => throw new NotImplementedException();
+        public void Chains(ObjectRef component, IReadOnlyList<Chain> chains) => _draft.AddChains(component, chains);
         /// <summary>Tells about a new constraint. Needed for every one.</summary>
-        public void Drives(ObjectRef component, Transform target, ConstraintKind kind) => throw new NotImplementedException();
+        public void Drives(ObjectRef component, Transform target, ConstraintKind kind) => _draft.AddConstraint(component, target, kind);
 
         /// <summary>These are converted in full.</summary>
-        public void Handled(params Feature[] features) => throw new NotImplementedException();
+        public void Handled(params Feature[] features) => _draft.Handled.UnionWith(features);
         /// <summary>An issue with a feature also counts as having said something about it.</summary>
-        public void Report(Issue issue) => throw new NotImplementedException();
+        public void Report(Issue issue) => _draft.Tell(issue);
         /// <summary>For something that is not about the item. The same one is listed once.</summary>
-        public void ReportOnce(Issue issue) => throw new NotImplementedException();
+        public void ReportOnce(Issue issue) => Issue.Add(_planning.Plan.Issues, issue.Copy());
         /// <summary>Tells about animated properties that will not work any more.</summary>
-        public void Breaks(BrokenBinding binding) => throw new NotImplementedException();
+        public void Breaks(BrokenBinding binding) => _draft.Item.Bindings.Add(binding);
 
         /// <summary>
         /// Only while retiring, for a component that several source items use. <paramref name="usedBy"/> is asked about every item
         /// of the source's system, selected or not; only when all of its users are converted something is done. Only the first
         /// <paramref name="write"/> for a component runs.
         /// </summary>
-        public void RetireShared(Component component, Func<SourceItem, bool> usedBy, Action<OpWriter> write) => throw new NotImplementedException();
+        public void RetireShared(Component component, Func<SourceItem, bool> usedBy, Action<OpWriter> write)
+        {
+            if (!_retiring) throw new InvalidOperationException("An original can only be changed while retiring it.");
+            _planning.RetireShared(_draft.Session, component, Source, usedBy, write);
+        }
     }
 
     /// <summary>Turns the selected items into a plan. Changes nothing.</summary>
     public sealed class Planner
     {
-        public Planner(IReadOnlyList<ISystemAdapter> adapters, ITypeFinder types) => throw new NotImplementedException();
-        public ConversionPlan Build(ScanResult scan, ConversionRequest request) => throw new NotImplementedException();
+        private readonly IReadOnlyList<ISystemAdapter> _adapters;
+        private readonly ITypeFinder _types;
+
+        public Planner(IReadOnlyList<ISystemAdapter> adapters, ITypeFinder types)
+        {
+            _adapters = adapters ?? throw new ArgumentNullException(nameof(adapters));
+            _types = types ?? throw new ArgumentNullException(nameof(types));
+        }
+
+        /// <param name="request">Its selected items have to be listed in the same scan.</param>
+        public ConversionPlan Build(ScanResult scan, ConversionRequest request)
+        {
+            if (scan == null) throw new ArgumentNullException(nameof(scan));
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            return new Planning(_adapters, _types, scan, request).Build();
+        }
     }
 }
