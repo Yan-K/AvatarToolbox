@@ -1,0 +1,196 @@
+/* For PoseEditor.uss: the body, the hands, the gaze board and the hand shapes. What is painted takes its colours from
+   PoseColors in PoseGraphics.cs. Never give var() a fallback: in Unity 2022.3 a variable that exists then resolves to nothing. */
+
+.pose-graphic {
+    flex-shrink: 0;
+    overflow: hidden;
+}
+
+.pose-graphic:disabled,
+.pose-shapes:disabled {
+    opacity: 0.4;
+}
+
+.pose-stage {
+    border-bottom-width: 1px;
+    border-bottom-color: var(--unity-colors-default-border);
+    background-color: var(--unity-colors-input_field-background);
+}
+
+.pose-side {
+    position: absolute;
+    top: 8px;
+    margin: 0;
+    padding: 0;
+    font-size: 13px;
+    -unity-font-style: bold;
+}
+
+/* The avatar's right is on the left, as you face it. */
+.pose-side--right {
+    left: 11px;
+}
+
+.pose-side--left {
+    right: 11px;
+}
+
+/* ── Body ── */
+
+.pose-body {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-height: 260px;
+}
+
+/* ── Hands: the height comes from the width ── */
+
+.pose-hands__middle {
+    position: absolute;
+    left: 0;
+    right: 0;
+    flex-direction: row;
+    justify-content: center;
+}
+
+.pose-button {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 20px;
+    margin: 0;
+    padding: 0;
+}
+
+.pose-icon {
+    flex-shrink: 0;
+}
+
+.pose-segment {
+    flex-direction: row;
+    flex-shrink: 0;
+}
+
+.pose-segment > .pose-button {
+    border-radius: 0;
+    margin-left: -1px;
+}
+
+.pose-segment > .pose-segment__first {
+    margin-left: 0;
+    border-top-left-radius: 3px;
+    border-bottom-left-radius: 3px;
+}
+
+.pose-segment > .pose-segment__last {
+    border-top-right-radius: 3px;
+    border-bottom-right-radius: 3px;
+}
+
+.pose-hands__reset {
+    position: absolute;
+    width: 22px;
+    border-width: 0;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.pose-hands__reset:hover {
+    background-color: rgba(128, 128, 128, 0.35);
+}
+
+.pose-on {
+    color: rgb(255, 255, 255);
+    background-color: var(--unity-colors-highlight-background);
+}
+
+/* ── Eyes ── */
+
+.pose-gaze {
+    flex-direction: row;
+    flex-shrink: 0;
+    height: 150px;
+}
+
+.pose-board {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    border-width: 1px;
+    border-color: var(--unity-colors-default-border);
+    border-radius: 5px;
+    background-color: var(--unity-colors-input_field-background);
+}
+
+.pose-board--left {
+    margin-left: 6px;
+}
+
+.pose-board:focus {
+    border-color: var(--unity-colors-input_field-border-focus);
+}
+
+.pose-side--first {
+    top: 6px;
+    left: 7px;
+    font-size: 12px;
+}
+
+.pose-side--second {
+    top: 6px;
+    left: 19px;
+    font-size: 12px;
+}
+
+/* ── Hand shapes ── */
+
+.pose-shapes {
+    flex-grow: 1;
+    min-height: 168px;
+    max-height: 300px;
+}
+
+.pose-shapes__row {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-basis: 0;
+    margin-bottom: 4px;
+}
+
+.pose-shapes__row--last {
+    margin-bottom: 0;
+}
+
+.pose-shape {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    margin: 0 4px 0 0;
+    padding: 0;
+    border-width: 1px;
+    border-color: rgba(0, 0, 0, 0);
+    border-radius: 4px;
+    background-color: rgba(0, 0, 0, 0.14);
+    font-size: 10px;
+    white-space: normal;
+}
+
+.pose-shape--last {
+    margin-right: 0;
+}
+
+.pose-shape:hover {
+    background-color: rgba(128, 128, 128, 0.25);
+}
+
+.pose-shape:focus {
+    border-color: var(--unity-colors-input_field-border-focus);
+}
+
+.pose-shape.pose-on,
+.pose-shape.pose-on:hover {
+    background-color: var(--unity-colors-highlight-background);
+}
