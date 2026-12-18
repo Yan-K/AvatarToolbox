@@ -448,6 +448,12 @@ namespace YanK
 				if (e.newValue == e.previousValue || !Read(e.newValue, out float value)) return;
 				Take(free ? value : Mathf.Clamp(value, min, max));
 			});
+			// Esc puts the old text back, and the text inside the field tells about that too: it would be taken as a typed number.
+			// Stopped here and not on the field, as 2022.3 hands the field that event as its own.
+			RegisterCallback<ChangeEvent<string>>(e =>
+			{
+				if (e.target != _number) e.StopPropagation();
+			}, TrickleDown.TrickleDown);
 		}
 
 		public float Value => _bar.Value;
