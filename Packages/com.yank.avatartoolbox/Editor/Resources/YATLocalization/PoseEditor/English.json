@@ -1,4 +1,5 @@
 ﻿{
+    "ypeActiveLimb": "Active Limb",
     "ypeAddCharacterTip": "Add Character. Right-click: those in the scene",
     "ypeAdvanced": "Advanced",
     "ypeAllFingers": "All Fingers",
@@ -124,7 +125,6 @@
     "ypeExtraRest": "Not Worn",
     "ypeExtraShowChain": "Show",
     "ypeExtraUnused": "Unused Bones",
-    "ypeExtraView": "What Shows",
     "ypeEyeTarget": "Eye Target",
     "ypeEyes": "Eyes",
     "ypeFace": "Face",
@@ -348,7 +348,6 @@
     "ypeSelect": "Select",
     "ypeSelectChain": "Select Chain",
     "ypeSelectedBones": "Selected",
-    "ypeSelectedLimb": "Selected Limb",
     "ypeSend": "Send to Idle Master",
     "ypeSendAdd": "New Character",
     "ypeSendAll": "All Characters",
