@@ -9,9 +9,8 @@ namespace YanK
 {
 	/// <summary>
 	/// Checks GitHub releases + the community VPM listing for a newer Yan-K Avatar Toolbox
-	/// version than the one currently installed, and drives the yellow "Update" button shown
-	/// in every Yan-K tool header (<see cref="YanKEditorWindow.DrawHeader"/>,
-	/// <see cref="YanKInspectorGUI.DrawHeaderRow"/> and <see cref="YanKHeader"/>).
+	/// version than the one currently installed, and drives the Update button
+	/// in the header of every Yan-K tool (<see cref="YanKHeader"/>).
 	/// </summary>
 	public static class YanKUpdateChecker
 	{
@@ -22,7 +21,6 @@ namespace YanK
 		private const string PrefCachedLatest   = "YAT_CachedLatestVersion";
 		private const string PrefSkippedVersion = "YAT_SkippedUpdateVersion";
 
-		private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(6);
 		// Minimum gap between window-open-triggered checks, purely to avoid firing duplicate
 		// near-simultaneous requests when several Yan-K windows open together (saved layout, etc.).
 		private static readonly TimeSpan WindowOpenDebounce = TimeSpan.FromSeconds(10);
@@ -36,7 +34,6 @@ namespace YanK
 
 		private static string _currentVersion;
 		private static string _latestVersion;
-		private static bool   _requestedThisSession;
 
 		private static UnityWebRequest _vpmRequest;
 		private static UnityWebRequest _githubRequest;
@@ -59,46 +56,10 @@ namespace YanK
 			IsNewer(_latestVersion, CurrentVersion);
 
 		/// <summary>
-		/// Call once per OnGUI from any tool header. Cheap no-op after the first call this
-		/// session (or after the 6h throttle window elapses) — safe to call every frame.
-		/// </summary>
-		public static void EnsureChecked()
-		{
-			// Surface a cached result immediately so the button can show without waiting on network.
-			if (string.IsNullOrEmpty(_latestVersion))
-			{
-				string cached = EditorPrefs.GetString(PrefCachedLatest, "");
-				if (!string.IsNullOrEmpty(cached)) _latestVersion = cached;
-			}
-
-			if (_requestedThisSession) return;
-			_requestedThisSession = true;
-
-			long lastTicks = 0;
-			long.TryParse(EditorPrefs.GetString(PrefLastCheckTicks, "0"), out lastTicks);
-			if (lastTicks != 0)
-			{
-				var elapsed = DateTime.UtcNow - new DateTime(lastTicks, DateTimeKind.Utc);
-				if (elapsed < CheckInterval) return; // still fresh — rely on the cached value above
-			}
-
-			// User explicitly asked: if offline, don't attempt the check at all.
-			if (Application.internetReachability == NetworkReachability.NotReachable)
-			{
-				State = CheckState.Offline;
-				return;
-			}
-
-			StartCheck();
-		}
-
-		/// <summary>
 		/// Call once from a tool window's OnEnable (window opened, reopened, or restored after a
-		/// domain reload). Forces a fresh check regardless of the 6h throttle used by
-		/// <see cref="EnsureChecked"/> — reopening a Yan-K tool should always reflect the latest
-		/// release — while still avoiding duplicate concurrent requests and respecting the offline
-		/// check. A short debounce prevents redundant requests when multiple Yan-K windows open
-		/// back-to-back (e.g. a saved Editor layout).
+		/// domain reload): reopening a Yan-K tool should always reflect the latest release. Does nothing
+		/// while offline or while a check runs. A short debounce prevents redundant requests when multiple
+		/// Yan-K windows open back-to-back (e.g. a saved Editor layout).
 		/// </summary>
 		public static void CheckOnWindowOpen()
 		{
@@ -108,9 +69,6 @@ namespace YanK
 				string cached = EditorPrefs.GetString(PrefCachedLatest, "");
 				if (!string.IsNullOrEmpty(cached)) _latestVersion = cached;
 			}
-
-			// Stop the per-OnGUI EnsureChecked() from also firing right after this.
-			_requestedThisSession = true;
 
 			if (State == CheckState.Checking) return; // a check is already in flight
 
@@ -128,7 +86,7 @@ namespace YanK
 			StartCheck();
 		}
 
-		/// <summary>True when the yellow Update button should be drawn.</summary>
+		/// <summary>True when the Update button should be shown.</summary>
 		public static bool ShouldShowButton()
 		{
 			if (!UpdateAvailable) return false;
@@ -145,23 +103,6 @@ namespace YanK
 			if (string.IsNullOrEmpty(_latestVersion)) return;
 			EditorPrefs.SetString(PrefSkippedVersion, _latestVersion);
 			Changed?.Invoke();
-		}
-
-		/// <summary>Draws the yellow "Update" button; caller is responsible for gating with <see cref="ShouldShowButton"/>.</summary>
-		public static void DrawUpdateButton()
-		{
-			var prevColor = GUI.backgroundColor;
-			GUI.backgroundColor = new Color(1f, 0.82f, 0.15f);
-			if (GUILayout.Button(
-				new GUIContent(
-					YanKLocalization.L("updateButton", "Update"),
-					YanKLocalization.L("updateButtonTooltip", "A newer version is available. Click for download options.")),
-				EditorStyles.miniButton, GUILayout.Width(64)))
-			{
-				YanKUpdatePopup.ShowPopup();
-			}
-			GUI.backgroundColor = prevColor;
-			GUILayout.Space(6);
 		}
 
 		// ------------------------------------------------------------------
