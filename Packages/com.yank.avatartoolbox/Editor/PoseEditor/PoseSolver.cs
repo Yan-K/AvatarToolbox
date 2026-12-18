@@ -21,6 +21,10 @@ namespace YanK.PoseEditor
 
         public PoseSolver(PoseRig rig) => _rig = rig;
 
+        private MuscleAngles _angles;
+        /// <summary>How far the avatar's muscles turn its bones.</summary>
+        public MuscleAngles Angles => _angles ?? (_angles = MuscleAngles.Of(_rig.Avatar));
+
         private Func<int, float, float> Limit => Limits ? Within : (Func<int, float, float>)null;
 
         private float Within(int muscle, float value)
@@ -475,7 +479,33 @@ namespace YanK.PoseEditor
 
         // ── Eyes ──
 
-        /// <summary>Turns both eyes to a point, within their limits.</summary>
+        private Func<int, float, float> _withinEyes;
+
+        private static HumanBodyBones EyeOf(int side) => side == 0 ? HumanBodyBones.LeftEye : HumanBodyBones.RightEye;
+
+        /// <summary>The muscles' own limits where those are kept, else some way past them (<see cref="MuscleAngles.RangeOfEye"/>).</summary>
+        private (float low, float high) RangeOfEye(int muscle) => Limits ? (-1f, 1f) : Angles.RangeOfEye(muscle);
+
+        private float WithinEyes(int muscle, float value)
+        {
+            var (low, high) = RangeOfEye(muscle);
+            return Mathf.Clamp(value, low, high);
+        }
+
+        /// <summary>How far an eye can be turned, 0 left or 1 right, as <see cref="Gaze(PoseData, int, Vector2)"/> takes it.</summary>
+        public (Vector2 low, Vector2 high) GazeRange(int side)
+        {
+            Vector2 least = new Vector2(-1f, -1f), most = new Vector2(1f, 1f);
+            foreach (int m in Humanoid.MusclesOf(EyeOf(side)))
+            {
+                var (low, high) = RangeOfEye(m);
+                if (Humanoid.ShortName(m) == "Down-Up") (least.y, most.y) = (low, high);
+                else (least.x, most.x) = side == 0 ? (-high, -low) : (low, high);
+            }
+            return (least, most);
+        }
+
+        /// <summary>Turns both eyes to a point, as far as they go.</summary>
         public void Aim(PoseData pose, Vector3 target)
         {
             if (!_rig.HasEyes) return;
@@ -486,10 +516,11 @@ namespace YanK.PoseEditor
                 var eye = _rig[side == 0 ? HumanBodyBones.LeftEye : HumanBodyBones.RightEye];
                 if (eye != null) eye.rotation = Quaternion.FromToRotation(_rig.EyeForward(side), target - eye.position) * eye.rotation;
             }
-            _rig.Commit(pose, s_eyes, (m, value) => Mathf.Clamp(value, -1f, 1f));
+            _withinEyes = _withinEyes ?? WithinEyes;
+            _rig.Commit(pose, s_eyes, _withinEyes);
         }
 
-        /// <summary>Both eyes the same way: x −1 … 1 to the avatar's right, y up.</summary>
+        /// <summary>Both eyes the same way: x to the avatar's right, y up; −1 and 1 are the avatar's own limits.</summary>
         public static void Gaze(PoseData pose, Vector2 way)
         {
             for (int side = 0; side < 2; side++) Gaze(pose, side, way);

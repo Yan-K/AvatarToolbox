@@ -49,6 +49,11 @@ namespace YanK.PoseEditor
         public Transform eyeObject;
         /// <summary>The id of the character of <see cref="eyeAim"/>.</summary>
         public int eyeActor;
+        /// <summary>
+        /// The user turned the eyes as a whole, without a target: the head may go along with them too. Not for eyes that were loaded,
+        /// mixed in or turned as bones, or a head would turn that nobody asked to.
+        /// </summary>
+        public bool gazed;
         /// <summary>Changed since it was loaded or saved.</summary>
         public bool edited;
         /// <summary>All of it was reset, and nothing changed the pose since: a click makes it again, so it isn't worth keeping over another one.</summary>
@@ -61,6 +66,9 @@ namespace YanK.PoseEditor
         public LostPose lost = new LostPose();
         /// <summary><see cref="saved"/> of <see cref="lost"/>.</summary>
         public PoseData lostSaved = new PoseData();
+
+        /// <summary>Whether the head goes along with the eyes, if that is switched on.</summary>
+        public bool LeadsHead => aimEyes || gazed;
 
         /// <summary>
         /// Whether <see cref="clip"/>, played on the avatar where it stands, is what shows here: then it can go to Idle Master as it

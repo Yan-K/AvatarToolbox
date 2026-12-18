@@ -20,7 +20,7 @@ namespace YanK.PoseEditor
         [NonSerialized] private Button[] _gazeButtons;
         [NonSerialized] private VisualElement _eyesBlock, _neckBlock, _jawBlock;
         [NonSerialized] private PoseField _cameraField, _objectField;
-        [NonSerialized] private Button _targetButton, _headFollows;
+        [NonSerialized] private Button _cameraApply, _targetButton, _headFollows;
         [NonSerialized] private PoseRow _headFollowsBy;
         [NonSerialized] private Action _refreshFace;
 
@@ -53,6 +53,7 @@ namespace YanK.PoseEditor
             _cameraField = new PoseField(typeof(Camera), true, T("ypeSceneCamera", "Scene View Camera"));
             _cameraField.AddToClassList("pe-takes-drops");
             _cameraField.RegisterValueChangedCallback(e => Actor?.AimAtCamera(e.newValue as Camera));
+            _cameraApply = MakeButton(null, T("ypeApply", "Apply"), () => Actor?.FixEyeTarget(), T("ypeGazeApplyTip", "The eyes keep looking at where the camera is now"));
             _targetButton = MakeButton(null, string.Empty, () => Drop(TargetMenu(), _targetButton));
             _targetButton.AddToClassList("pe-mix__source");
             _targetButton.Add(Space());
@@ -66,7 +67,7 @@ namespace YanK.PoseEditor
                 else Actor.SetAim(true);
             });
 
-            // Only of use while the eyes look at something; how far only while it is on.
+            // How far only while it is on.
             _headFollows = MakeButton(null, PoseView.HeadFollowsBy.Label, () => PoseView.HeadFollows = !PoseView.HeadFollows);
             var by = PoseView.HeadFollowsBy;
             _headFollowsBy = new PoseRow(new VisualElement(), null, by.Min, by.Max, by.Min, new NumberStyle(1f, 0f, 0, by.Unit));
@@ -75,7 +76,7 @@ namespace YanK.PoseEditor
             _headFollowsBy.Changed += value => by.Value = Mathf.Round(value);
             _headFollowsBy.ResetRequested += by.Reset;
 
-            _eyesBlock = Block(Title(null, T("ypeEyes", "Eyes"), () => Actor?.Reset(PoseMask.Of(BodyPart.Eyes))), _board, Box("pe-line", _eyesLink, modes), Box("pe-line", _cameraField, _targetButton, _objectField), Box("pe-line", _headFollows, _headFollowsBy));
+            _eyesBlock = Block(Title(null, T("ypeEyes", "Eyes"), () => Actor?.Reset(PoseMask.Of(BodyPart.Eyes))), _board, Box("pe-line", _eyesLink, modes), Box("pe-line", _cameraField, _cameraApply, _targetButton, _objectField), Box("pe-line", _headFollows, _headFollowsBy));
             _eyesBlock.AddToClassList("pe-block--eyes");
             _eyesBlock.AddToClassList("pe-block--first");
 
@@ -156,14 +157,15 @@ namespace YanK.PoseEditor
 
         private void RefreshFace()
         {
+            _board.SetRange(Actor.GazeRange(0), Actor.GazeRange(1));
             _board.SetGaze(Actor.GazeOf(0), Actor.GazeOf(1));
             var mode = Mode;
             for (int i = 0; i < 3; i++) SetOn(_gazeButtons[i], i == (int)mode);
             bool changed = _cameraField.ClassListContains("pe-hidden") == (mode == GazeMode.Camera) || _targetButton.ClassListContains("pe-hidden") == (mode == GazeMode.Target);
             Show(_cameraField, mode == GazeMode.Camera);
+            Show(_cameraApply, mode == GazeMode.Camera);
             Show(_targetButton, mode == GazeMode.Target);
             Show(_objectField, mode == GazeMode.Target);
-            Show(_headFollows.parent, mode != GazeMode.Free);
             Show(_headFollowsBy, PoseView.HeadFollows);
             SetOn(_headFollows, PoseView.HeadFollows);
             _headFollowsBy.Set(PoseView.HeadFollowsBy.Value);

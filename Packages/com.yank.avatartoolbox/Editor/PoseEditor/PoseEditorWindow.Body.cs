@@ -390,9 +390,20 @@ namespace YanK.PoseEditor
         {
             var (left, right, sign) = EndsOf(muscle);
             VisualElement End(string text, string icon) => text != null ? new Label(text) : Box("pe-slide__icon", new PoseIcon(icon, 13f));
-            // A joint can stand past its limits: the number says so, and takes it too.
-            var row = new PoseRow(End(left, "twistL"), End(right, "twistR"), -1f, 1f, 0f, NumberStyle.Percent, reach: 0.5f);
-            row.Changed += value => Actor?.SetMuscle(muscle, sign * value);
+            // A joint can stand past its limits: the number says so, and takes it too. The eyes' own are so narrow that their slider goes past them.
+            bool wide = Humanoid.IsEye(Humanoid.BoneOf(muscle)) && Actor != null && !PoseView.Limits;
+            var (low, high) = wide ? Actor.Solver.Angles.RangeOf(muscle, MuscleAngles.EyesTyped) : (-2f, 2f);
+            float end = wide ? Mathf.Min(-low, high) : 1f;
+            var row = new PoseRow(End(left, "twistL"), End(right, "twistR"), -end, end, 0f, NumberStyle.Percent, reach: (Mathf.Max(-low, high) / end - 1f) / 2f);
+            row.Changed += value => Actor?.SetMuscle(muscle, Mathf.Clamp(sign * value, low, high));
+            if (Humanoid.IsEye(Humanoid.BoneOf(muscle)))
+            {
+                bool limits = PoseView.Limits;
+                _refreshSelected += () =>
+                {
+                    if (row.parent != null && limits != PoseView.Limits) SelectInBody();
+                };
+            }
             row.ResetRequested += () =>
             {
                 if (Actor == null) return;
