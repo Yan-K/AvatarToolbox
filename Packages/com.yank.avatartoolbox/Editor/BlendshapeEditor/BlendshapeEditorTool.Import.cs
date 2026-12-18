@@ -1,4 +1,6 @@
+using System;
 using UnityEngine;
+using UnityEngine.UIElements;
 using UnityEditor;
 using System.Collections.Generic;
 
@@ -7,84 +9,83 @@ namespace YanK
 	public partial class BlendshapeEditorTool
 	{
 		// Parsed curves from the importClip, keyed by blendshape name.
-		private Dictionary<string, AnimationCurve> importCurves = new Dictionary<string, AnimationCurve>();
+		private readonly Dictionary<string, AnimationCurve> importCurves = new Dictionary<string, AnimationCurve>();
+		private readonly Dictionary<string, RemapEntry> remapByName = new Dictionary<string, RemapEntry>();
+		// The clip the curves and remaps were read from, for the mesh there is; a mismatch reads them again.
+		[NonSerialized] private AnimationClip readClip;
 
-		// --- UI Entry ---
+		[NonSerialized] private YanKField clipField;
+		[NonSerialized] private Button previewButton;
+		[NonSerialized] private YanKChoice importModes;
+		[NonSerialized] private VisualElement timeLine;
+		[NonSerialized] private YanKSlider timeSlider;
+		[NonSerialized] private float timeLength;
 
-		// Drawn as content inside DrawAnimationTab (no foldout, no outer GroupBox).
-		private void DrawImportContent()
+		// --- Layout ---
+
+		private VisualElement BuildImport()
 		{
-			EditorGUILayout.BeginHorizontal(GUILayout.Height(24));
-			EditorGUILayout.LabelField(L("bseImportClip", "Clip"), GUILayout.Width(60), GUILayout.Height(24));
-			var newClip = (AnimationClip)EditorGUILayout.ObjectField(importClip, typeof(AnimationClip), false, GUILayout.Height(24));
-			EditorGUILayout.EndHorizontal();
-
-			if (newClip != importClip)
+			string clip = L("bseImportClip", "Animation Clip");
+			clipField = new YanKField(typeof(AnimationClip), false, clip, picked => ChangeClip(picked as AnimationClip)) { tooltip = clip };
+			previewButton = YanKUI.Button(null, L("bsePreview", "Preview"), () =>
 			{
-				if (inPreview) CancelPreview();
-				importClip = newClip;
-				if (importClip != null) EnterPreview();
-			}
+				importPreview = !importPreview;
+				EditorPrefs.SetBool(ImportPreviewPrefKey, importPreview);
+				SyncImport();
+				RefreshAll();
+			}, L("bsePreviewTip", "Shows the clip on the avatar right away. Off, nothing changes before Apply."));
 
-			GUILayout.Space(2);
-
-			// Mode selector is always visible (even before a clip is assigned).
-			string[] modeNames =
+			string[] names =
 			{
 				L("bseImportOverlay", "Overlay"),
 				L("bseImportResetZero", "Reset Zero"),
 				L("bseImportResetDefault", "Reset Default"),
 				L("bseCustomMode", "Custom"),
 			};
-			int cur = (int)importMode;
-			int newMode = GUILayout.Toolbar(cur, modeNames, GUILayout.Height(22));
-			if (newMode != cur)
+			importModes = new YanKChoice(names);
+			for (int i = 0; i < names.Length; i++) importModes.At(i).tooltip = names[i] + "\n" + GetImportModeDescription((ImportMode)i);
+			importModes.Picked += index =>
 			{
-				importMode = (ImportMode)newMode;
-				if (inPreview) ApplyPreview();
-			}
-			EditorGUILayout.LabelField(GetImportModeDescription(importMode), dimLabelStyle);
+				importMode = (ImportMode)index;
+				if (importMode == ImportMode.Custom) importView = ListKind.Curves;
+				ApplyPreview();
+				RefreshImport();
+				RefreshLists();
+			};
 
-			if (importClip == null) return;
+			timeLine = YanKUI.Line();
+			timeSlider = null;
+			return YanKUI.Box("bse-import", YanKUI.Line(clipField, previewButton), YanKUI.Line(importModes), timeLine);
+		}
 
-			GUILayout.Space(4);
+		private void RefreshImport()
+		{
+			clipField.SetValueWithoutNotify(importClip != null ? importClip : null);
+			YanKUI.SetOn(previewButton, importPreview);
+			importModes.Set((int)importMode);
 
-			// Normalized time slider for multi-keyframe clips
-			if (importClipHasMultipleKeyframes)
+			// The slider writes seconds, so a clip of another length needs another one.
+			bool scrubs = importClip != null && importClipHasMultipleKeyframes && importClip.length > 0f;
+			YanKUI.Show(timeLine, scrubs);
+			if (!scrubs) return;
+			if (timeSlider == null || timeLength != importClip.length)
 			{
-				EditorGUILayout.BeginHorizontal();
-				EditorGUILayout.LabelField(L("bseNormalizedTime", "Time"), GUILayout.Width(60));
-				EditorGUI.BeginChangeCheck();
-				float newT = EditorGUILayout.Slider(importNormalizedTime, 0f, 1f);
-				if (EditorGUI.EndChangeCheck())
-				{
-					importNormalizedTime = newT;
-					if (inPreview) ApplyPreview();
-				}
-				EditorGUILayout.LabelField(string.Format("{0:0.00}s / {1:0.00}s", importClip.length * importNormalizedTime, importClip.length), dimLabelStyle, GUILayout.Width(90));
-				EditorGUILayout.EndHorizontal();
+				timeLength = importClip.length;
+				timeSlider = new YanKSlider(null, 0f, 1f, 0f, 2, "s", timeLength) { tooltip = string.Format("{0}: 0 – {1:0.00}s", L("bseNormalizedTime", "Time"), timeLength) };
+				timeSlider.AddToClassList("yk-grow");
+				timeSlider.Changed += SetImportTime;
+				timeSlider.Cancelled += SetImportTime;
+				timeLine.Clear();
+				timeLine.Add(timeSlider);
 			}
+			timeSlider.Set(importNormalizedTime);
+		}
 
-			GUILayout.Space(2);
-
-			if (importMode == ImportMode.Custom)
-				DrawCustomImportPicker();
-
-			if (CountMissingRemap() > 0)
-				DrawRemapPanel();
-
-			GUILayout.Space(4);
-
-			// Apply / Cancel
-			EditorGUILayout.BeginHorizontal();
-			if (GUILayout.Button(L("bseApply", "Apply"), GUILayout.Height(26)))
-				CommitPreview();
-			if (GUILayout.Button(L("bseCancelPreview", "Cancel"), GUILayout.Height(26)))
-			{
-				CancelPreview();
-				importClip = null;
-			}
-			EditorGUILayout.EndHorizontal();
+		private void SetImportTime(float time)
+		{
+			importNormalizedTime = time;
+			if (inPreview) ApplyPreview();
+			else RefreshValues();
 		}
 
 		private string GetImportModeDescription(ImportMode m)
@@ -99,11 +100,55 @@ namespace YanK
 			return "";
 		}
 
+		// --- The clip ---
+
+		// Another clip, or none: what the last one previewed is taken back.
+		private void ChangeClip(AnimationClip clip)
+		{
+			CancelPreview();
+			Say(null);
+			importClip = clip;
+			importNormalizedTime = 0f;
+			importView = importMode == ImportMode.Custom ? ListKind.Curves : ListKind.Shapes;
+			SyncImport();
+			RefreshAll();
+		}
+
+		// On the import page: reads the clip where that is still to do, and lets a preview run. Elsewhere none runs.
+		private void SyncImport()
+		{
+			if (page == Page.Import && !IsEmpty && !ReferenceEquals(importClip, readClip)) ReadImportClip();
+			if (importPreview && page == Page.Import && importClip != null && !IsEmpty) StartPreview();
+			else CancelPreview();
+		}
+
+		private void ReadImportClip()
+		{
+			readClip = importClip;
+			ParseImportClip();
+			BuildRemapFromClip();
+
+			// Default: all source blendshapes checked for Custom import
+			customImportNames.Clear();
+			foreach (var kv in importCurves) customImportNames.Add(kv.Key);
+
+			if (importClip != null && importCurves.Count == 0) Say(L("bseNoCurves", "This clip has no blendshape curves."), true);
+			else if (remapEntries.Count > 0)
+			{
+				Say(string.Format(L("bseRemapMissing", "Curves without a blendshape of that name: {0}"), remapEntries.Count), false, L("bseRemap", "Remap"), () =>
+				{
+					importView = ListKind.Remap;
+					OpenPage(Page.Import);
+				});
+			}
+			else Say(null);
+		}
+
 		// --- Preview Lifecycle ---
 
-		private void EnterPreview()
+		private void StartPreview()
 		{
-			if (targetRenderer == null || importClip == null) return;
+			if (inPreview) return;
 
 			// Snapshot existing values so we can cancel cleanly.
 			previewSnapshot = new Dictionary<int, float>();
@@ -112,14 +157,6 @@ namespace YanK
 				if (s.isSeparator) continue;
 				previewSnapshot[s.index] = s.current;
 			}
-
-			ParseImportClip();
-			BuildRemapFromClip();
-			importNormalizedTime = 0f;
-
-			// Default: all source blendshapes checked for Custom import
-			customImportNames.Clear();
-			foreach (var kv in importCurves) customImportNames.Add(kv.Key);
 
 			inPreview = true;
 			ApplyPreview();
@@ -130,52 +167,38 @@ namespace YanK
 			if (!inPreview) return;
 			RestoreSnapshot();
 			inPreview = false;
-			importCurves.Clear();
-			remapEntries.Clear();
 			previewSnapshot = null;
 		}
 
-		private void CommitPreview()
+		private void CommitImport()
 		{
-			if (!inPreview || targetRenderer == null) return;
+			if (importClip == null || IsEmpty) return;
+			var edits = ImportedWeights();
 
-			// Capture current preview values.
-			var committed = new List<KeyValuePair<BlendshapeSlot, float>>();
-			foreach (var s in slots)
-			{
-				if (s.isSeparator) continue;
-				committed.Add(new KeyValuePair<BlendshapeSlot, float>(s, s.current));
-			}
+			// Back to the values before the preview first, so the write below is one Undo step back to them.
+			ChangeClip(null);
 
-			// Restore the snapshot first so the write below is one Undo step back to the pre-import state.
-			RestoreSnapshot();
-			inPreview = false;
-			importCurves.Clear();
-			remapEntries.Clear();
-			previewSnapshot = null;
-			importClip = null;
-
-			committed.RemoveAll(kv => kv.Value == kv.Key.current);
-			WriteWeights(committed, "YBE: Import Blendshape Animation");
+			edits.RemoveAll(kv => kv.Value == kv.Key.current);
+			WriteWeights(edits, "YBE: Import Blendshape Animation");
 		}
 
-		// Leaves preview without restoring the snapshot (the renderer or its mesh is gone).
+		// Leaves the import without restoring the snapshot (the renderer or its mesh is gone).
 		private void AbandonPreview()
 		{
 			inPreview = false;
-			importCurves.Clear();
-			remapEntries.Clear();
 			previewSnapshot = null;
+			importClip = null;
+			ReadImportClip();
 		}
 
 		private void RestoreSnapshot()
 		{
 			if (previewSnapshot == null || targetRenderer == null) return;
-			foreach (var kv in previewSnapshot)
+			foreach (var s in slots)
 			{
-				targetRenderer.SetBlendShapeWeight(kv.Key, kv.Value);
-				foreach (var s in slots)
-					if (!s.isSeparator && s.index == kv.Key) s.current = kv.Value;
+				if (s.isSeparator || !previewSnapshot.TryGetValue(s.index, out float weight)) continue;
+				targetRenderer.SetBlendShapeWeight(s.index, weight);
+				s.current = weight;
 			}
 		}
 
@@ -200,11 +223,6 @@ namespace YanK
 				importCurves[bsName] = curve;
 				if (curve.keys != null && curve.keys.Length > 1) importClipHasMultipleKeyframes = true;
 			}
-
-			if (importClip.length > 0f && importCurves.Count > 0)
-			{
-				// Even a clip with single key per curve but non-zero length may appear static; show slider only if multiple keys exist.
-			}
 		}
 
 		// --- Remap ---
@@ -212,122 +230,34 @@ namespace YanK
 		private void BuildRemapFromClip()
 		{
 			remapEntries.Clear();
-			if (importCurves == null) return;
+			remapByName.Clear();
 
 			foreach (var kv in importCurves)
 			{
-				string srcName = kv.Key;
-				int match = FindSlotIndexByName(srcName);
-				if (match < 0)
-				{
-					remapEntries.Add(new RemapEntry
-					{
-						sourceName = srcName,
-						targetSlotIndex = -1,
-						sourceValue = 0f,
-					});
-				}
+				if (FindSlotIndexByName(kv.Key) >= 0) continue;
+				var entry = new RemapEntry { sourceName = kv.Key, targetSlotIndex = -1 };
+				remapEntries.Add(entry);
+				remapByName[kv.Key] = entry;
 			}
 		}
 
-		private int FindSlotIndexByName(string name)
+		private int FindSlotIndexByName(string name) => slotIndexByName.TryGetValue(name, out int index) ? index : -1;
+
+		private void FillRemaps()
 		{
-			for (int i = 0; i < slots.Count; i++)
-				if (!slots[i].isSeparator && slots[i].name == name) return i;
-			return -1;
+			displayedRemaps.Clear();
+			foreach (var entry in remapEntries)
+			{
+				// In Custom mode only those whose curve is ticked.
+				if (importMode != ImportMode.Custom || customImportNames.Contains(entry.sourceName)) displayedRemaps.Add(entry);
+			}
 		}
 
-		private int CountMissingRemap() => remapEntries.Count;
-
-		private void DrawRemapPanel()
+		private void SetRemap(RemapEntry entry, int slotIndex)
 		{
-			// In Custom mode only show remap for entries whose source name is checked above.
-			List<RemapEntry> visible;
-			if (importMode == ImportMode.Custom)
-			{
-				visible = new List<RemapEntry>(remapEntries.Count);
-				foreach (var e in remapEntries)
-					if (customImportNames.Contains(e.sourceName)) visible.Add(e);
-			}
-			else
-			{
-				visible = remapEntries;
-			}
-			if (visible.Count == 0) return;
-
-			EditorGUILayout.LabelField(
-				string.Format(L("bseRemapTitle", "Remap Missing Blendshapes ({0})"), visible.Count),
-				EditorStyles.boldLabel);
-
-			if (GUILayout.Button(L("bseRemapAutoMatch", "Auto-match Similar Names"), GUILayout.Height(20)))
-			{
-				AutoMatchRemap();
-				if (inPreview) ApplyPreview();
-			}
-
-			// Decide whether to use the searchable AdvancedDropdown or a flat Popup.
-			// A flat popup is fine when the slot count is tiny (avoids extra window flash).
-			int totalSlots = 0;
-			foreach (var s in slots) if (!s.isSeparator) totalSlots++;
-			bool useAdvancedDropdown = totalSlots > 20;
-
-			// Build a shared "non-separator slot list" for both paths.
-			var nonSepSlots = new List<BlendshapeSlot>(totalSlots);
-			foreach (var s in slots) if (!s.isSeparator) nonSepSlots.Add(s);
-
-			// Fallback flat-popup labels (only built when needed).
-			string[] popupLabels = null;
-			if (!useAdvancedDropdown)
-			{
-				popupLabels = new string[nonSepSlots.Count + 1];
-				popupLabels[0] = L("bseRemapIgnore", "(Ignore)");
-				for (int i = 0; i < nonSepSlots.Count; i++) popupLabels[i + 1] = nonSepSlots[i].name;
-			}
-
-			float remapH = Mathf.Clamp(visible.Count * 22f + 8f, 60f, 280f);
-			remapScroll = EditorGUILayout.BeginScrollView(remapScroll, GUILayout.Height(remapH));
-			foreach (var entry in visible)
-			{
-				EditorGUILayout.BeginHorizontal();
-				EditorGUILayout.LabelField(entry.sourceName, GUILayout.MinWidth(120));
-				EditorGUILayout.LabelField("→", GUILayout.Width(16));
-
-				string currentLabel = entry.targetSlotIndex < 0
-					? L("bseRemapIgnore", "(Ignore)")
-					: slots[entry.targetSlotIndex].name;
-
-				if (useAdvancedDropdown)
-				{
-					if (EditorGUILayout.DropdownButton(new GUIContent(currentLabel), FocusType.Passive))
-					{
-						var rect = GUILayoutUtility.GetLastRect();
-						var captured = entry; // closure capture
-						ShowRemapDropdown(rect, newTarget =>
-						{
-							captured.targetSlotIndex = newTarget;
-							if (inPreview) ApplyPreview();
-							Repaint();
-						});
-					}
-				}
-				else
-				{
-					int popupIndex = 0;
-					if (entry.targetSlotIndex >= 0)
-					{
-						int sIdx = nonSepSlots.FindIndex(s => slots.IndexOf(s) == entry.targetSlotIndex);
-						if (sIdx >= 0) popupIndex = sIdx + 1;
-					}
-					int newPopup = EditorGUILayout.Popup(popupIndex, popupLabels);
-					if (newPopup != popupIndex)
-					{
-						entry.targetSlotIndex = (newPopup == 0) ? -1 : slots.IndexOf(nonSepSlots[newPopup - 1]);
-						if (inPreview) ApplyPreview();
-					}
-				}
-				EditorGUILayout.EndHorizontal();
-			}
-			EditorGUILayout.EndScrollView();
+			entry.targetSlotIndex = slotIndex;
+			ApplyPreview();
+			RefreshLists();
 		}
 
 		private void AutoMatchRemap()
@@ -389,167 +319,109 @@ namespace YanK
 
 		// --- Custom picker ---
 
-		private void DrawCustomImportPicker()
+		private void FillCurves()
 		{
-			EditorGUILayout.LabelField(
-				string.Format(L("bseCustomPick", "Pick source blendshapes ({0} total)"), importCurves.Count),
-				EditorStyles.boldLabel);
-
-			// Search field
-			EditorGUILayout.BeginHorizontal();
-			EditorGUILayout.LabelField(L("bseCustomSearch", "Search"), GUILayout.Width(60));
-			customImportFilter = EditorGUILayout.TextField(customImportFilter ?? "");
-			if (GUILayout.Button("✕", GUILayout.Width(22)))
-				customImportFilter = "";
-			EditorGUILayout.EndHorizontal();
-
-			// Build filtered source name list
+			displayedCurves.Clear();
 			string filter = string.IsNullOrEmpty(customImportFilter) ? null : customImportFilter.ToLowerInvariant();
-			var filteredNames = new List<string>(importCurves.Count);
 			foreach (var kv in importCurves)
 			{
-				if (filter != null && kv.Key.ToLowerInvariant().IndexOf(filter, System.StringComparison.Ordinal) < 0) continue;
-				filteredNames.Add(kv.Key);
+				if (filter != null && kv.Key.ToLowerInvariant().IndexOf(filter, StringComparison.Ordinal) < 0) continue;
+				displayedCurves.Add(kv.Key);
 			}
-
-			// All / None / Invert / Zero / NonZero — scoped to filtered set only.
-			float sampleTimeForOps = importClip != null ? importClip.length * Mathf.Clamp01(importNormalizedTime) : 0f;
-			EditorGUILayout.BeginHorizontal();
-			if (GUILayout.Button(L("bseCustomAll", "All"), GUILayout.Width(54)))
-			{
-				foreach (var n in filteredNames) customImportNames.Add(n);
-				if (inPreview) ApplyPreview();
-			}
-			if (GUILayout.Button(L("bseCustomNone", "None"), GUILayout.Width(54)))
-			{
-				foreach (var n in filteredNames) customImportNames.Remove(n);
-				if (inPreview) ApplyPreview();
-			}
-			if (GUILayout.Button(L("bseCustomInvert", "Invert"), GUILayout.Width(54)))
-			{
-				foreach (var n in filteredNames)
-				{
-					if (customImportNames.Contains(n)) customImportNames.Remove(n);
-					else customImportNames.Add(n);
-				}
-				if (inPreview) ApplyPreview();
-			}
-			// Scope picks to rows whose sampled value is (approximately) zero / non-zero in the clip.
-			if (GUILayout.Button(L("bseCustomZero", "Zero"), GUILayout.Width(54)))
-			{
-				foreach (var n in filteredNames)
-				{
-					if (!importCurves.TryGetValue(n, out var c) || c == null) continue;
-					if (Mathf.Abs(c.Evaluate(sampleTimeForOps)) <= 0.001f) customImportNames.Add(n);
-					else customImportNames.Remove(n);
-				}
-				if (inPreview) ApplyPreview();
-			}
-			if (GUILayout.Button(L("bseCustomNonZero", "Non-Zero"), GUILayout.Width(70)))
-			{
-				foreach (var n in filteredNames)
-				{
-					if (!importCurves.TryGetValue(n, out var c) || c == null) continue;
-					if (Mathf.Abs(c.Evaluate(sampleTimeForOps)) > 0.001f) customImportNames.Add(n);
-					else customImportNames.Remove(n);
-				}
-				if (inPreview) ApplyPreview();
-			}
-			GUILayout.FlexibleSpace();
-
-			// Status line: checked / total (filtered)
-			int checkedInFiltered = 0;
-			foreach (var n in filteredNames) if (customImportNames.Contains(n)) checkedInFiltered++;
-			EditorGUILayout.LabelField(
-				string.Format(L("bseCustomSelected", "{0} / {1} selected"), checkedInFiltered, filteredNames.Count),
-				dimLabelStyle);
-			EditorGUILayout.EndHorizontal();
-
-			// Sample time for showing per-row values.
-			float sampleTime = importClip != null ? importClip.length * Mathf.Clamp01(importNormalizedTime) : 0f;
-
-			float pickerH = Mathf.Clamp(filteredNames.Count * 20f + 8f, 80f, 400f);
-			customImportScroll = EditorGUILayout.BeginScrollView(customImportScroll, GUILayout.Height(pickerH));
-			foreach (var name in filteredNames)
-			{
-				EditorGUILayout.BeginHorizontal();
-				bool was = customImportNames.Contains(name);
-				bool now = EditorGUILayout.Toggle(was, GUILayout.Width(18));
-				if (now != was)
-				{
-					if (now) customImportNames.Add(name);
-					else customImportNames.Remove(name);
-					if (inPreview) ApplyPreview();
-				}
-				EditorGUILayout.LabelField(name, GUILayout.MinWidth(80));
-
-				// Sample value from curve for context.
-				if (importCurves.TryGetValue(name, out var curve) && curve != null)
-				{
-					float sampled = curve.Evaluate(sampleTime);
-					EditorGUILayout.LabelField(string.Format("{0:0.##}", sampled), dimLabelStyle, GUILayout.Width(60));
-				}
-				EditorGUILayout.EndHorizontal();
-			}
-			EditorGUILayout.EndScrollView();
 		}
 
-		// --- Preview application (recomputed on any change) ---
+		private void PickCurve(string name)
+		{
+			if (!customImportNames.Remove(name)) customImportNames.Add(name);
+			OnPicksChanged();
+		}
+
+		// Ticks the curves that show by a rule; the others stay as they are.
+		private void PickDisplayed(Func<string, bool> picked)
+		{
+			foreach (string name in displayedCurves)
+			{
+				if (picked(name)) customImportNames.Add(name);
+				else customImportNames.Remove(name);
+			}
+			OnPicksChanged();
+		}
+
+		private void PickAllDisplayed(bool on) => PickDisplayed(_ => on);
+
+		private GenericMenu PickMenu()
+		{
+			var menu = new GenericMenu();
+			menu.AddItem(YanKUI.Item(L("bseCustomInvert", "Invert")), false, () => PickDisplayed(name => !customImportNames.Contains(name)));
+			menu.AddItem(YanKUI.Item(L("bseCustomZero", "Zero")), false, () => PickDisplayed(name => !IsNonZeroNow(name)));
+			menu.AddItem(YanKUI.Item(L("bseCustomNonZero", "Non-Zero")), false, () => PickDisplayed(IsNonZeroNow));
+			return menu;
+		}
+
+		private bool IsNonZeroNow(string name) => importCurves.TryGetValue(name, out var curve) && Mathf.Abs(curve.Evaluate(ImportTime)) > 0.001f;
+
+		private void OnPicksChanged()
+		{
+			ApplyPreview();
+			// Which names are left to remap changes too.
+			RefreshLists();
+		}
+
+		// --- What the import makes of the weights ---
+
+		private float ImportTime => importClip != null ? importClip.length * Mathf.Clamp01(importNormalizedTime) : 0f;
+
+		// The weight of every blendshape after the import, with the remaps, the picks and the mode as they are.
+		private List<KeyValuePair<BlendshapeSlot, float>> ImportedWeights()
+		{
+			float sampleTime = ImportTime;
+
+			var resolved = new Dictionary<int, float>();
+			foreach (var kv in importCurves)
+			{
+				if (importMode == ImportMode.Custom && !customImportNames.Contains(kv.Key)) continue;
+
+				int slotIdx = FindSlotIndexByName(kv.Key);
+				if (slotIdx < 0 && remapByName.TryGetValue(kv.Key, out var entry)) slotIdx = entry.targetSlotIndex;
+				if (slotIdx < 0) continue;
+
+				resolved[slots[slotIdx].index] = kv.Value.Evaluate(sampleTime);
+			}
+
+			var weights = new List<KeyValuePair<BlendshapeSlot, float>>(slots.Count);
+			foreach (var s in slots)
+			{
+				if (s.isSeparator) continue;
+				if (!resolved.TryGetValue(s.index, out float weight))
+				{
+					switch (importMode)
+					{
+						case ImportMode.ResetZero: weight = 0f; break;
+						case ImportMode.ResetDefault: weight = s.defaultValue; break;
+						default: weight = CommittedWeight(s); break;
+					}
+				}
+				weights.Add(new KeyValuePair<BlendshapeSlot, float>(s, weight));
+			}
+			return weights;
+		}
+
+		private bool ImportChangesAnything()
+		{
+			return importClip != null && ImportedWeights().Exists(kv => kv.Value != CommittedWeight(kv.Key));
+		}
 
 		private void ApplyPreview()
 		{
 			if (!inPreview || targetRenderer == null || importClip == null || previewSnapshot == null) return;
 
-			float sampleTime = importClip.length * Mathf.Clamp01(importNormalizedTime);
-
-			// Compute resolved: slotIndex -> value, respecting remap + custom mode filter.
-			var resolved = new Dictionary<int, float>();
-			foreach (var kv in importCurves)
+			foreach (var kv in ImportedWeights())
 			{
-				string srcName = kv.Key;
-
-				if (importMode == ImportMode.Custom && !customImportNames.Contains(srcName)) continue;
-
-				int slotIdx = FindSlotIndexByName(srcName);
-				if (slotIdx < 0)
-				{
-					// Look up remap
-					foreach (var entry in remapEntries)
-					{
-						if (entry.sourceName == srcName)
-						{
-							slotIdx = entry.targetSlotIndex;
-							break;
-						}
-					}
-				}
-				if (slotIdx < 0) continue;
-
-				float val = kv.Value.Evaluate(sampleTime);
-				resolved[slots[slotIdx].index] = val;
-			}
-
-			// Compute base + apply to every slot
-			foreach (var s in slots)
-			{
-				if (s.isSeparator) continue;
-
-				float baseVal;
-				switch (importMode)
-				{
-					case ImportMode.ResetZero: baseVal = 0f; break;
-					case ImportMode.ResetDefault: baseVal = s.defaultValue; break;
-					default:
-						baseVal = previewSnapshot.TryGetValue(s.index, out var v) ? v : s.current;
-						break;
-				}
-
-				float finalVal = resolved.TryGetValue(s.index, out var rv) ? rv : baseVal;
-				s.current = finalVal;
-				targetRenderer.SetBlendShapeWeight(s.index, finalVal);
+				kv.Key.current = kv.Value;
+				targetRenderer.SetBlendShapeWeight(kv.Key.index, kv.Value);
 			}
 			// Intentionally no SetDirty / no Undo during preview.
-			Repaint();
+			RefreshValues();
 		}
 	}
 }

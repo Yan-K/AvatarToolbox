@@ -1,4 +1,6 @@
+using System;
 using UnityEngine;
+using UnityEngine.UIElements;
 using UnityEditor;
 using System.Collections.Generic;
 
@@ -6,72 +8,74 @@ namespace YanK
 {
 	public partial class BlendshapeEditorTool
 	{
-		// --- Top-level batch / global controls ---
+		private enum ListKind { Shapes, Curves, Remap }
 
-		private void DrawGlobalControls()
+		private const float RowHeight = 22f;
+
+		// Which list the import shows, as far as there is something in it.
+		private ListKind importView = ListKind.Shapes;
+
+		// What the three lists hold now.
+		private readonly List<BlendshapeSlot> displayed = new List<BlendshapeSlot>();
+		private readonly List<string> displayedCurves = new List<string>();
+		private readonly List<RemapEntry> displayedRemaps = new List<RemapEntry>();
+
+		// Every row there is, to show other values without the lists.
+		private readonly List<SlotRow> slotRows = new List<SlotRow>();
+		private readonly List<CurveRow> curveRows = new List<CurveRow>();
+
+		[NonSerialized] private YanKSlider batchSlider;
+		[NonSerialized] private Button applyBatchButton, autoMatchButton;
+		[NonSerialized] private YanKChoice views;
+		[NonSerialized] private VisualElement groupsBox, groupChips;
+		[NonSerialized] private VisualElement[] searchLines;
+		[NonSerialized] private ListView[] lists;
+		[NonSerialized] private Toggle allShapes, allCurves;
+		[NonSerialized] private Label shapesCount, curvesCount, noneText;
+
+		// The undo group of the drag that goes on; -1 = none.
+		[NonSerialized] private int editGroup = -1;
+
+		// --- Above the list: values for all ticked rows ---
+
+		private VisualElement BuildBatch()
 		{
-			DrawGroupBox(() =>
+			string tip = L("bseBatchTip", "Sets every ticked blendshape.");
+			batchSlider = new YanKSlider(null, 0f, 100f, 0f, 1) { tooltip = tip };
+			batchSlider.AddToClassList("yk-grow");
+			batchSlider.Changed += value =>
 			{
-				EditorGUILayout.BeginHorizontal();
-				resetFoldout = EditorGUILayout.Foldout(resetFoldout, L("bseBatchLabel", "Batch"), true, EditorStyles.foldoutHeader);
-				GUI.enabled = !inPreview;
-				if (GUILayout.Button(L("bseApplyValues", "Apply"), GUILayout.Height(20), GUILayout.ExpandWidth(true)))
-					ApplyCurrentAsDefault();
-				if (GUILayout.Button(L("bseCancelValues", "Cancel"), GUILayout.Height(20), GUILayout.ExpandWidth(true)))
-					CancelAllToDefault();
-				GUI.enabled = true;
-				EditorGUILayout.EndHorizontal();
+				globalBatchValue = value;
+				BeginEdit();
+				WriteWeights(s => s.selected, s => value, "YBE: Batch Value");
+			};
+			batchSlider.Ended += EndEdit;
+			batchSlider.Cancelled += value =>
+			{
+				globalBatchValue = value;
+				CancelEdit();
+			};
+			applyBatchButton = YanKUI.Flat("check", ApplyBatchAndClearSelection, L("bseApplyBatch", "Writes the value and unticks the rows."));
+			var label = YanKUI.Text(L("bseBatchLabel", "Batch"));
+			label.tooltip = tip;
+			return YanKUI.Line(label, batchSlider, applyBatchButton, YanKUI.Opener(null, L("bseResetLabel", "Reset"), ResetMenu));
+		}
 
-				if (!resetFoldout) return;
-
-				GUILayout.Space(2);
-				GUI.enabled = !inPreview;
-
-				// ── Reset ── (All buttons | gap | Selected buttons)
-				EditorGUILayout.BeginHorizontal();
-				EditorGUILayout.LabelField(L("bseResetLabel", "Reset"), GUILayout.Width(42));
-				if (GUILayout.Button(L("bseResetAllZero", "All → 0"), GUILayout.Height(22)))
-					ConfirmResetAllZero();
-				if (GUILayout.Button(L("bseResetAllDefault", "All → Default"), GUILayout.Height(22)))
-					ConfirmResetDefault();
-				GUILayout.Space(10);
-				if (GUILayout.Button(L("bseResetSelZero", "Sel → 0"), GUILayout.Height(22)))
-					ResetSelectedToZero();
-				if (GUILayout.Button(L("bseResetSelDefault", "Sel → Default"), GUILayout.Height(22)))
-					ResetSelectedToDefault();
-				EditorGUILayout.EndHorizontal();
-
-				GUILayout.Space(2);
-
-				// ── Batch slider: real-time preview on all selected blendshapes ──
-				EditorGUILayout.BeginHorizontal();
-				int selCount = CountSelected();
-				EditorGUILayout.LabelField(
-					string.Format(L("bseBatchSliderCount", "Batch Value ({0} selected)"), selCount),
-					GUILayout.Width(140));
-
-				bool canDrag = !inPreview && selCount > 0 && targetRenderer != null;
-				GUI.enabled = canDrag;
-
-				EditorGUI.BeginChangeCheck();
-				float newVal = EditorGUILayout.Slider(globalBatchValue, 0f, 100f);
-				if (EditorGUI.EndChangeCheck())
-				{
-					// Applied like an Inspector edit; Unity merges one drag into a single Undo step.
-					globalBatchValue = newVal;
-					WriteWeights(s => s.selected, s => newVal, "YBE: Batch Value");
-				}
-
-				// Apply button: commits the current batch value and clears the checkbox selection
-				// so the next round of batch editing starts fresh (a common user trap).
-				GUI.enabled = !inPreview && selCount > 0 && targetRenderer != null;
-				if (GUILayout.Button(L("bseApplyBatch", "Apply"), GUILayout.Width(60), GUILayout.Height(18)))
-				{
-					ApplyBatchAndClearSelection();
-				}
-				GUI.enabled = true;
-				EditorGUILayout.EndHorizontal();
-			});
+		private GenericMenu ResetMenu()
+		{
+			var menu = new GenericMenu();
+			void Add(string text, bool enabled, GenericMenu.MenuFunction chosen)
+			{
+				if (enabled) menu.AddItem(YanKUI.Item(text), false, chosen);
+				else menu.AddDisabledItem(YanKUI.Item(text));
+			}
+			bool ticked = CountSelected() > 0;
+			Add(L("bseResetAllZero", "All to Zero"), !IsEmpty, ConfirmResetAllZero);
+			Add(L("bseResetAllDefault", "All to Default"), !IsEmpty, ConfirmResetDefault);
+			menu.AddSeparator(string.Empty);
+			Add(L("bseResetSelZero", "Ticked to Zero"), ticked, ResetSelectedToZero);
+			Add(L("bseResetSelDefault", "Ticked to Default"), ticked, ResetSelectedToDefault);
+			return menu;
 		}
 
 		private void ApplyBatchAndClearSelection()
@@ -85,189 +89,440 @@ namespace YanK
 			}
 			globalBatchValue = 0f;
 			shiftAnchorDisplayIndex = -1;
+			RefreshValues();
 		}
 
-		// --- Group Tab Bar (wraps to multiple rows, shows full text) ---
+		// --- One undo step for a whole drag ---
 
-		private void DrawGroupTabBar()
+		private void BeginEdit()
 		{
-			if (groupNames.Count <= 1) return;
-
-			var style = new GUIStyle(EditorStyles.miniButton) { fixedHeight = 22 };
-			float availableWidth = EditorGUIUtility.currentViewWidth - 24f;
-			const float gap = 2f;
-
-			EditorGUILayout.BeginVertical();
-			EditorGUILayout.BeginHorizontal();
-			float rowWidth = 0f;
-
-			for (int i = 0; i < groupNames.Count; i++)
-			{
-				string label = GetGroupDisplayName(groupNames[i]);
-				var content = new GUIContent(label);
-				float btnWidth = style.CalcSize(content).x + 12f;
-				if (btnWidth > availableWidth) btnWidth = availableWidth;
-
-				if (rowWidth > 0f && rowWidth + btnWidth + gap > availableWidth)
-				{
-					EditorGUILayout.EndHorizontal();
-					EditorGUILayout.BeginHorizontal();
-					rowWidth = 0f;
-				}
-
-				bool isSelected = (i == currentGroupIndex);
-				Color prevBg = GUI.backgroundColor;
-				if (isSelected)
-					GUI.backgroundColor = EditorGUIUtility.isProSkin
-						? new Color(0.4f, 0.6f, 1f, 1f)
-						: new Color(0.35f, 0.55f, 0.95f, 1f);
-
-				if (GUILayout.Button(content, style, GUILayout.Width(btnWidth)))
-				{
-					if (currentGroupIndex != i)
-					{
-						currentGroupIndex = i;
-						shiftAnchorDisplayIndex = -1;
-					}
-				}
-
-				GUI.backgroundColor = prevBg;
-				rowWidth += btnWidth + gap;
-			}
-
-			EditorGUILayout.EndHorizontal();
-			EditorGUILayout.EndVertical();
-			GUILayout.Space(2);
+			if (editGroup >= 0) return;
+			Undo.IncrementCurrentGroup();
+			editGroup = Undo.GetCurrentGroup();
 		}
 
-		// --- Search + Status ---
-
-		private void DrawSearchAndStatus()
+		private void EndEdit()
 		{
-			string prev = searchFilter;
-			searchFilter = DrawSearchField(searchFilter);
-			if (prev != searchFilter)
-			{
-				shiftAnchorDisplayIndex = -1;
-			}
-
-			var displayed = GetDisplayedSlots();
-			int displayedSlotCount = CountSlotsInList(displayed);
-			int total = CountNonSeparators();
-			int sel = CountSelected();
-
-			EditorGUILayout.BeginHorizontal();
-
-			// Select All / None buttons (replace single toggle so users have explicit control).
-			if (GUILayout.Button(L("bseSelectAll", "Select All"), GUILayout.Width(90)))
-			{
-				foreach (var s in displayed)
-				{
-					if (s.isSeparator) continue;
-					s.selected = true;
-				}
-			}
-			if (GUILayout.Button(L("bseSelectNone", "Select None"), GUILayout.Width(90)))
-			{
-				foreach (var s in displayed)
-				{
-					if (s.isSeparator) continue;
-					s.selected = false;
-				}
-				shiftAnchorDisplayIndex = -1;
-			}
-
-			GUILayout.FlexibleSpace();
-
-			if (!string.IsNullOrEmpty(searchFilter) || currentGroupIndex > 0)
-				EditorGUILayout.LabelField(string.Format(L("bseShownOfTotal", "{0} / {1} shown  |  {2} selected"), displayedSlotCount, total, sel), statusLabelStyle);
-			else
-				EditorGUILayout.LabelField(string.Format(L("bseTotalSelected", "{0} blendshapes  |  {1} selected"), total, sel), statusLabelStyle);
-
-			EditorGUILayout.EndHorizontal();
+			if (editGroup < 0) return;
+			Undo.CollapseUndoOperations(editGroup);
+			editGroup = -1;
 		}
 
-		// --- Main List ---
-
-		private void DrawSlotList()
+		private void CancelEdit()
 		{
-			var displayed = GetDisplayedSlots();
-			if (displayed.Count == 0)
+			if (editGroup < 0) return;
+			Undo.RevertAllDownToGroup(editGroup);
+			editGroup = -1;
+			TakeChanges();
+		}
+
+		private void EditSlot(BlendshapeSlot slot, float value)
+		{
+			// A number can be left after the slots were made anew for another mesh.
+			if (inPreview || slot == null || slot.index >= slots.Count || slots[slot.index] != slot) return;
+			BeginEdit();
+			WriteWeights(
+				new List<KeyValuePair<BlendshapeSlot, float>> { new KeyValuePair<BlendshapeSlot, float>(slot, value) },
+				"YBE: Edit Blendshape");
+		}
+
+		private void ResetSlot(BlendshapeSlot slot)
+		{
+			if (inPreview) return;
+			WriteWeights(s => s == slot, s => s.defaultValue, "YBE: Reset to Default");
+		}
+
+		// --- The lists and what filters them ---
+
+		private void BuildLists(VisualElement parent)
+		{
+			slotRows.Clear();
+			curveRows.Clear();
+
+			views = new YanKChoice(string.Empty, string.Empty, string.Empty);
+			views.AddToClassList("bse-views");
+			views.Picked += index =>
 			{
-				EditorGUILayout.HelpBox(L("bseNoneMatched", "No blendshapes match the current filter."), MessageType.Info);
+				importView = (ListKind)index;
+				RefreshLists();
+			};
+
+			groupChips = YanKUI.Box("yk-chips");
+			groupsBox = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+			groupsBox.AddToClassList("bse-groups");
+			groupsBox.Add(groupChips);
+
+			allShapes = YanKUI.Check(null, false, TickAllDisplayed, L("bseSelectAll", "Tick All Shown"));
+			allShapes.AddToClassList("bse-all");
+			shapesCount = YanKUI.Text(null, "bse-count");
+			allCurves = YanKUI.Check(null, false, PickAllDisplayed, L("bseSelectAll", "Tick All Shown"));
+			allCurves.AddToClassList("bse-all");
+			curvesCount = YanKUI.Text(null, "bse-count");
+			autoMatchButton = YanKUI.Button(null, L("bseRemapAutoMatch", "Auto-match Similar Names"), () =>
+			{
+				AutoMatchRemap();
+				ApplyPreview();
+				RefreshLists();
+			});
+			searchLines = new[]
+			{
+				YanKUI.Line(allShapes, YanKUI.Search(searchFilter, text =>
+				{
+					searchFilter = text;
+					shiftAnchorDisplayIndex = -1;
+					RefreshLists();
+				}), shapesCount),
+				YanKUI.Line(allCurves, YanKUI.Search(customImportFilter, text =>
+				{
+					customImportFilter = text;
+					RefreshLists();
+				}), curvesCount, YanKUI.Opener(null, L("bseSelect", "Tick"), PickMenu)),
+				YanKUI.Line(autoMatchButton),
+			};
+			parent.Add(YanKUI.Block(YanKUI.Line(views), groupsBox, searchLines[0], searchLines[1], searchLines[2]));
+
+			lists = new[]
+			{
+				YanKUI.List(displayed, RowHeight, () =>
+				{
+					var row = new SlotRow(this);
+					slotRows.Add(row);
+					return row;
+				}, (row, index) => ((SlotRow)row).Show(index)),
+				YanKUI.List(displayedCurves, RowHeight, () =>
+				{
+					var row = new CurveRow(this);
+					curveRows.Add(row);
+					return row;
+				}, (row, index) => ((CurveRow)row).Show(index)),
+				YanKUI.List(displayedRemaps, RowHeight, () => new RemapRow(this), (row, index) => ((RemapRow)row).Show(index)),
+			};
+			foreach (var list in lists)
+			{
+				list.AddToClassList("bse-list");
+				parent.Add(list);
+			}
+			noneText = YanKUI.Text(L("bseNoneMatched", "No blendshapes match the current filter."), "bse-none");
+			parent.Add(noneText);
+		}
+
+		// Chips for the groups; with only one there is nothing to choose.
+		private void RefreshGroups()
+		{
+			groupChips.Clear();
+			if (groupNames.Count <= 2)
+			{
+				currentGroupIndex = 0;
 				return;
 			}
-
-			scrollPosition = EditorGUILayout.BeginScrollView(scrollPosition, GUILayout.ExpandHeight(true));
-
-			for (int i = 0; i < displayed.Count; i++)
+			for (int i = 0; i < groupNames.Count; i++)
 			{
-				var slot = displayed[i];
-				if (slot.isSeparator) DrawGroupHeaderRow(slot);
-				else DrawSlotRow(slot, displayed, i);
+				int index = i;
+				string name = GetGroupDisplayName(groupNames[i]);
+				var chip = YanKUI.Button(null, name, () =>
+				{
+					if (currentGroupIndex == index) return;
+					YanKUI.SetOn(groupChips[currentGroupIndex], false);
+					YanKUI.SetOn(groupChips[index], true);
+					currentGroupIndex = index;
+					shiftAnchorDisplayIndex = -1;
+					RefreshLists();
+				}, name);
+				chip.AddToClassList("yk-chip");
+				YanKUI.SetOn(chip, i == currentGroupIndex);
+				groupChips.Add(chip);
+			}
+		}
+
+		// What the lists hold, and which of them shows.
+		private void RefreshLists()
+		{
+			if (!IsBuilt) return;
+			displayed.Clear();
+			displayed.AddRange(GetDisplayedSlots());
+			FillCurves();
+			FillRemaps();
+
+			bool importing = page == Page.Import && importClip != null;
+			bool curves = importing && importMode == ImportMode.Custom && importCurves.Count > 0;
+			bool remaps = importing && displayedRemaps.Count > 0;
+			var kind = importView == ListKind.Curves && curves || importView == ListKind.Remap && remaps ? importView : ListKind.Shapes;
+
+			YanKUI.Show(views.parent, curves || remaps);
+			SetView(ListKind.Shapes, true, false, L("bseBlendshapes", "Blendshapes"), CountNonSeparators(), null);
+			SetView(ListKind.Curves, curves, !remaps, L("bseCurves", "Curves"), importCurves.Count, L("bseCustomPick", "Pick source blendshapes ({0} total)"));
+			SetView(ListKind.Remap, remaps, true, L("bseRemap", "Remap"), displayedRemaps.Count, L("bseRemapTitle", "Remap Missing Blendshapes ({0})"));
+			views.Set((int)kind);
+
+			YanKUI.Show(groupsBox, kind == ListKind.Shapes && groupNames.Count > 2);
+			int items = lists[(int)kind].itemsSource.Count;
+			for (int i = 0; i < lists.Length; i++)
+			{
+				YanKUI.Show(searchLines[i], i == (int)kind);
+				YanKUI.Show(lists[i], i == (int)kind && items > 0);
+			}
+			YanKUI.Show(noneText, items == 0);
+			lists[(int)kind].RefreshItems();
+			autoMatchButton.SetEnabled(remapEntries.Exists(e => e.targetSlotIndex < 0));
+			RefreshValues();
+		}
+
+		private void SetView(ListKind kind, bool on, bool last, string name, int count, string tip)
+		{
+			var button = views.At((int)kind);
+			YanKUI.Show(button, on);
+			button.EnableInClassList("yk-segment__last", last);
+			YanKUI.SetText(button, name + " " + count);
+			button.tooltip = tip != null ? string.Format(tip, count) : null;
+		}
+
+		// --- Ticks ---
+
+		private void TickAllDisplayed(bool on)
+		{
+			foreach (var s in displayed)
+			{
+				if (!s.isSeparator) s.selected = on;
+			}
+			if (!on) shiftAnchorDisplayIndex = -1;
+			RefreshValues();
+		}
+
+		// With Shift, all rows from the one ticked last to this one.
+		private void TickRow(int index, bool shift)
+		{
+			if (index < 0 || index >= displayed.Count || displayed[index].isSeparator) return;
+			bool on = !displayed[index].selected;
+			bool range = shift && shiftAnchorDisplayIndex >= 0 && shiftAnchorDisplayIndex < displayed.Count;
+			int from = range ? shiftAnchorDisplayIndex : index;
+			for (int i = Mathf.Min(from, index); i <= Mathf.Max(from, index); i++)
+			{
+				if (!displayed[i].isSeparator) displayed[i].selected = on;
+			}
+			shiftAnchorDisplayIndex = index;
+			RefreshValues();
+		}
+
+		private void RefreshCounts()
+		{
+			int total = CountNonSeparators(), ticked = CountSelected(), shown = CountSlotsInList(displayed), shownTicked = 0;
+			foreach (var s in displayed)
+				if (!s.isSeparator && s.selected) shownTicked++;
+			SetAll(allShapes, shownTicked, shown);
+			shapesCount.text = ticked + " / " + total;
+			shapesCount.tooltip = shown < total
+				? string.Format(L("bseShownOfTotal", "{0} / {1} shown  |  {2} ticked"), shown, total, ticked)
+				: string.Format(L("bseTotalSelected", "{0} blendshapes  |  {1} ticked"), total, ticked);
+
+			int picked = 0;
+			foreach (string name in displayedCurves)
+				if (customImportNames.Contains(name)) picked++;
+			SetAll(allCurves, picked, displayedCurves.Count);
+			curvesCount.text = picked + " / " + displayedCurves.Count;
+			curvesCount.tooltip = string.Format(L("bseCustomSelected", "{0} / {1} ticked"), picked, displayedCurves.Count);
+
+			batchSlider.Set(globalBatchValue);
+			batchSlider.SetEnabled(ticked > 0);
+			applyBatchButton.SetEnabled(ticked > 0);
+		}
+
+		private static void SetAll(Toggle all, int ticked, int count)
+		{
+			all.SetEnabled(count > 0);
+			all.SetValueWithoutNotify(count > 0 && ticked == count);
+			all.showMixedValue = ticked > 0 && ticked < count;
+		}
+
+		// --- Rows ---
+
+		/// <summary>
+		/// A box to tick with the name behind it. A click on either counts, also with Shift, which a Toggle doesn't take as a click.
+		/// </summary>
+		private sealed class TickBox : VisualElement
+		{
+			private readonly Toggle _check = new Toggle();
+			private readonly Label _name = YanKUI.Text(null, "yk-name");
+
+			/// <param name="clicked">Gets whether Shift was held.</param>
+			public TickBox(Action<bool> clicked)
+			{
+				AddToClassList("bse-tick");
+				_check.AddToClassList("yk-check");
+				Add(_check);
+				Add(_name);
+				this.Query().ForEach(e => { e.pickingMode = PickingMode.Ignore; });
+				pickingMode = PickingMode.Position;
+				RegisterCallback<ClickEvent>(e =>
+				{
+					if (e.button == 0) clicked(e.shiftKey);
+				});
+				// Only by key: the mouse never reaches it.
+				_check.RegisterValueChangedCallback(e =>
+				{
+					e.StopPropagation();
+					clicked(false);
+				});
 			}
 
-			EditorGUILayout.EndScrollView();
+			public void Set(string text, bool tickable)
+			{
+				_name.text = tooltip = text;
+				YanKUI.Show(_check, tickable);
+			}
+
+			public bool On
+			{
+				set => _check.SetValueWithoutNotify(value);
+			}
 		}
 
-		private void DrawGroupHeaderRow(BlendshapeSlot slot)
+		/// <summary>A blendshape, or the title of a group.</summary>
+		private sealed class SlotRow : VisualElement
 		{
-			GUILayout.Space(4);
-			string label = string.IsNullOrEmpty(slot.groupName) ? slot.name : slot.groupName;
-			var bgStyle = new GUIStyle(EditorStyles.helpBox) { padding = new RectOffset(6, 6, 4, 4) };
-			EditorGUILayout.BeginVertical(bgStyle);
-			var labelStyle = new GUIStyle(EditorStyles.boldLabel)
-			{
-				alignment = TextAnchor.MiddleCenter,
-				fontSize = 12,
-			};
-			EditorGUILayout.LabelField(label, labelStyle);
-			EditorGUILayout.EndVertical();
-			GUILayout.Space(2);
-		}
+			private readonly BlendshapeEditorTool _tool;
+			private readonly YanKSlider _slider = new YanKSlider(null, 0f, 100f, 0f, 1);
+			private readonly TextField _number;
+			private readonly TickBox _tick;
+			private BlendshapeSlot _slot;
+			// The row can show another blendshape before a drag or a typed number is done: they stay with the one they began on.
+			private BlendshapeSlot _dragged, _typed;
+			private bool _typing;
+			private int _index;
 
-		private void DrawSlotRow(BlendshapeSlot slot, List<BlendshapeSlot> displayed, int displayIndex)
-		{
-			bool isModified = !inPreview && IsModified(slot, slot.current);
-			var style = isModified ? modifiedCardStyle : cardStyle;
-			EditorGUILayout.BeginHorizontal(style);
-
-			bool prev = slot.selected;
-			bool newSelected = EditorGUILayout.Toggle(prev, GUILayout.Width(18));
-			if (newSelected != prev)
+			public SlotRow(BlendshapeEditorTool tool)
 			{
-				bool shiftHeld = Event.current != null && Event.current.shift;
-				if (shiftHeld && shiftAnchorDisplayIndex >= 0 && shiftAnchorDisplayIndex < displayed.Count)
+				_tool = tool;
+				AddToClassList("yk-item");
+				Add(_tick = new TickBox(shift => _tool.TickRow(_index, shift)));
+				_slider.AddToClassList("bse-value");
+				Add(_slider);
+				_number = _slider.Q<TextField>();
+				_number.RegisterCallback<FocusInEvent>(_ =>
 				{
-					int lo = Mathf.Min(shiftAnchorDisplayIndex, displayIndex);
-					int hi = Mathf.Max(shiftAnchorDisplayIndex, displayIndex);
-					for (int k = lo; k <= hi; k++)
+					_typing = true;
+					_typed = _slot;
+				});
+				_number.RegisterCallback<FocusOutEvent>(_ =>
+				{
+					_typing = false;
+					// The number itself only comes after this.
+					schedule.Execute(() =>
 					{
-						if (displayed[k].isSeparator) continue;
-						displayed[k].selected = newSelected;
-					}
-				}
-				else
+						if (!_typing) _typed = null;
+					});
+				});
+				_slider.Changed += value =>
 				{
-					slot.selected = newSelected;
-				}
-				shiftAnchorDisplayIndex = displayIndex;
+					if (_slider.IsDragging && _dragged == null) _dragged = _slot;
+					_tool.EditSlot(_dragged ?? _typed ?? _slot, value);
+				};
+				_slider.Ended += () =>
+				{
+					_dragged = null;
+					_tool.EndEdit();
+					Refresh();
+				};
+				_slider.Cancelled += _ =>
+				{
+					_dragged = null;
+					_tool.CancelEdit();
+					Refresh();
+				};
+				_slider.ResetRequested += () => _tool.ResetSlot(_slot);
 			}
 
-			EditorGUILayout.LabelField(slot.name, GUILayout.MinWidth(80));
-
-			GUI.enabled = !inPreview;
-			EditorGUI.BeginChangeCheck();
-			float newVal = EditorGUILayout.Slider(slot.current, 0f, 100f);
-			if (EditorGUI.EndChangeCheck())
+			public void Show(int index)
 			{
-				WriteWeights(
-					new List<KeyValuePair<BlendshapeSlot, float>> { new KeyValuePair<BlendshapeSlot, float>(slot, newVal) },
-					"YBE: Edit Blendshape");
+				var slot = _tool.displayed[index];
+				if (_typing && slot != _typed) _number.Blur();
+				_index = index;
+				_slot = slot;
+				_tick.Set(slot.isSeparator ? slot.groupName : slot.name, !slot.isSeparator);
+				EnableInClassList("bse-header", slot.isSeparator);
+				YanKUI.Show(_slider, !slot.isSeparator);
+				Refresh();
 			}
-			GUI.enabled = true;
 
-			EditorGUILayout.EndHorizontal();
+			public void Refresh()
+			{
+				if (_slot == null) return;
+				EnableInClassList("yk-item--edited", !_slot.isSeparator && !_tool.inPreview && IsModified(_slot, _slot.current));
+				_tick.On = _slot.selected;
+				_slider.Set(_slot.current);
+				_slider.SetEnabled(!_tool.inPreview);
+			}
+		}
+
+		/// <summary>A blendshape in the clip, with its value at the time that is set.</summary>
+		private sealed class CurveRow : VisualElement
+		{
+			private readonly BlendshapeEditorTool _tool;
+			private readonly TickBox _tick;
+			private readonly Label _sample = YanKUI.Text(null, "bse-sample");
+			private string _curve;
+
+			public CurveRow(BlendshapeEditorTool tool)
+			{
+				_tool = tool;
+				AddToClassList("yk-item");
+				Add(_tick = new TickBox(_ => _tool.PickCurve(_curve)));
+				_sample.AddToClassList("yk-dim");
+				Add(_sample);
+			}
+
+			public void Show(int index)
+			{
+				_curve = _tool.displayedCurves[index];
+				_tick.Set(_curve, true);
+				Refresh();
+			}
+
+			public void Refresh()
+			{
+				if (_curve == null) return;
+				_tick.On = _tool.customImportNames.Contains(_curve);
+				_sample.text = _tool.importCurves.TryGetValue(_curve, out var curve) ? string.Format("{0:0.##}", curve.Evaluate(_tool.ImportTime)) : string.Empty;
+			}
+		}
+
+		/// <summary>A blendshape in the clip that the mesh doesn't have, and the one that takes its place.</summary>
+		private sealed class RemapRow : VisualElement
+		{
+			private readonly BlendshapeEditorTool _tool;
+			private readonly Label _source = YanKUI.Text(null, "yk-name");
+			private readonly Button _target;
+			private RemapEntry _entry;
+
+			public RemapRow(BlendshapeEditorTool tool)
+			{
+				_tool = tool;
+				AddToClassList("yk-item");
+				_source.AddToClassList("yk-grow");
+				Add(_source);
+				Add(new YanKIcon("toRight", 11f));
+				_target = YanKUI.Button(null, string.Empty, () =>
+				{
+					var entry = _entry;
+					_tool.ShowRemapDropdown(_target.worldBound, slot => _tool.SetRemap(entry, slot));
+				});
+				_target.AddToClassList("yk-grow");
+				_target.AddToClassList("bse-target");
+				var arrow = new YanKIcon("down", 9f);
+				arrow.AddToClassList("yk-button__arrow");
+				_target.Add(arrow);
+				Add(_target);
+			}
+
+			public void Show(int index)
+			{
+				_entry = _tool.displayedRemaps[index];
+				_source.text = _source.tooltip = _entry.sourceName;
+				bool ignored = _entry.targetSlotIndex < 0;
+				string target = ignored ? L("bseRemapIgnore", "(Ignore)") : _tool.slots[_entry.targetSlotIndex].name;
+				YanKUI.SetText(_target, target);
+				_target.tooltip = target;
+				_target.EnableInClassList("yk-dim", ignored);
+			}
 		}
 
 		// --- Filtering ---

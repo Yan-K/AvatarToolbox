@@ -15,6 +15,9 @@ namespace YanK
 		[SerializeField] private List<string> originalNames = new List<string>();
 		[SerializeField] private List<float> originalWeights = new List<float>();
 
+		// Index into slots by blendshape name, without the separators; of several with the same name the first.
+		private readonly Dictionary<string, int> slotIndexByName = new Dictionary<string, int>();
+
 		private void ClearOriginals()
 		{
 			originalsRenderer = null;
@@ -26,7 +29,8 @@ namespace YanK
 		{
 			slots.Clear();
 			groupNames.Clear();
-			customImportNames.Clear();
+			slotIndexByName.Clear();
+			readClip = null;
 			scannedMesh = null;
 
 			if (targetRenderer == null || targetRenderer.sharedMesh == null) return;
@@ -75,6 +79,7 @@ namespace YanK
 					isSeparator = isSep,
 					groupName = currentGroup,
 				});
+				if (!isSep && !slotIndexByName.ContainsKey(name)) slotIndexByName.Add(name, i);
 			}
 
 			// Only keep groups that have at least one non-separator entry

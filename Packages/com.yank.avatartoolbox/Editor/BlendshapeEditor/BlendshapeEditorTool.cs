@@ -1,20 +1,22 @@
+using System;
 using UnityEngine;
+using UnityEngine.UIElements;
 using UnityEditor;
 using System.Collections.Generic;
 
 namespace YanK
 {
-	public partial class BlendshapeEditorTool : YanKEditorWindow
+	public partial class BlendshapeEditorTool : YanKWindow
 	{
-		protected override string ToolTitleKey => "bseTitle";
-		protected override string ToolTitleDefault => "Yan-K Blendshape Editor";
+		protected override string ToolTitle => L("bseTitle", "Yan-K Blendshape Editor");
+		protected override string TabIcon => "SkinnedMeshRenderer Icon";
 
-		private enum AnimTab { Import, Export }
+		private enum Page { Edit, Import, Export }
 
 		private const string AutoAssignRootPrefKey = "YBE_AutoAssignRoot";
-
-		private static readonly Color AutoOnColor = new Color(0.3f, 1f, 0.3f);
-		private static readonly Color AutoOffColor = new Color(1f, 0.3f, 0.3f);
+		private const string ImportPreviewPrefKey = "YBE_ImportPreview";
+		/// <summary>BlendshapeEditor.uss.</summary>
+		private const string SheetGuid = "7a44d12128fb40fabcec84b9d56ec731";
 
 		// --- Window state (serialized so the target survives script reloads) ---
 		[SerializeField] private GameObject avatarRoot;
@@ -22,24 +24,20 @@ namespace YanK
 		private bool autoAssignRoot = true;
 
 		private readonly List<BlendshapeSlot> slots = new List<BlendshapeSlot>();
-		private Mesh scannedMesh; // Mesh the slots were built from; a mismatch triggers a rescan.
+		// Mesh the slots were built from; a mismatch triggers a rescan. A script reload must not keep it: the slots are gone then.
+		[NonSerialized] private Mesh scannedMesh;
 		private readonly List<string> groupNames = new List<string>(); // index 0 reserved for "View All"
 		private int currentGroupIndex;
 
 		private string searchFilter = "";
-		private Vector2 scrollPosition;
 
 		// Tracks last checkbox click (display-list index) for shift-range selection.
-		private int shiftAnchorDisplayIndex = -1;
+		[NonSerialized] private int shiftAnchorDisplayIndex = -1;
 
 		// Batch slider
 		private float globalBatchValue;
 
-		// Animation tab (top section) state
-		private bool animationFoldout = false;
-		private bool resetFoldout = false;
-		private Vector2 outerScrollPosition;
-		private AnimTab animTab = AnimTab.Import;
+		private Page page = Page.Edit;
 		private ExportMode exportMode = ExportMode.AllBlendshapes;
 		private ImportMode importMode = ImportMode.Overlay;
 
@@ -47,129 +45,192 @@ namespace YanK
 		private AnimationClip importClip;
 		private float importNormalizedTime;
 		private bool importClipHasMultipleKeyframes;
-		private bool inPreview;
-		private Dictionary<int, float> previewSnapshot;
+		private bool importPreview = true; // The user's choice; inPreview tells whether one runs now.
+		[NonSerialized] private bool inPreview;
+		[NonSerialized] private Dictionary<int, float> previewSnapshot;
 		private readonly List<RemapEntry> remapEntries = new List<RemapEntry>();
 		private readonly HashSet<string> customImportNames = new HashSet<string>();
 		private string customImportFilter = "";
-		private Vector2 remapScroll;
-		private Vector2 customImportScroll;
+
+		// --- Controls, made anew by Build ---
+		[NonSerialized] private YanKField rendererField, rootField;
+		[NonSerialized] private Button autoButton, revertButton, keepButton, cancelButton, applyButton, exportButton;
+		[NonSerialized] private YanKTabs tabs;
+		[NonSerialized] private VisualElement work, empty;
+		[NonSerialized] private VisualElement[] pageBlocks;
+		[NonSerialized] private bool shownEmpty;
 
 		[MenuItem("Tools/Yan-K/Blendshape Editor")]
 		public static void ShowWindow()
 		{
-			GetWindow<BlendshapeEditorTool>("Yan-K Blendshape Editor");
+			GetWindow<BlendshapeEditorTool>();
 		}
 
 		protected override void OnEnable()
 		{
 			base.OnEnable();
+			minSize = new Vector2(320f, 420f);
 			autoAssignRoot = EditorPrefs.GetBool(AutoAssignRootPrefKey, true);
-			Undo.undoRedoPerformed += OnUndoRedoPerformed;
+			importPreview = EditorPrefs.GetBool(ImportPreviewPrefKey, true);
+			Undo.undoRedoPerformed += TakeChanges;
 		}
 
-		private void OnDisable()
+		protected override void OnDisable()
 		{
-			Undo.undoRedoPerformed -= OnUndoRedoPerformed;
+			Undo.undoRedoPerformed -= TakeChanges;
 			// If user closes the window while previewing, restore original values.
-			if (inPreview) CancelPreview();
+			CancelPreview();
+			base.OnDisable();
 		}
 
-		private void OnUndoRedoPerformed()
+		private void OnInspectorUpdate() => TakeChanges();
+
+		private void OnHierarchyChange()
 		{
-			RefreshFromRenderer();
-			RefreshUnsavedState();
-			Repaint();
+			TakeChanges();
+			RefreshHead();
 		}
 
-		// Picks up weight changes made elsewhere (Inspector, Animation / Timeline preview).
-		private void OnInspectorUpdate()
+		// Picks up what changed elsewhere: undo, the Inspector, an Animation / Timeline preview, another mesh, deleted objects.
+		private void TakeChanges()
 		{
+			var mesh = scannedMesh;
 			bool changed = RefreshFromRenderer();
 			RefreshUnsavedState();
-			if (changed) Repaint();
+			if (!ReferenceEquals(importClip, null) && importClip == null) ChangeClip(null);
+			if (!ReferenceEquals(mesh, scannedMesh) || IsBuilt && IsEmpty != shownEmpty)
+			{
+				SyncImport();
+				RefreshAll();
+			}
+			else if (changed) RefreshValues();
 		}
 
-		private void OnGUI()
+		// --- Layout ---
+
+		protected override void Build(VisualElement root)
 		{
-			InitStyles();
-			if (Event.current.type == EventType.Layout)
+			YanKUI.AddSheet(root, SheetGuid);
+
+			rendererField = new YanKField(typeof(SkinnedMeshRenderer), true, L("bseSMR", "Skinned Mesh Renderer"), picked =>
 			{
-				RefreshFromRenderer();
-				RefreshUnsavedState();
-			}
-			DrawHeader();
-
-			if (targetRenderer == null || targetRenderer.sharedMesh == null)
+				ChangeTargetRenderer(picked as SkinnedMeshRenderer);
+				RefreshHead();
+			}) { tooltip = L("bseSMR", "Skinned Mesh Renderer") };
+			rootField = new YanKField(typeof(GameObject), true, L("bseRoot", "Avatar Root"), picked =>
 			{
-				DrawCenteredMessage(
-					autoAssignRoot
-						? L("bseNoSMRAuto", "Assign a SkinnedMeshRenderer above to begin.")
-						: L("bseNoSMR", "Assign an Avatar Root and a SkinnedMeshRenderer above to begin."),
-					"d_SkinnedMeshRenderer Icon");
-				return;
-			}
-
-			DrawAnimationTab();
-			DrawStyledSeparator();
-			DrawGlobalControls();
-			DrawStyledSeparator();
-			DrawGroupTabBar();
-			DrawSearchAndStatus();
-			DrawSlotList();
-		}
-
-		protected override void DrawHeader()
-		{
-			base.DrawHeader();
-
-			// Row 2: Avatar Root | Auto | ✕  (field and ✕ are locked while Auto is on)
-			EditorGUILayout.BeginHorizontal();
-			EditorGUILayout.LabelField(L("bseRoot", "Avatar Root"), EditorStyles.boldLabel, GUILayout.Width(100));
-			GameObject newRoot;
-			using (new EditorGUI.DisabledScope(autoAssignRoot))
-				newRoot = (GameObject)EditorGUILayout.ObjectField(avatarRoot, typeof(GameObject), true);
-			Color prevBackground = GUI.backgroundColor;
-			GUI.backgroundColor = autoAssignRoot ? AutoOnColor : AutoOffColor;
-			bool toggleAuto = GUILayout.Button(L("bseAutoRoot", "Auto"), GUILayout.Width(44), GUILayout.Height(18));
-			GUI.backgroundColor = prevBackground;
-			using (new EditorGUI.DisabledScope(autoAssignRoot || avatarRoot == null))
-			{
-				if (GUILayout.Button("✕", GUILayout.Width(22), GUILayout.Height(18)))
-					newRoot = null;
-			}
-			EditorGUILayout.EndHorizontal();
-
-			// Target changes may open dialogs and change the layout, so end this GUI pass right after them.
-			if (toggleAuto)
+				ChangeAvatarRoot(picked as GameObject);
+				RefreshHead();
+			}) { tooltip = L("bseRoot", "Avatar Root") };
+			autoButton = YanKUI.Button(null, L("bseAutoRoot", "Auto"), () =>
 			{
 				SetAutoAssignRoot(!autoAssignRoot);
-				GUIUtility.ExitGUI();
-			}
-			if (newRoot != avatarRoot)
-			{
-				ChangeAvatarRoot(newRoot);
-				GUIUtility.ExitGUI();
-			}
+				RefreshAll();
+			}, L("bseAutoRootTip", "Takes the avatar the renderer belongs to."));
+			root.Add(YanKUI.Head(YanKUI.Line(rendererField), YanKUI.Line(rootField, autoButton)));
 
-			// Row 3: SMR (X button always visible, disabled when empty)
-			EditorGUILayout.BeginHorizontal();
-			EditorGUILayout.LabelField(L("bseSMR", "Skinned Mesh Renderer"), EditorStyles.boldLabel, GUILayout.Width(100));
-			var newSMR = (SkinnedMeshRenderer)EditorGUILayout.ObjectField(targetRenderer, typeof(SkinnedMeshRenderer), true);
-			using (new EditorGUI.DisabledScope(targetRenderer == null))
-			{
-				if (GUILayout.Button("✕", GUILayout.Width(22), GUILayout.Height(18)))
-					newSMR = null;
-			}
-			EditorGUILayout.EndHorizontal();
+			tabs = new YanKTabs(("options", L("bseEdit", "Edit")), ("import", L("bseImport", "Import")), ("export", L("bseExport", "Export")));
+			tabs.Picked += index => OpenPage((Page)index);
+			root.Add(tabs);
 
-			if (newSMR != targetRenderer)
-			{
-				ChangeTargetRenderer(newSMR);
-				GUIUtility.ExitGUI();
-			}
+			pageBlocks = new[] { BuildBatch(), BuildImport(), BuildExport() };
+			work = YanKUI.Box("yk-page", YanKUI.Block(pageBlocks));
+			BuildLists(work);
+			empty = YanKUI.Empty("face", null);
+			root.Add(Pages(work, empty));
 
-			GUILayout.Space(4);
+			revertButton = YanKUI.Button(null, L("bseCancelValues", "Revert"), CancelAllToDefault, L("bseCancelValuesTip", "Gives every changed blendshape its original value back."));
+			keepButton = YanKUI.Primary(null, L("bseApplyValues", "Keep"), ApplyCurrentAsDefault, L("bseApplyValuesTip", "The values as they are now become the originals."));
+			cancelButton = YanKUI.Button(null, L("bseCancelPreview", "Cancel"), () => ChangeClip(null));
+			applyButton = YanKUI.Primary(null, L("bseApply", "Apply"), CommitImport);
+			exportButton = YanKUI.Primary(null, string.Empty, ExportAnimationClip);
+			root.Add(YanKUI.Foot(revertButton, cancelButton, YanKUI.Space(), keepButton, applyButton, exportButton));
+		}
+
+		protected override void Built()
+		{
+			RefreshFromRenderer();
+			SyncImport();
+			RefreshUnsavedState();
+			RefreshAll();
+		}
+
+		private void OpenPage(Page opened)
+		{
+			page = opened;
+			// What was said is about the page that was open.
+			Say(null);
+			SyncImport();
+			RefreshAll();
+		}
+
+		// --- Keeping it up to date ---
+
+		private bool IsEmpty => targetRenderer == null || targetRenderer.sharedMesh == null;
+
+		private void RefreshAll()
+		{
+			if (!IsBuilt) return;
+			shownEmpty = IsEmpty;
+			RefreshHead();
+			tabs.Set((int)page);
+			tabs.SetEnabled(!shownEmpty);
+			for (int i = 0; i < pageBlocks.Length; i++) YanKUI.Show(pageBlocks[i], i == (int)page);
+			YanKUI.Show(work, !shownEmpty);
+			YanKUI.Show(empty, shownEmpty);
+			empty.Q<Label>(className: "yk-empty__text").text = autoAssignRoot
+				? L("bseNoSMRAuto", "Assign a SkinnedMeshRenderer above to begin.")
+				: L("bseNoSMR", "Assign an Avatar Root and a SkinnedMeshRenderer above to begin.");
+			YanKUI.Show(revertButton, page == Page.Edit);
+			YanKUI.Show(keepButton, page == Page.Edit);
+			YanKUI.Show(cancelButton, page == Page.Import);
+			YanKUI.Show(applyButton, page == Page.Import);
+			YanKUI.Show(exportButton, page == Page.Export);
+			exportModes.Set((int)exportMode);
+			RefreshImport();
+			RefreshGroups();
+			RefreshLists();
+		}
+
+		private void RefreshHead()
+		{
+			if (!IsBuilt) return;
+			// What was deleted is not null for the fields.
+			rendererField.SetValueWithoutNotify(targetRenderer != null ? targetRenderer : null);
+			rootField.SetValueWithoutNotify(avatarRoot != null ? avatarRoot : null);
+			rootField.SetEnabled(!autoAssignRoot);
+			YanKUI.SetOn(autoButton, autoAssignRoot);
+		}
+
+		// Values, ticks and what can be pressed: at every step of a drag, so nothing is built here.
+		private void RefreshValues()
+		{
+			if (!IsBuilt) return;
+			foreach (var row in slotRows) row.Refresh();
+			foreach (var row in curveRows) row.Refresh();
+			RefreshCounts();
+			RefreshFoot();
+		}
+
+		private void RefreshFoot()
+		{
+			switch (page)
+			{
+				case Page.Edit:
+					bool edited = !shownEmpty && AnyModified();
+					revertButton.SetEnabled(edited);
+					keepButton.SetEnabled(edited);
+					break;
+				case Page.Import:
+					cancelButton.SetEnabled(importClip != null);
+					applyButton.SetEnabled(!shownEmpty && ImportChangesAnything());
+					break;
+				case Page.Export:
+					int count = CountForExport(exportMode);
+					YanKUI.SetText(exportButton, string.Format(L("bseExportButton", "Export {0}..."), count));
+					exportButton.SetEnabled(!shownEmpty && count > 0);
+					break;
+			}
 		}
 
 		// --- Target changes ---
@@ -225,7 +286,9 @@ namespace YanK
 			targetRenderer = smr;
 			shiftAnchorDisplayIndex = -1;
 			RescanSlots();
+			SyncImport();
 			RefreshUnsavedState();
+			RefreshAll();
 		}
 
 		private void SetAutoAssignRoot(bool value)
@@ -286,31 +349,6 @@ namespace YanK
 				}
 			}
 			return false;
-		}
-
-		private void DrawAnimationTab()
-		{
-			DrawGroupBox(() =>
-			{
-				EditorGUILayout.BeginHorizontal();
-				animationFoldout = EditorGUILayout.Foldout(animationFoldout, L("bseAnimation", "Animation"), true, EditorStyles.foldoutHeader);
-				string[] tabs = { L("bseImportTitle", "Import Animation"), L("bseExportTitle", "Export Animation") };
-				int cur = (int)animTab;
-				int newTab = GUILayout.Toolbar(cur, tabs, GUILayout.Height(20));
-				if (newTab != cur)
-				{
-					if (inPreview) CancelPreview();
-					animTab = (AnimTab)newTab;
-				}
-				EditorGUILayout.EndHorizontal();
-
-				if (!animationFoldout) return;
-
-				GUILayout.Space(4);
-
-				if (animTab == AnimTab.Import) DrawImportContent();
-				else DrawExportContent();
-			});
 		}
 	}
 }
