@@ -1,4 +1,5 @@
-/* Never give var() a fallback: in Unity 2022.3 a variable that exists then resolves to nothing. */
+/* The window. What is drawn (the figure, the hands, the board, the extra bones) has its styles in PoseGraphics.uss, loaded before this.
+   Never give var() a fallback: in Unity 2022.3 a variable that exists then resolves to nothing. */
 :root {
     --pe-border: var(--unity-colors-default-border);
     --pe-panel: var(--unity-colors-inspector_titlebar-background);
@@ -19,271 +20,881 @@
     flex-grow: 1;
 }
 
-.pe-row {
-    flex-direction: row;
-    align-items: center;
-    margin: 1px 0;
-}
-
-/* ── Header ── */
-
-.pe-header {
-    flex-shrink: 0;
-    padding: 6px 8px;
-    border-bottom-width: 1px;
-    border-bottom-color: var(--pe-border);
-    background-color: var(--pe-panel);
-}
-
-.pe-field {
-    flex-grow: 1;
-    flex-shrink: 1;
-    min-width: 0;
-    margin: 0;
-}
-
-.pe-field > .unity-base-field__label {
-    min-width: 56px;
-    width: 56px;
-}
-
-/* The starts line up with the fields above them. */
-.pe-starts {
-    margin: 2px 0 0 58px;
-}
-
-.pe-message {
-    margin-top: 4px;
-    color: rgb(230, 160, 60);
-    white-space: normal;
-}
-
 /* ── Buttons ── */
 
 .pe-button {
-    flex-shrink: 1;
-    height: 20px;
-    margin: 0 4px 0 0;
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    height: 21px;
+    margin: 0;
     padding: 0 7px;
 }
 
-.pe-save {
-    height: 24px;
-}
-
-.pe-button--grow {
-    flex-grow: 1;
-    flex-basis: 0;
-    min-width: 0;
-}
-
-.pe-button--last {
-    margin-right: 0;
-}
-
-.pe-on {
-    color: rgb(255, 255, 255);
-    background-color: var(--pe-accent);
-}
-
-.pe-on:hover {
-    background-color: var(--pe-accent-hover);
-}
-
-.pe-icon-button {
-    flex-shrink: 0;
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    height: 20px;
+.pe-button__text {
+    flex-shrink: 1;
     margin: 0;
-    padding: 0 6px;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-.pe-icon-button > Image {
+/* Behind a picture. */
+.pe-button__after {
+    margin-left: 4px;
+}
+
+/* Of a button that opens something. */
+.pe-button__arrow {
+    margin-left: 3px;
+}
+
+.pe-button > Image {
     width: 16px;
     height: 16px;
     flex-shrink: 0;
 }
 
-.pe-icon-button > Label {
-    margin-left: 2px;
+.pe-button--flat {
+    width: 22px;
     padding: 0;
+    border-width: 0;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.pe-button--flat:hover {
+    background-color: rgba(128, 128, 128, 0.35);
+}
+
+.pe-on,
+.pe-primary {
+    color: rgb(255, 255, 255);
+    background-color: var(--pe-accent);
+}
+
+.pe-on:hover,
+.pe-primary:hover {
+    background-color: var(--pe-accent-hover);
 }
 
 .pe-segment {
     flex-direction: row;
     flex-shrink: 0;
-    margin: 0 8px;
 }
 
-.pe-segment > .pe-icon-button {
+.pe-segment > .pe-button {
     border-radius: 0;
-    border-right-width: 0;
+    margin-left: -1px;
 }
 
 .pe-segment > .pe-segment__first {
+    margin-left: 0;
     border-top-left-radius: 3px;
     border-bottom-left-radius: 3px;
 }
 
 .pe-segment > .pe-segment__last {
-    border-right-width: 1px;
     border-top-right-radius: 3px;
     border-bottom-right-radius: 3px;
 }
 
-.pe-primary {
+.pe-segment--wide {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
+.pe-segment--wide > .pe-button {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    padding: 0 3px;
+    overflow: hidden;
+}
+
+.pe-segment > .pe-segment__arrow {
+    padding: 0 4px;
+    border-left-color: rgba(0, 0, 0, 0.45);
+}
+
+.pe-dots {
+    flex-direction: row;
     flex-shrink: 0;
-    min-width: 84px;
-    height: 24px;
-    margin: 0;
-    -unity-font-style: bold;
-    color: rgb(255, 255, 255);
-    background-color: var(--pe-accent);
 }
 
-.pe-primary:hover {
-    background-color: var(--pe-accent-hover);
+.pe-dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    margin-right: 5px;
+    border-radius: 4px;
 }
 
-.pe-primary:disabled {
-    color: rgba(255, 255, 255, 0.5);
+/* ── Above the pages ── */
+
+.pe-head {
+    flex-shrink: 0;
+    padding: 2px 8px 6px 8px;
 }
 
-/* ── Tools ── */
-
-.pe-tools {
+/* The gaps: every child has one on its left, and the line begins that much earlier. */
+.pe-line {
     flex-direction: row;
     flex-shrink: 0;
     align-items: center;
-    padding: 5px 8px;
-    border-bottom-width: 1px;
-    border-bottom-color: var(--pe-border);
+    margin: 4px 0 0 -4px;
 }
 
-.pe-edit {
-    min-width: 44px;
-    height: 20px;
-    margin: 0;
-    -unity-font-style: bold;
+.pe-line > .pe-button,
+.pe-line > .pe-segment,
+.pe-line > .pe-frame,
+.pe-line > .pe-field,
+.pe-line > .pe-characters,
+.pe-line > .pe-dot,
+.pe-line > .pe-name {
+    margin-left: 4px;
 }
 
-/* ── Body ── */
-
-.pe-scroll {
-    flex-grow: 1;
-}
-
-.pe-picker {
-    align-items: center;
-    padding: 8px 0 6px 0;
-}
-
-.pe-section {
-    padding: 6px 8px;
-    border-top-width: 1px;
-    border-top-color: var(--pe-border);
-}
-
-.pe-title {
+.pe-field {
     flex-grow: 1;
     flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    height: 21px;
+    margin: 0;
+}
+
+/* Unity writes the type behind the name; there is no room for it. */
+.pe-field .unity-object-field-display__label {
+    display: none;
+}
+
+.pe-field .unity-object-field-display {
+    align-items: center;
     overflow: hidden;
+}
+
+.pe-name {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 0;
     padding: 0;
-    -unity-font-style: bold;
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-/* A title and three sliders: picking another bone moves nothing below. */
-.pe-selected {
-    min-height: 94px;
+.pe-field .pe-name {
+    margin-left: 2px;
 }
 
-.pe-slider {
-    margin: 1px 0;
+.pe-field--none .pe-name {
+    opacity: 0.55;
 }
 
-.pe-slider > .unity-base-field__label {
-    min-width: 76px;
-    width: 76px;
-}
-
-.pe-slider .unity-base-slider__text-field {
-    width: 44px;
-}
-
-/* Right hand, finger, left hand: as you face the avatar, like the body above. */
-.pe-hand-row {
-    flex-direction: row;
-    align-items: center;
-    height: 20px;
-}
-
-.pe-hand-row > Slider {
+.pe-characters {
     flex-grow: 1;
+    flex-shrink: 1;
     flex-basis: 0;
     min-width: 0;
-    margin: 0;
+    height: 21px;
 }
 
-.pe-hand-row > Label {
-    width: 56px;
-    -unity-text-align: middle-center;
-}
-
-.pe-hand-heads {
+.pe-characters__row {
     flex-direction: row;
-    margin-bottom: 3px;
-}
-
-.pe-hand-heads > Button {
     flex-grow: 1;
-    flex-basis: 0;
-    height: 20px;
-    margin: 0;
-}
-
-.pe-eyes {
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-}
-
-.pe-pad {
-    width: 132px;
-    height: 84px;
     flex-shrink: 0;
-    margin-right: 10px;
+    min-width: 100%;
+    height: 21px;
+}
+
+.pe-character {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 0;
+    flex-basis: 0;
+    align-items: center;
+    min-width: 56px;
+    height: 21px;
+    margin-right: 3px;
+    padding: 0 2px 0 5px;
+    border-width: 1px;
+    border-color: var(--pe-border);
+    border-radius: 3px;
+}
+
+.pe-character .pe-dot {
+    width: 7px;
+    height: 7px;
+}
+
+.pe-character > .pe-name,
+.pe-character > .pe-dot {
+    opacity: 0.65;
+}
+
+.pe-character:hover > .pe-name,
+.pe-character:hover > .pe-dot {
+    opacity: 1;
+}
+
+.pe-character:hover {
+    background-color: rgba(128, 128, 128, 0.2);
+}
+
+.pe-character--on {
+    flex-grow: 1.7;
+    min-width: 104px;
+    padding: 0;
+    border-width: 0 0 2px 0;
+    border-radius: 3px;
+}
+
+.pe-character--on.pe-character--alone {
+    border-width: 0;
+}
+
+.pe-character--on .pe-field {
+    height: 19px;
+}
+
+.pe-character--alone .pe-field {
+    height: 21px;
+}
+
+/* A dot in the character's colour stands for Unity's picture, where there are several. */
+.pe-character--on .unity-object-field-display__icon {
+    display: none;
+}
+
+.pe-character--alone .unity-object-field-display__icon {
+    display: flex;
+}
+
+.pe-character__mark {
+    flex-shrink: 0;
+    width: 12px;
+    height: 12px;
+    margin-right: 2px;
+    opacity: 0.7;
+}
+
+.pe-character__edited {
+    flex-shrink: 0;
+    width: 5px;
+    height: 5px;
+    margin: 0 4px 0 3px;
+    border-radius: 2.5px;
+    background-color: var(--unity-colors-default-text);
+}
+
+.pe-character__close {
+    display: none;
+    width: 14px;
+    height: 14px;
+}
+
+.pe-character:hover .pe-character__close {
+    display: flex;
+}
+
+.pe-character:hover .pe-character__edited {
+    display: none;
+}
+
+.pe-frame {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    width: 58px;
+    height: 21px;
     border-width: 1px;
     border-color: var(--pe-border);
     border-radius: 3px;
     background-color: var(--unity-colors-input_field-background);
 }
 
-/* ── Footer ── */
-
-.pe-footer {
+.pe-frame__arrow {
     flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 13px;
+    height: 19px;
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.pe-frame__arrow:hover {
+    background-color: rgba(128, 128, 128, 0.35);
+}
+
+.pe-frame__number {
+    flex-grow: 1;
+    flex-basis: 0;
+    margin: 0;
+    padding: 0;
+    -unity-text-align: middle-center;
+    cursor: slide-arrow;
+}
+
+.pe-frame__edit {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+    height: 17px;
+    margin: 0;
+}
+
+/* ── The line that says something ── */
+
+.pe-notice {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    flex-direction: row;
+    align-items: center;
+    min-height: 30px;
+    padding: 3px 4px 3px 8px;
+    border-top-width: 1px;
+    border-top-color: rgb(76, 155, 232);
+    background-color: rgb(43, 59, 77);
+}
+
+.pe-light .pe-notice {
+    background-color: rgb(203, 220, 238);
+}
+
+.pe-notice--problem {
+    border-top-color: rgb(230, 160, 60);
+    background-color: rgb(82, 66, 42);
+}
+
+.pe-light .pe-notice--problem {
+    background-color: rgb(246, 225, 190);
+}
+
+.pe-notice__text {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 0 6px 0 0;
+    padding: 0;
+    white-space: normal;
+}
+
+/* A plus lying on its side. */
+.pe-notice__close > .pose-icon,
+.pe-character__close > .pose-icon {
+    rotate: 45deg;
+}
+
+/* ── The pages' tabs ── */
+
+.pe-tabs {
+    flex-direction: row;
+    flex-shrink: 0;
+    height: 30px;
+    border-top-width: 1px;
+    border-top-color: var(--pe-border);
+    background-color: rgba(0, 0, 0, 0.12);
+}
+
+.pe-tabs > .pe-tab {
+    flex-grow: 1;
+    flex-basis: 0;
+    height: 29px;
+    border-width: 0 0 2px 0;
+    border-radius: 0;
+    border-bottom-color: rgba(0, 0, 0, 0);
+    background-color: rgba(0, 0, 0, 0);
+    color: var(--unity-colors-default-text);
+    opacity: 0.65;
+}
+
+.pe-tabs > .pe-tab:hover {
+    opacity: 1;
+}
+
+.pe-tabs > .pe-tab.pe-on {
+    opacity: 1;
+    border-bottom-color: rgb(76, 155, 232);
+    background-color: rgba(0, 0, 0, 0.1);
+    color: rgb(255, 255, 255);
+    -unity-font-style: bold;
+}
+
+.pe-light .pe-tabs > .pe-tab.pe-on {
+    color: rgb(0, 0, 0);
+    background-color: rgba(255, 255, 255, 0.4);
+}
+
+/* ── Pages ── */
+
+.pe-pages {
+    overflow: hidden;
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-height: 0;
+}
+
+.pe-page {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+}
+
+.pe-page__content {
+    flex-direction: column;
+    flex-shrink: 0;
+}
+
+.pe-page__left,
+.pe-page__right {
+    flex-shrink: 0;
+}
+
+.pe-page--wide .pe-page__content {
+    flex-direction: row;
+}
+
+.pe-page--wide .pe-page__left,
+.pe-page--wide .pe-page__right {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+}
+
+.pe-page--wide .pe-page__left {
+    border-right-width: 1px;
+    border-right-color: var(--pe-border);
+    background-color: var(--unity-colors-input_field-background);
+}
+
+/* How high the figure and the hand shapes are is worked out by the page. */
+.pe-page .pose-body,
+.pe-page .pose-shapes {
+    flex-grow: 0;
+    flex-shrink: 0;
+}
+
+.pe-page .pose-shapes {
+    min-height: 0;
+    max-height: none;
+}
+
+.pe-page--wide .pose-body,
+.pe-page--wide .pose-hands {
+    border-bottom-width: 0;
+}
+
+.pe-block {
+    flex-shrink: 0;
+    padding: 4px 8px;
+    border-top-width: 1px;
+    border-top-color: var(--pe-border);
+}
+
+/* The picture above it has a line already, or there is nothing above it. */
+.pe-block--first,
+.pe-page--wide .pe-block--top {
+    border-top-width: 0;
+}
+
+.pe-title {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    height: 22px;
+}
+
+.pe-title__text {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    -unity-font-style: bold;
+}
+
+/* As high as the bone with the most rows: picking another one moves nothing. */
+.pe-selected__rows {
+    flex-shrink: 0;
+    height: 80px;
+}
+
+/* ── A slider's row ── */
+
+.pe-slide {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    height: 20px;
+}
+
+.pe-slide__end {
+    flex-shrink: 0;
+    width: 40px;
+    height: 18px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    -unity-text-align: middle-left;
+}
+
+.pe-slide__end--wide {
+    width: 100px;
+}
+
+.pe-slide__icon {
+    flex-direction: row;
+    align-items: center;
+}
+
+.pe-strong {
+    -unity-font-style: bold;
+}
+
+.pe-bar {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 30px;
+    height: 18px;
+    margin: 0 4px;
+}
+
+.pe-number {
+    flex-shrink: 0;
+    width: 46px;
+    height: 18px;
+    margin: 0;
+}
+
+.pe-number .unity-base-text-field__input {
+    -unity-text-align: middle-right;
+    padding: 0 4px;
+}
+
+.pe-more {
+    height: 24px;
+    margin-top: 2px;
+    border-top-width: 1px;
+    border-top-color: var(--pe-border);
+}
+
+.pe-block--fingers .pe-slide__end {
+    width: 52px;
+}
+
+.pe-vector {
+    flex-shrink: 0;
+    align-items: center;
+    height: 20px;
+    margin: 0;
+}
+
+.pe-vector > .unity-base-field__label {
+    min-width: 60px;
+    width: 60px;
+    padding: 0;
+}
+
+/* ── Mirror, reset, ground ── */
+
+.pe-tools {
+    flex-direction: row;
+    margin: 1px 0 1px -3px;
+}
+
+.pe-tools > .pe-button {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    height: 22px;
+    margin-left: 3px;
+    padding: 0 2px;
+    overflow: hidden;
+}
+
+.pe-side {
+    margin: 0 2px;
+    padding: 0;
+    -unity-font-style: bold;
+}
+
+/* ── Mix ── */
+
+.pe-mix__body {
+    padding-bottom: 3px;
+}
+
+.pe-mix__source {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.pe-mix__source--clip {
+    flex-grow: 0;
+    flex-basis: auto;
+}
+
+.pe-mix__source > .pe-space {
+    flex-shrink: 1;
+}
+
+.pe-chips {
     flex-direction: row;
     flex-wrap: wrap;
+    margin: 3px 0 2px 0;
+}
+
+.pe-chip {
+    flex-shrink: 0;
+    height: 19px;
+    margin: 2px 4px 0 0;
+    padding: 0 8px;
+    border-radius: 9px;
+}
+
+/* In the mix, as on the figure; and the one the slider is for. */
+.pe-chip--in {
+    color: rgb(255, 255, 255);
+    background-color: rgb(47, 122, 101);
+}
+
+.pe-chip--in:hover {
+    background-color: rgb(56, 143, 118);
+}
+
+.pe-chip--picked {
+    border-color: var(--unity-colors-default-text);
+}
+
+/* ── Extra bones ── */
+
+.pe-block--extras {
+    padding: 4px 8px;
+}
+
+.pe-block--extras > .pose-extras {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-height: 24px;
+}
+
+/* ── Hands and face ── */
+
+.pe-nothing {
+    flex-grow: 1;
     align-items: center;
-    justify-content: flex-end;
-    padding: 5px 8px 6px 8px;
+    justify-content: center;
+    min-height: 260px;
+    padding: 16px;
+    opacity: 0.6;
+}
+
+.pe-link {
+    width: 30px;
+    padding: 0;
+}
+
+.pe-block--eyes {
+    padding-bottom: 8px;
+}
+
+/* ── Without a character ── */
+
+.pe-empty {
+    flex-grow: 1;
+    align-items: center;
+    justify-content: center;
+    margin: 12px;
+    border-width: 1px;
+    border-color: var(--pe-border);
+    border-radius: 6px;
+}
+
+.pe-empty > .pose-icon {
+    opacity: 0.35;
+}
+
+.pe-empty__text {
+    margin: 8px 0 10px 0;
+    white-space: normal;
+    -unity-text-align: middle-center;
+}
+
+.pe-empty__list {
+    align-self: center;
+    max-width: 90%;
+}
+
+.pe-empty__list > .pe-button {
+    margin-top: 4px;
+    padding: 0 14px;
+}
+
+/* Something that can be dropped is over the window. */
+.pe-drop .pe-head,
+.pe-drop .pe-empty {
+    background-color: rgba(76, 155, 232, 0.2);
+}
+
+/* ── Below the pages ── */
+
+.pe-foot {
+    flex-shrink: 0;
+    height: 33px;
+    padding: 0 8px;
     border-top-width: 1px;
     border-top-color: var(--pe-border);
     background-color: var(--pe-panel);
 }
 
-.pe-footer__edits {
+.pe-foot__line {
     flex-direction: row;
     flex-grow: 1;
-    margin: 1px 0;
+    align-items: center;
+    margin-left: -4px;
 }
 
-.pe-footer__save {
+.pe-foot__line > .pe-button,
+.pe-foot__line > .pe-segment {
+    margin-left: 4px;
+}
+
+.pe-foot__send {
+    flex-shrink: 1;
+    min-width: 0;
+    margin-left: 4px;
+}
+
+.pe-foot__send > .pe-segment__first {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.pe-foot__folder {
+    flex-shrink: 1;
+    max-width: 40%;
+    min-width: 30px;
+    overflow: hidden;
+}
+
+.pe-foot__name {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 60px;
+    height: 20px;
+    margin: 0 0 0 4px;
+}
+
+/* ── Panels over the window ── */
+
+.pe-panel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    align-items: flex-end;
+    padding: 0 4px;
+}
+
+.pe-panel__card {
+    width: 340px;
+    max-width: 100%;
+    padding: 7px;
+    border-width: 1px;
+    border-color: var(--pe-border);
+    border-radius: 5px;
+    background-color: var(--unity-colors-window-background);
+}
+
+.pe-panel--bottom {
+    justify-content: flex-end;
+    padding-bottom: 36px;
+}
+
+.pe-panel__card > .pe-line > .pe-name {
+    flex-grow: 1;
+    flex-basis: 0;
+}
+
+.pe-panel__card > .pe-line > .pose-icon {
+    margin: 0 2px 0 6px;
+}
+
+.pe-panel__card > .pe-segment {
+    flex-grow: 0;
+    flex-shrink: 0;
+}
+
+.pe-panel__card > .pe-button {
+    flex-shrink: 0;
+    margin-top: 6px;
+}
+
+.pe-panel__list {
+    flex-grow: 0;
+    flex-shrink: 1;
+}
+
+.pe-panel__heading {
+    margin: 8px 0 2px 0;
+    padding: 0;
+    -unity-font-style: bold;
+}
+
+.pe-panel__line {
     flex-direction: row;
     align-items: center;
-    margin: 1px 0;
+    height: 21px;
+}
+
+.pe-panel__label {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    margin: 0 4px 0 0;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pe-panel__control {
+    flex-grow: 0;
+    flex-shrink: 0;
+    width: 128px;
+    margin: 0;
+}
+
+.pe-panel__toggle {
+    flex-grow: 0;
+    flex-shrink: 0;
+    margin: 0 3px 0 0;
+}
+
+.pe-panel__slide > .pe-slide__end {
+    width: 0;
 }

@@ -5,9 +5,6 @@ using UnityEngine;
 
 namespace YanK.PoseEditor
 {
-    /// <summary>What Reset and Copy To Other Side work on.</summary>
-    internal enum Region { All, Torso, Arms, Hands, Legs, Eyes }
-
     /// <summary>The ways an elbow or knee is turned to at once (<see cref="PoseActor.PointTo"/>).</summary>
     internal enum PointWay { Start, Toes, Down, Back }
 

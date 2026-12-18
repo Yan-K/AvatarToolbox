@@ -76,10 +76,15 @@ namespace YanK.PoseEditor
         private float _travel;
         private bool _dragging, _pickOnRelease, _byKey;
 
+        /// <summary>How high it makes itself at a width.</summary>
+        public static float HeightFor(float width) => Mathf.Min(kWidest, (width - kEdge) / 2f / (PoseShapes.HandMax - PoseShapes.HandMin)) + kTop + kBottom;
+
         /// <summary>A joint was clicked, or the palm (LeftHand, RightHand); LastBone = the empty space.</summary>
         public event Action<HumanBodyBones, PickMode> Picked;
         /// <summary>One drag, or one arrow key held down: started, moved (read <see cref="Value"/>), ended. One step to undo.</summary>
         public event Action<HandPart> DragStarted, Dragged, DragEnded;
+        /// <summary>Esc during a drag, in place of DragEnded: the values are as before it.</summary>
+        public event Action DragCancelled;
         /// <summary>Double-click on a finger, a slider or the palm, or the button on the wrist. The pad changes nothing itself.</summary>
         public event Action<HandPart> ResetRequested;
         /// <summary>An arrow between the hands: copy from this side (0 left, 1 right) to the other.</summary>
@@ -416,9 +421,10 @@ namespace YanK.PoseEditor
         {
             foreach (var slider in _drag.Sliders)
                 for (int side = 0; side < 2; side++) _values[side, (int)slider] = _from[side, (int)slider];
-            MarkDirtyRepaint();
-            Dragged?.Invoke(_drag);
+            _dragging = false;
             End();
+            MarkDirtyRepaint();
+            DragCancelled?.Invoke();
         }
 
         // ── Keys: left and right choose, up and down move, Enter selects, Delete resets ──

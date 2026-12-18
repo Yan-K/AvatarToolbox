@@ -19,6 +19,9 @@ namespace YanK.PoseEditor
         /// </summary>
         public event Action<int> DragStarted, Dragged, DragEnded;
 
+        /// <summary>Esc during a drag, in place of DragEnded: the eyes are as before it.</summary>
+        public event Action DragCancelled;
+
         /// <param name="text">Turns an English text into the user's language; null = English.</param>
         public GazeBoard(Func<string, string> text = null)
         {
@@ -170,10 +173,11 @@ namespace YanK.PoseEditor
                 Vector2 way = WayOf(e.keyCode);
                 if (_dragging && e.keyCode == KeyCode.Escape)
                 {
+                    _dragging = _byKey = false;
                     _owner.SetGaze(_leftFrom, _rightFrom);
-                    _owner.Dragged?.Invoke(_side);
                     this.ReleasePointer(_pointer);
-                    End();
+                    MarkDirtyRepaint();
+                    _owner.DragCancelled?.Invoke();
                 }
                 else if (_dragging && !_byKey) return;
                 else if (way != Vector2.zero)

@@ -209,8 +209,6 @@ namespace YanK.PoseEditor
         /// <summary>Puts parts back to how they were loaded, to the T-pose, the bind pose or the scene.</summary>
         public void Reset(PoseMask parts, PoseOrigin to = PoseOrigin.Start, string undo = "Reset Pose") => Take(PoseSource.Of(this, to), parts, false, undo);
 
-        public void Reset(Region region) => Reset(PoseMask.Of(region));
-
         /// <summary>The selected bone as it was loaded.</summary>
         public void Reset(Link link)
         {
@@ -242,12 +240,12 @@ namespace YanK.PoseEditor
             });
         }
 
-        public void CopySide(int from, Region region) => CopySide(from, PoseMask.Of(region));
-
         // ── The pose another one was loaded over ──
 
         /// <summary>Whether an unsaved pose was loaded over and nothing was edited since: <see cref="BringBack"/> has it.</summary>
         public bool HasLost => Data.lost.on;
+        /// <summary>The user doesn't want it back.</summary>
+        public void ForgetLost() => Data.lost.on = false;
 
         /// <summary>The pose that was loaded over, with its clip, its start and its pins; what was loaded instead goes.</summary>
         public void BringBack()

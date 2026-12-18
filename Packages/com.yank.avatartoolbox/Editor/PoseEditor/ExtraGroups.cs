@@ -572,11 +572,14 @@ namespace YanK.PoseEditor
             }
         }
 
+        /// <summary>Another folder than the user's, for tests.</summary>
+        internal static string Folder { get; set; }
+
         public static ExtraMemory Of(Avatar avatar)
         {
             // One that is no asset (put together by a script) has nothing to be found by later.
             string id = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(avatar));
-            return At(string.IsNullOrEmpty(id) ? null : Path.Combine(Path.GetDirectoryName(Application.dataPath), "UserSettings", "Yan-K", "PoseEditor", id + ".txt"));
+            return At(string.IsNullOrEmpty(id) ? null : Path.Combine(Folder ?? Path.Combine(Path.GetDirectoryName(Application.dataPath), "UserSettings", "Yan-K", "PoseEditor"), id + ".txt"));
         }
 
         /// <summary>The one kept in a file. null: in none.</summary>

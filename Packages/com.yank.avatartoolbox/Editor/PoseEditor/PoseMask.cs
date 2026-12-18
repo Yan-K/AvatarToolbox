@@ -118,20 +118,6 @@ namespace YanK.PoseEditor
             return mask;
         }
 
-        /// <summary>The coarse parts of the first window.</summary>
-        public static PoseMask Of(Region region)
-        {
-            switch (region)
-            {
-                case Region.Torso: return Of(BodyPart.Torso | BodyPart.Neck | BodyPart.Head | BodyPart.Jaw);
-                case Region.Arms: return Of(BodyPart.WholeLeftArm | BodyPart.WholeRightArm);
-                case Region.Hands: return Of(BodyPart.LeftFingers | BodyPart.RightFingers);
-                case Region.Legs: return Of(BodyPart.WholeLeftLeg | BodyPart.WholeRightLeg);
-                case Region.Eyes: return Of(BodyPart.Eyes);
-            }
-            return All;
-        }
-
         // ── Reading ──
 
         public float this[int muscle]

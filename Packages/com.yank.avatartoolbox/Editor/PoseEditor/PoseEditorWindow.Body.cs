@@ -1,55 +1,177 @@
 using System;
+using System.Collections.Generic;
 using UnityEditor;
+using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static YanK.PoseEditor.PoseText;
 
 namespace YanK.PoseEditor
 {
-    /// <summary>The body: the figure, the selected bone, and what mirrors and resets.</summary>
+    /// <summary>The body's page: the figure, the selected bone, what mirrors and resets, and the extra bones. Mixing is in Mix.</summary>
     public sealed partial class PoseEditorWindow
     {
-        private static readonly Region[] kSided = { Region.All, Region.Arms, Region.Hands, Region.Legs };
+        private const string kExtrasKey = "YanK.PoseEditor.ExtrasOpen";
+        /// <summary>The figure at its smallest, and how high it would like to be beside an open list.</summary>
+        private const float kFigure = 260f, kFigureGood = 340f;
+        /// <summary>In a lower window the extra bones are closed until the user opens them.</summary>
+        private const float kTall = 760f;
+        /// <summary>Beside the figure they are open as soon as there is room for a few of them.</summary>
+        private const float kRoom = 150f;
+        /// <summary>The list's title with the block's line and padding.</summary>
+        private const float kExtrasHead = 24f + 9f;
 
-        [NonSerialized] private BodyPicker _picker;
+        [NonSerialized] private BodyMap _map;
+        [NonSerialized] private VisualElement _selectedBlock, _selectedRows, _toolsBlock, _extrasBlock;
+        [NonSerialized] private SideDots _selectedDots;
         [NonSerialized] private Label _selectedTitle;
-        [NonSerialized] private Button _selectedReset;
-        [NonSerialized] private VisualElement _selectedRows;
-        /// <summary>Brings the selected bone's controls up to date.</summary>
+        [NonSerialized] private Button _selectedReset, _selectedPin, _selectedFlat;
+        [NonSerialized] private PoseRow _more;
+        [NonSerialized] private ExtraList _extras;
+        [NonSerialized] private ExtraGroups _groups;
+        /// <summary>Brings the selected bone's rows up to date.</summary>
         [NonSerialized] private Action _refreshSelected;
+        /// <summary>The joint the rows were made for. Undo and other avatars put new ones in its place.</summary>
+        [NonSerialized] private Link _rowsOf;
+        private readonly List<HumanBodyBones> _bones = new List<HumanBodyBones>();
 
-        private void BuildBody(VisualElement root)
+        private PosePageView BuildBody()
         {
-            root.Add(Box("pe-picker", _picker = new BodyPicker { Stage = _stage }));
-            BuildSelected(root);
-        }
-
-        private void BuildSelected(VisualElement root)
-        {
-            _selectedTitle = new Label();
-            _selectedTitle.AddToClassList("pe-title");
-            _selectedReset = TextButton(T("ypeReset", "Reset"), () =>
+            _map = new BodyMap(Picture);
+            _map.Picked += (bone, how) =>
             {
-                var link = _stage?.PrimaryLink;
-                if (link != null) Actor.Reset(link);
-            }, T("ypeResetBoneTip", "Back to how it was loaded."));
-            _selectedReset.AddToClassList("pe-button--last");
-            _selectedRows = new VisualElement();
-            var section = Box("pe-section", Box("pe-row", _selectedTitle, _selectedReset), _selectedRows);
-            section.AddToClassList("pe-selected");
-            root.Add(section);
+                if (_mixOpen) PickPart(bone, how);
+                else Pick(bone, how);
+            };
+            _map.ChainPicked += bone =>
+            {
+                if (_mixOpen) PickWhole(bone);
+                else if (Actor?.Rig.LinkOf(bone) is Link link) _stage.SelectChain(Actor, link.Index);
+            };
+            _map.PinClicked += TogglePin;
+            _map.MenuRequested += JointMenu;
+
+            var page = new PosePageView { Fit = FitBody };
+            page.Left.Add(_map);
+            page.Right.Add(BuildSelected());
+            page.Right.Add(BuildTools());
+            page.Right.Add(BuildMix());
+            page.Right.Add(BuildExtras());
+            return page.Watch();
         }
 
-        private void OnBoneSelected()
+        /// <summary>The heights of figure and list as they were last shared out, and for which page.</summary>
+        [NonSerialized] private (float width, float height, bool wide, float figure, float list) _shared;
+
+        /// <summary>The figure takes what the rest leaves, the list of extra bones no more than it needs; with too little room for both the page scrolls.</summary>
+        private float FitBody(float width, float height, bool wide)
         {
-            if (_selectedRows == null) return;
+            float others = HeightOf(_selectedBlock) + HeightOf(_toolsBlock) + HeightOf(_mixBlock);
+            bool open = !_mixOpen && (ExtrasWanted ?? (wide ? height - others >= kRoom : position.height >= kTall));
+            if (_extras.Open != open) _extras.Open = open;
+            // With Edit off there are no extra bones to list; nothing moves for that.
+            if (_groups == null && _shared.width == width && _shared.height == height && _shared.wide == wide) return Share(_shared.figure, _shared.list);
+            bool listed = !_extrasBlock.ClassListContains("pe-hidden");
+            // Its own rows say how high the list is (ExtraList.Refresh).
+            float rows = open ? _extras.Q<ListView>().style.flexBasis.value.value : 0f, head = listed ? kExtrasHead : 0f;
+            float all = listed ? head + rows : 0f, least = listed ? head + Mathf.Min(rows, 60f) : 0f, room = height - others;
+            float list = Mathf.Clamp(wide ? room : room - kFigureGood, least, all);
+            _shared = (width, height, wide, Mathf.Max(kFigure, wide ? height : room - list), list);
+            return Share(_shared.figure, list);
+
+            float Share(float figure, float extras)
+            {
+                _extrasBlock.style.height = extras;
+                _map.style.height = figure;
+                return wide ? Mathf.Max(figure, others + extras) : figure + others + extras;
+            }
+        }
+
+        private static float HeightOf(VisualElement element) => float.IsNaN(element.layout.height) ? 0f : element.layout.height;
+
+        // ── The selected bone ──
+
+        private VisualElement BuildSelected()
+        {
+            _selectedDots = new SideDots();
+            _selectedTitle = Text(null, "pe-title__text");
+            _selectedPin = Flat("pin", () => TogglePin(SelectedLimb), T("ypePinTip", "Keeps the hand or foot in place while the body moves."));
+            _selectedFlat = Flat("ground", () =>
+            {
+                if (SelectedLimb >= 2) Actor.FlattenFoot(SelectedLimb);
+            }, T("ypeFlatFootTip", "Foot flat on the ground"));
+            _selectedReset = Flat("reset", () => Actor?.Reset(_stage.SelectedParts), T("ypeResetBoneTip", "Back to how it was loaded."));
+            _selectedRows = Box("pe-selected__rows");
+            _more = new PoseRow(new Label(T("ypeStart", "Start")), new Label(T("ypeMore", "More")), -1f, 1f, 0f, NumberStyle.Amount, true, true) { tooltip = T("ypeMoreTip", "Nearer to the loaded pose, or further away from it") };
+            _more.AddToClassList("pe-more");
+            _more.Changed += value => Actor?.Exaggerate(_stage.SelectedParts, value);
+            Ends(_more);
+            _selectedBlock = Block(Box("pe-title", _selectedDots, _selectedTitle, _selectedPin, _selectedFlat, _selectedReset), _selectedRows, _more);
+            _selectedBlock.AddToClassList("pe-block--first");
+            return _selectedBlock;
+        }
+
+        private static VisualElement Block(params VisualElement[] children) => Box("pe-block", children);
+
+        /// <summary>The limb of the bone picked last, or −1.</summary>
+        private int SelectedLimb => _stage?.PrimaryLink is Link link && link.IsHuman ? Humanoid.LimbOf(link.Bone) : -1;
+
+        /// <summary>The end of a row's drag is the end of the edit; Esc takes it back.</summary>
+        private void Ends(PoseRow row)
+        {
+            row.Ended += EndDrag;
+            row.Cancelled += () => _stage?.Cancel();
+        }
+
+        private void EndDrag()
+        {
+            _stage?.End();
+            // The controls keep what the user asked for while it is dragged; the joints may not have gone that far.
+            RefreshPage();
+        }
+
+        private void Pick(HumanBodyBones bone, PickMode how)
+        {
+            if (_stage == null) return;
+            if (bone == HumanBodyBones.LastBone) _stage.ClearSelection();
+            else _stage.Select(Actor, bone, how == PickMode.Toggle ? Picking.Toggle : how == PickMode.Add ? Picking.Add : Picking.Only);
+        }
+
+        private void TogglePin(int limb)
+        {
+            if (Actor != null && limb >= 0) Actor.SetPin(limb, !Data.pins[limb].on);
+        }
+
+        /// <summary>Lists the humanoid ones of the selected joints in <see cref="_bones"/>, for the pictures. Returns the one picked last.</summary>
+        private HumanBodyBones SelectedBones()
+        {
+            _bones.Clear();
+            if (Actor == null) return HumanBodyBones.LastBone;
+            foreach (int index in _stage.Selection)
+                if (index >= 0 && Actor.Rig.Links[index].IsHuman) _bones.Add(Actor.Rig.Links[index].Bone);
+            return _stage.PrimaryLink is Link link ? link.Bone : HumanBodyBones.LastBone;
+        }
+
+        private void SelectInBody()
+        {
+            var primary = SelectedBones();
+            if (!_mixOpen) _map.SetSelection(_bones, primary);
+            if (_stage != null) _extras.SetSelection(_stage.Selection);
+
             _selectedRows.Clear();
             _refreshSelected = null;
-            var link = _stage?.PrimaryLink;
+            var link = _rowsOf = _stage?.PrimaryLink;
             bool target = _stage != null && _stage.Primary == PoseStage.EyeTarget;
-            _selectedTitle.text = link != null ? link.Label : target ? T("ypeEyeTarget", "Eye Target") : string.Empty;
-            _selectedReset.EnableInClassList("pe-hidden", link == null);
-            if (target) AddVector(T("ypePosition", "Position"), () => Data.eyeTarget, v => Actor.MoveEyeTarget(v));
+            int limb = SelectedLimb, more = _stage != null ? _stage.Selection.Count - 1 : 0;
+            _selectedTitle.text = link != null ? link.Label + (more > 0 ? " +" + more : string.Empty) : target ? T("ypeEyeTarget", "Eye Target") : T("ypeWholeBody", "Whole Body");
+            Show(_selectedPin, limb >= 0);
+            Show(_selectedFlat, limb >= 2 && link.Bone == Humanoid.Limbs[limb].End);
+            Show(_selectedReset, !target);
+            _more.SetEnabled(!target);
+            ColorSelected();
+
+            if (Actor != null && _stage.Primary == PoseStage.Nothing) AddWhole();
+            else if (target) AddVector(T("ypePosition", "Position"), () => Data.eyeTarget, v => Actor.MoveEyeTarget(v));
             else if (link != null && !link.IsHuman)
                 AddVector(T("ypeRotation", "Rotation"), () => Signed(link.Copy.localRotation), v => Actor.Rotate(link, (link.Copy.parent.rotation * Quaternion.Euler(v)).normalized));
             else if (link != null && link.Bone == HumanBodyBones.Hips)
@@ -59,10 +181,96 @@ namespace YanK.PoseEditor
                 AddVector(T("ypeRotation", "Rotation"), () => Signed(Data.pose.bodyRotation),
                     v => Actor.Rotate(link, (Quaternion.Euler(v) * Quaternion.Inverse(Data.pose.bodyRotation) * link.Copy.rotation).normalized));
             }
-            else if (link != null)
-                foreach (int muscle in Humanoid.MusclesOf(link.Bone)) AddMuscle(muscle);
-            _picker?.MarkDirtyRepaint();
+            else if (link != null) AddMuscles(_selectedRows, link.Bone, ref _refreshSelected);
+            if (limb >= 0) AddLimbRow(limb, link.Bone);
             _refreshSelected?.Invoke();
+        }
+
+        /// <summary>All of the body with its pins: where the hips are, and which way it faces.</summary>
+        private void AddWhole()
+        {
+            // While a letter is dragged every value is for the pose the drag began on.
+            Vector3 hips = default;
+            Quaternion turn = default;
+            void Move(Func<(Vector3 to, Quaternion turn)> way)
+            {
+                if (!_stage.IsUnderWay(Actor, "body"))
+                {
+                    hips = Actor.Rig.Hips.position;
+                    turn = Data.pose.bodyRotation;
+                }
+                var (to, by) = way();
+                Actor.MoveBody(to, by);
+            }
+            AddVector(T("ypePosition", "Position"), () => Actor.Rig.Hips.position, v => Move(() => (new Vector3(v.x, v.y - hips.y, v.z), Quaternion.identity)));
+            AddVector(T("ypeRotation", "Rotation"), () => Signed(Data.pose.bodyRotation), v => Move(() => (new Vector3(hips.x, 0f, hips.z), (Quaternion.Euler(v) * Quaternion.Inverse(turn)).normalized)));
+        }
+
+        /// <summary>Both sides' dots where Symmetry makes the rows below work on both.</summary>
+        private void ColorSelected()
+        {
+            var link = _stage?.PrimaryLink;
+            int one = link != null && link.IsHuman && PoseView.Symmetry ? Humanoid.SideOf(link.Bone) : -1;
+            ColorReset(_selectedReset, one);
+            if (link == null) _selectedDots.Hide();
+            else if (!link.IsHuman) _selectedDots.Set(link.Chain?.Group != null ? PoseView.ExtraColor(link.Chain.Group.Color) : PoseView.Extra);
+            else
+            {
+                int side = Humanoid.SideOf(link.Bone);
+                _selectedDots.Set(side, side >= 0 && PoseView.Symmetry);
+            }
+        }
+
+        /// <summary>A reset is for one side also where the sliders below move both: then it has that side's colour. −1: the usual one.</summary>
+        private static void ColorReset(Button reset, int side)
+        {
+            reset.style.color = side >= 0 ? PoseColors.Of(side) : new StyleColor(StyleKeyword.Null);
+            reset.Q<PoseIcon>().MarkDirtyRepaint();
+        }
+
+        /// <summary>What a limb's bones have besides their muscles: which way the elbow or knee points, the collarbone, heel and toes.</summary>
+        private void AddLimbRow(int which, HumanBodyBones bone)
+        {
+            var limb = Humanoid.Limbs[which];
+            if (bone == limb.Upper || bone == limb.Lower)
+            {
+                if (!Actor.PointerOf(which, out _)) return;
+                var row = Wide(limb.Leg ? T("ypeKneeWay", "Knee Direction") : T("ypeElbowWay", "Elbow Direction"), -180f, 180f, 0f, NumberStyle.Degrees);
+                row.Changed += value => Actor?.SetPointing(which, value);
+                row.ResetRequested += () => Actor?.PointTo(which, PointWay.Start);
+                Ends(row);
+                _selectedRows.Add(row);
+                _refreshSelected += () =>
+                {
+                    if (Actor.PointerOf(which, out var pointer)) row.Set(Mathf.DeltaAngle(0f, pointer.Angle));
+                };
+            }
+            else if (bone == limb.End && limb.Leg)
+            {
+                var row = new PoseRow(new Label(T("ypeHeel", "Heel")), new Label(T("ypeToes", "Toes")), -45f, 60f, 0f, NumberStyle.Degrees) { tooltip = T("ypeFootRollTip", "Rolls the foot onto its heel or its toes") };
+                row.Changed += value => Actor?.SetFootRoll(which, value);
+                row.ResetRequested += () => Actor?.FlattenFoot(which);
+                Ends(row);
+                _selectedRows.Add(row);
+                _refreshSelected += () => row.Set(Actor.FootRoll(which));
+            }
+            else if (bone == limb.End)
+            {
+                var row = Wide(T("ypeShoulderFollow", "Shoulder Follows"), 0f, 1f, 0f, NumberStyle.Percent);
+                row.tooltip = T("ypeShoulderFollowTip", "How far the shoulder goes along when the hand is moved");
+                row.Changed += value => PoseView.ShouldersFollow = value;
+                row.ResetRequested += () => PoseView.ShouldersFollow = 0f;
+                _selectedRows.Add(row);
+                _refreshSelected += () => row.Set(PoseView.ShouldersFollow);
+            }
+        }
+
+        /// <summary>A row with one long name in place of its two ends.</summary>
+        private static PoseRow Wide(string text, float min, float max, float rest, NumberStyle style, bool mix = false)
+        {
+            var label = new Label(text);
+            label.AddToClassList("pe-slide__end--wide");
+            return new PoseRow(label, null, min, max, rest, style, false, mix);
         }
 
         private static Vector3 Signed(Quaternion rotation)
@@ -71,31 +279,54 @@ namespace YanK.PoseEditor
             return new Vector3(Mathf.DeltaAngle(0f, euler.x), Mathf.DeltaAngle(0f, euler.y), Mathf.DeltaAngle(0f, euler.z));
         }
 
-        private void AddMuscle(int muscle)
+        /// <summary>A row for each muscle of a bone: nodding and swinging first, twisting last.</summary>
+        private void AddMuscles(VisualElement rows, HumanBodyBones bone, ref Action refresh)
         {
-            var slider = new Slider(Muscle(muscle), -1f, 1f) { showInputField = true };
-            slider.AddToClassList("pe-slider");
-            slider.RegisterValueChangedCallback(e => Actor?.SetMuscle(muscle, e.newValue));
-            _selectedRows.Add(slider);
-            _refreshSelected += () =>
+            var muscles = new List<int>(Humanoid.MusclesOf(bone));
+            int Order(int muscle)
             {
-                // A joint can stand past its limits; the slider then reaches that far.
-                float value = (float)Math.Round(Data.pose.muscles[muscle], 2);
-                slider.SetValueWithoutNotify(Mathf.Clamp(value, slider.lowValue, slider.highValue));
-                if (value < slider.lowValue) slider.lowValue = value;
-                if (value > slider.highValue) slider.highValue = value;
-                slider.SetValueWithoutNotify(value);
+                string name = Humanoid.ShortName(muscle);
+                return name == "Twist" ? 4 : name == "Tilt" ? 3 : name == "Turn" || name == "In-Out" || name == "Left-Right" ? 2 : name == "Front-Back" ? 1 : 0;
+            }
+            muscles.Sort((a, b) => Order(a).CompareTo(Order(b)));
+            foreach (int muscle in muscles)
+            {
+                var row = MuscleRow(muscle);
+                rows.Add(row);
+                int each = muscle, sign = EndsOf(muscle).sign;
+                refresh += () => row.Set(sign * Data.pose.muscles[each]);
+            }
+        }
+
+        private PoseRow MuscleRow(int muscle)
+        {
+            var (left, right, sign) = EndsOf(muscle);
+            VisualElement End(string text, string icon) => text != null ? new Label(text) : Box("pe-slide__icon", new PoseIcon(icon, 13f));
+            // A joint can stand past its limits: the number says so, and takes it too.
+            var row = new PoseRow(End(left, "twistL"), End(right, "twistR"), -1f, 1f, 0f, NumberStyle.Plain, reach: 0.5f);
+            row.Changed += value => Actor?.SetMuscle(muscle, sign * value);
+            row.ResetRequested += () =>
+            {
+                if (Actor == null) return;
+                var parts = new PoseMask();
+                parts[muscle] = 1f;
+                Actor.Reset(parts);
             };
+            Ends(row);
+            return row;
         }
 
         private void AddVector(string label, Func<Vector3> get, Action<Vector3> set)
         {
             var field = new Vector3Field(label);
-            field.AddToClassList("pe-slider");
+            field.AddToClassList("pe-vector");
             field.RegisterValueChangedCallback(e =>
             {
                 if (Actor != null) set(e.newValue);
             });
+            // After dragging a letter, and after typing.
+            field.RegisterCallback<PointerUpEvent>(_ => _stage?.End(), TrickleDown.TrickleDown);
+            field.RegisterCallback<FocusOutEvent>(_ => _stage?.End());
             _selectedRows.Add(field);
             _refreshSelected += () =>
             {
@@ -108,34 +339,148 @@ namespace YanK.PoseEditor
 
         private static float Round(float v) => Mathf.Round(v * 1000f) / 1000f;
 
-        // ── Mirror and Reset ──
-
-        private void ShowMirrorMenu(VisualElement button)
+        private void RefreshBody()
         {
-            var menu = new GenericMenu();
-            menu.AddItem(new GUIContent(T("ypeFlipPose", "Flip Pose")), false, () => Actor?.Mirror());
-            menu.AddSeparator(string.Empty);
-            for (int side = 0; side < 2; side++)
-                foreach (var region in kSided)
-                {
-                    int from = side;
-                    var what = region;
-                    menu.AddItem(new GUIContent((from == 0 ? T("ypeLeftToRight", "Left to Right") : T("ypeRightToLeft", "Right to Left")) + "/" + Of(what)), false, () => Actor?.CopySide(from, what));
-                }
-            menu.DropDown(button.worldBound);
+            for (int limb = 0; limb < 4; limb++) _map.SetPin(limb, Data.pins[limb].on);
+            if (SelectedLimb >= 0) SetOn(_selectedPin, Data.pins[SelectedLimb].on);
+            if (_rowsOf != _stage.PrimaryLink) SelectInBody();
+            else
+            {
+                ColorSelected();
+                _refreshSelected?.Invoke();
+            }
+            RefreshMix();
+            if (_groups != null && _groups == Actor.Rig.Groups && _groups.ReadEdited(Actor.Pose)) _extras.Refresh();
         }
 
-        private void ShowResetMenu(VisualElement button)
+        // ── Mirror, reset, ground ──
+
+        private VisualElement BuildTools()
+        {
+            Button CopySide(int from)
+            {
+                var button = MakeButton(null, null, () => Actor?.CopySide(from, PoseMask.All), from == 0 ? T("ypeLeftToRight", "Left to Right") : T("ypeRightToLeft", "Right to Left"));
+                var first = Text(from == 0 ? T("ypeL", "L") : T("ypeR", "R"), "pe-side");
+                var last = Text(from == 0 ? T("ypeR", "R") : T("ypeL", "L"), "pe-side");
+                void Recolor()
+                {
+                    first.style.color = PoseColors.Of(from);
+                    last.style.color = PoseColors.Of(1 - from);
+                }
+                button.RegisterCallback<AttachToPanelEvent>(_ =>
+                {
+                    PoseColors.Changed += Recolor;
+                    Recolor();
+                });
+                button.RegisterCallback<DetachFromPanelEvent>(_ => PoseColors.Changed -= Recolor);
+                button.Add(first);
+                button.Add(new PoseIcon("toRight", 12f));
+                button.Add(last);
+                OnRight(button, () => Drop(SideMenu(from), button));
+                return button;
+            }
+
+            Button reset = null;
+            reset = MakeButton(null, T("ypeReset", "Reset"), () => Drop(ResetMenu(), reset), T("ypeResetTip", "Which part, and to which pose"));
+            reset.Add(Arrow());
+            return _toolsBlock = Block(Box("pe-tools",
+                MakeButton("symmetry", T("ypeMirror", "Mirror"), () => Actor?.Mirror(), T("ypeMirrorTip", "Turns the whole pose left to right.")),
+                CopySide(1), CopySide(0), reset,
+                MakeButton("ground", T("ypeGround", "Ground"), () => Actor?.Ground(), T("ypeGroundTip", "Puts the lower foot on the ground."))));
+        }
+
+        private static void OnRight(VisualElement element, Action clicked) => element.RegisterCallback<PointerUpEvent>(e =>
+        {
+            if (e.button != 1) return;
+            e.StopPropagation();
+            clicked();
+        });
+
+        // ── The extra bones ──
+
+        /// <summary>The list as the user left it; null: by the window's height.</summary>
+        private static bool? ExtrasWanted
+        {
+            get => EditorPrefs.HasKey(kExtrasKey) ? EditorPrefs.GetBool(kExtrasKey) : (bool?)null;
+            set => EditorPrefs.SetBool(kExtrasKey, value == true);
+        }
+
+        private VisualElement BuildExtras()
+        {
+            _extras = new ExtraList();
+            _extras.OpenChanged += open =>
+            {
+                ExtrasWanted = open;
+                // One of the two at a time.
+                if (open && _mixOpen) OpenMix(false);
+                else Page(PosePage.Body).Arrange();
+            };
+            _extras.ShownRequested += (chains, shown) => _groups?.SetShown(chains, shown);
+            _extras.OnlyRequested += group => _groups?.ShowOnly(group);
+            _extras.Picked += chains =>
+            {
+                if (Actor != null) _stage.Select(Actor, ExtraGroups.Joints(chains));
+            };
+            _extras.ViewRequested += button => Drop(ExtraViewMenu(), button);
+            _extras.MenuRequested += ExtraMenu;
+            _extrasBlock = Block(_extras);
+            _extrasBlock.AddToClassList("pe-block--extras");
+            return _extrasBlock;
+        }
+
+        private PosePageView Page(PosePage page) => _pageViews[Array.IndexOf(kPages, page)];
+
+        /// <summary>Which bones the character worked on has.</summary>
+        private void TakeBones()
+        {
+            var rig = Actor?.Rig;
+            _map.SetBones(bone => rig != null && rig[bone] != null);
+            TakeGroups(rig?.Groups);
+            TakeHands(rig);
+            TakeFace(rig);
+            RefreshMixSource();
+        }
+
+        private void TakeGroups(ExtraGroups groups)
+        {
+            if (_groups != null) _groups.Changed -= OnGroups;
+            _groups = groups;
+            if (_groups != null) _groups.Changed += OnGroups;
+            if (!IsBuilt) return;
+            if (_groups != null && Actor != null) _groups.ReadEdited(Actor.Pose);
+            _extras.SetGroups(_groups);
+            Show(_extrasBlock, _groups == null || _groups.Chains.Count > 0);
+            Page(PosePage.Body).Arrange();
+        }
+
+        private void OnGroups()
+        {
+            _extras.Refresh();
+            ColorSelected();
+            Page(PosePage.Body).Arrange();
+        }
+
+        private GenericMenu ExtraViewMenu()
         {
             var menu = new GenericMenu();
-            foreach (Region region in Enum.GetValues(typeof(Region)))
+            var show = (PoseChoice)Find("ExtraShow");
+            var worn = (PoseToggle)Find("ExtrasWorn");
+            for (int i = 0; i < show.Names.Length; i++)
             {
-                var what = region;
-                if (what == Region.Eyes && (Actor == null || !Actor.Rig.HasEyes)) continue;
-                menu.AddItem(new GUIContent(Of(what)), false, () => Actor?.Reset(what));
-                if (what == Region.All) menu.AddSeparator(string.Empty);
+                int each = i;
+                Add(menu, Item(show.Names[i]), () => show.Value = each, true, show.Value == i);
             }
-            menu.DropDown(button.worldBound);
+            menu.AddSeparator(string.Empty);
+            Add(menu, Item(worn.Label), () => worn.Value = !worn.Value, true, worn.Value);
+            Add(menu, Item(T("ypeExtraForget", "Reset Shown Bones")), () => _groups.Forget(), _groups != null && !_groups.IsForgotten);
+            return menu;
+        }
+
+        private static PoseSetting Find(string key)
+        {
+            foreach (var setting in PoseView.All)
+                if (setting.Key == key) return setting;
+            return null;
         }
     }
 }

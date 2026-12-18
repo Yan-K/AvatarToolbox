@@ -27,9 +27,13 @@ namespace YanK.PoseEditor
             Changed?.Invoke();
         }
 
+        /// <summary>Another look than the editor's, to see both without changing it; null = the editor's.</summary>
+        internal static bool? DarkLook { get; set; }
+        public static bool IsDark => DarkLook ?? EditorGUIUtility.isProSkin;
+
         private static Color Theme(uint dark, uint light)
         {
-            uint c = EditorGUIUtility.isProSkin ? dark : light;
+            uint c = IsDark ? dark : light;
             return new Color32((byte)(c >> 24), (byte)(c >> 16), (byte)(c >> 8), (byte)c);
         }
 
@@ -58,6 +62,12 @@ namespace YanK.PoseEditor
         public static Color KnobEdge => Theme(0x14161ABF, 0x33373DE6);
         public static Color Knob => Theme(0xE3E6EAFF, 0xF4F5F7FF);
         public static Color KnobHot => Color.white;
+
+        /// <summary>A slider among the window's rows: its line, the part up to the knob, the same where poses are mixed, and the mark of the middle.</summary>
+        public static Color Track => Theme(0x232323FF, 0xA6A6A6FF);
+        public static Color Fill => Theme(0x4A86C0FF, 0x3A79BBFF);
+        public static Color FillMix => Theme(0x4FAE93FF, 0x2F9377FF);
+        public static Color Tick => Theme(0x6A6A6AFF, 0x7D7D7DFF);
 
         public static Color Grid => Theme(0x343434FF, 0xDEDEDEFF);
         public static Color Cross => Theme(0x565656FF, 0xACACACFF);
