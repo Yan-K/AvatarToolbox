@@ -208,11 +208,12 @@ namespace YanK.PoseEditor
         private static readonly PoseToggle s_symmetryExtras = new PoseToggle(G.Posing, "SymmetryExtras", true, () => T("ypeSymmetryExtras", "Symmetry for Extra Bones"));
         private static readonly PoseToggle s_hipsFollow = new PoseToggle(G.Posing, "HipsFollow", true, () => T("ypeHipsFollow", "Hips Follow Knees"));
         private static readonly PoseSlider s_shouldersFollow = new PoseSlider(G.Posing, "ShouldersFollow", 100f, 0f, 100f, "%", () => T("ypeShouldersFollow", "Shoulders Follow Hands"));
+        private static readonly PoseSlider s_softness = new PoseSlider(G.Posing, "Softness", 50f, 0f, 100f, "%", () => T("ypeSoftness", "Softness"));
         private static readonly PoseToggle s_headFollows = new PoseToggle(G.Posing, "HeadFollows", false, () => T("ypeHeadFollows", "Head Follows Eyes"));
         private static readonly PoseSlider s_headFollowsBy = new PoseSlider(G.Posing, "HeadFollowsBy", 50f, 0f, 100f, "%", () => T("ypeHeadFollows", "Head Follows Eyes"));
 
         /// <summary>They change poses, not the view: <see cref="ResetAll"/> leaves them alone. The window hands them to the stage.</summary>
-        public static readonly IReadOnlyList<PoseSetting> Posing = new PoseSetting[] { s_shouldersFollow, s_hipsFollow, s_limits, s_symmetry, s_symmetryExtras, s_headFollows, s_headFollowsBy };
+        public static readonly IReadOnlyList<PoseSetting> Posing = new PoseSetting[] { s_shouldersFollow, s_hipsFollow, s_limits, s_symmetry, s_symmetryExtras, s_softness, s_headFollows, s_headFollowsBy };
         /// <summary>Those with a control in the window itself: the panel leaves them out.</summary>
         public static bool HasControl(PoseSetting setting) => setting == s_symmetry || setting == s_headFollows || setting == s_headFollowsBy || setting == s_extras || setting == s_extraAll;
 
@@ -222,6 +223,8 @@ namespace YanK.PoseEditor
         /// <summary>How far the collarbones go along with their hands, 0 … 1.</summary>
         public static float ShouldersFollow { get => s_shouldersFollow.Value / 100f; set => s_shouldersFollow.Value = value * 100f; }
         public static void ResetShouldersFollow() => s_shouldersFollow.Reset();
+        /// <summary>How softly extra bones bend when they are pulled: 0 as even as they can, 1 stiff at the root and loose at the tip.</summary>
+        public static float Softness => s_softness.Value / 100f;
         /// <summary>The head turns along with eyes that look at something. How far: <see cref="HeadFollowsBy"/>.</summary>
         public static bool HeadFollows { get => s_headFollows.Value; set => s_headFollows.Value = value; }
         public static PoseSlider HeadFollowsBy => s_headFollowsBy;
