@@ -6,8 +6,8 @@ using UnityEngine;
 
 namespace YanK.PoseEditor
 {
-    /// <summary>Where an option stands in the panel. Those from Look on are under Advanced.</summary>
-    internal enum PoseSettingGroup { View, Posing, Look, Show, Several, Dragging, Colors }
+    /// <summary>Where an option stands in the panel. Those from Show on are under Advanced.</summary>
+    internal enum PoseSettingGroup { View, Look, Posing, Show, Several, Dragging, Colors }
 
     /// <summary>
     /// One option of the Scene view, kept in EditorPrefs. <see cref="PoseView.All"/> lists them all, so a menu can be made from
@@ -31,7 +31,7 @@ namespace YanK.PoseEditor
         /// <summary>In the language chosen now.</summary>
         public string Label => _label();
         /// <summary>Not among the few that are always there.</summary>
-        public bool Advanced => Group >= PoseSettingGroup.Look;
+        public bool Advanced => Group >= PoseSettingGroup.Show;
         public abstract bool IsDefault { get; }
         public abstract void Reset();
     }
