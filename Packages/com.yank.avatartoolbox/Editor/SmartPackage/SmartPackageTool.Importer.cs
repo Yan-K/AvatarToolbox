@@ -13,9 +13,6 @@ namespace YanK
 		// --- Importer state ---
 
 		private readonly List<LoadedPackage> loadedPackages = new List<LoadedPackage>();
-		private Vector2 importerScroll;
-		// Height of the package list's scroll view; package trees draw only the rows inside it.
-		private float importerViewHeight = 400f;
 		private ConflictPolicy importerPolicy;
 		private bool importerInitialized;
 
@@ -25,6 +22,7 @@ namespace YanK
 		{
 			public string Path;
 			public string Error;
+			public string Reason;
 			public int Generation;
 			public bool Cancelled;
 		}
@@ -71,10 +69,6 @@ namespace YanK
 		// tallies and cached folder states recompute lazily when their version no longer matches.
 		private int importerCheckVersion;
 
-		// Currently highlighted row (importer only) so the user can trace a row from
-		// its left-side checkbox to its right-side conflict badge in a long list.
-		private PackageAssetNode importerHighlightNode;
-
 		private static string ProjectRoot => Directory.GetParent(Application.dataPath).FullName;
 
 		private void EnsureImporterInit()
@@ -94,160 +88,15 @@ namespace YanK
 				ImportSession.DeleteStaging(ProjectRoot, ImportSession.StagingRoot(ProjectRoot));
 		}
 
-		private void DrawImporterTab()
+		private void RemovePackage(LoadedPackage removed)
 		{
-			EnsureImporterInit();
-
-			DrawImporterToolbar();
-
-			GUILayout.Space(4);
-			BeginTreeGUI();
-
-			// The entire list area below the toolbar is a drop target at all times,
-			// whether the list is empty or already showing packages.
-			Rect listArea = EditorGUILayout.BeginVertical(GUILayout.ExpandHeight(true));
-
-			importerScroll = EditorGUILayout.BeginScrollView(importerScroll);
-			int removeIndex = -1;
-			if (loadedPackages.Count == 0)
-			{
-				DrawImporterEmptyHint();
-			}
-			else
-			{
-				for (int i = 0; i < loadedPackages.Count; i++)
-				{
-					if (DrawPackageCard(loadedPackages[i]))
-						removeIndex = i;
-				}
-			}
-			EditorGUILayout.EndScrollView();
-			if (Event.current.type == EventType.Repaint)
-			{
-				// Rows were sliced with the previous height; a resized view repaints to fill in.
-				float height = GUILayoutUtility.GetLastRect().height;
-				if (Mathf.Abs(height - importerViewHeight) >= 1f)
-				{
-					importerViewHeight = height;
-					Repaint();
-				}
-			}
-
-			EditorGUILayout.EndVertical();
-
-			HandleListAreaDrop(listArea);
-
-			if (removeIndex >= 0)
-				RemovePackage(removeIndex);
-		}
-
-		private void RemovePackage(int index)
-		{
-			LoadedPackage removed = loadedPackages[index];
-			loadedPackages.RemoveAt(index);
+			if (!loadedPackages.Remove(removed))
+				return;
 			ImportSession.DeleteStaging(ProjectRoot, removed.PayloadDirectory);
-			importerHighlightNode = null;
-			ForgetTreeRows(removed.Tree);
+			ForgetTreeStates();
 			RefreshImporterConflictPreview(false);
-		}
-
-		private void DrawImporterEmptyHint()
-		{
-			int pending = inFlightLoads.Count;
-			string label = pending > 0
-				? string.Format(L("yspLoadingPackages", "Loading {0} package(s)…"), pending)
-				: L("yspImporterDropZone", "Drag .unitypackage file(s) here");
-
-			GUILayout.FlexibleSpace();
-			GUIStyle centered = new GUIStyle(EditorStyles.centeredGreyMiniLabel)
-			{
-				fontSize = 12,
-				wordWrap = true
-			};
-			GUILayout.Label(label, centered);
-			GUILayout.FlexibleSpace();
-		}
-
-		// Accepts .unitypackage drops anywhere over the list area.
-		private void HandleListAreaDrop(Rect area)
-		{
-			Event evt = Event.current;
-			if (!area.Contains(evt.mousePosition)) return;
-
-			switch (evt.type)
-			{
-				case EventType.DragUpdated:
-					DragAndDrop.visualMode = DragAndDropVisualMode.Copy;
-					evt.Use();
-					break;
-				case EventType.DragPerform:
-					DragAndDrop.AcceptDrag();
-					List<string> dropped = new List<string>();
-					foreach (string p in DragAndDrop.paths)
-					{
-						if (!string.IsNullOrEmpty(p) && p.EndsWith(".unitypackage", System.StringComparison.OrdinalIgnoreCase))
-							dropped.Add(p);
-					}
-					QueuePackages(dropped);
-					evt.Use();
-					break;
-			}
-		}
-
-		private void DrawImporterToolbar()
-		{
-			EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
-
-			if (GUILayout.Button(L("yspAddPackage", "Add Package…"), EditorStyles.toolbarButton, GUILayout.Width(120)))
-			{
-				string startFolder = EditorPrefs.GetString(Prefs.LastImportFolder, Application.dataPath);
-				string picked = EditorUtility.OpenFilePanel(L("yspImporterPanelTitle", "Import .unitypackage"), startFolder, "unitypackage");
-				if (!string.IsNullOrEmpty(picked))
-				{
-					EditorPrefs.SetString(Prefs.LastImportFolder, Path.GetDirectoryName(picked));
-					QueuePackages(new[] { picked });
-				}
-			}
-
-			if (GUILayout.Button(L("yspClearPackages", "Clear"), EditorStyles.toolbarButton, GUILayout.Width(60)))
-			{
-				CancelPendingLoads();
-				DeleteLoadedPayloads();
-				loadedPackages.Clear();
-				importerProjectSnapshot = null;
-				importerContentUnknownPaths.Clear();
-				importerHighlightNode = null;
-				previewRequested = false;
-				previewGeneration++;
-				ForgetTreeRows();
-			}
-
-			using (new EditorGUI.DisabledScope(loadedPackages.Count == 0))
-			{
-				if (GUILayout.Button(L("yspExpandAll", "Expand All"), EditorStyles.toolbarButton, GUILayout.Width(80)))
-					SetAllPackagesExpanded(true);
-				if (GUILayout.Button(L("yspFoldAll", "Fold All"), EditorStyles.toolbarButton, GUILayout.Width(70)))
-					SetAllPackagesExpanded(false);
-			}
-
-			GUILayout.FlexibleSpace();
-
-			GUILayout.Label(L("yspConflictPolicy", "Conflict Action"), EditorStyles.miniLabel, GUILayout.Width(100));
-			ConflictPolicy newPolicy = (ConflictPolicy)EditorGUILayout.EnumPopup(importerPolicy, EditorStyles.toolbarPopup, GUILayout.Width(110));
-			if (newPolicy != importerPolicy)
-			{
-				importerPolicy = newPolicy;
-				EditorPrefs.SetInt(Prefs.ConflictPolicy, (int)importerPolicy);
-				RefreshImporterConflictPreview(false);
-			}
-
-			using (new EditorGUI.DisabledScope(loadedPackages.Count == 0 || inFlightLoads.Count > 0 || importQueued))
-			{
-				if (DrawColoredToolbarButton(L("yspImport", "Import…"), 90))
-					QueueImport();
-			}
-
-			EditorGUILayout.EndHorizontal();
+			RefreshImport();
+			SayLoads();
 		}
 
 		// Dedupes against already-loaded and in-flight packages, then kicks off a
@@ -291,6 +140,9 @@ namespace YanK
 
 			if (toLoad.Count == 0)
 				return;
+			// What failed before is told until the next packages are read.
+			if (inFlightLoads.Count == toLoad.Count)
+				readFailures.Clear();
 
 			foreach (PendingLoad pending in toLoad)
 			{
@@ -299,6 +151,8 @@ namespace YanK
 			}
 
 			HookPoll();
+			RefreshImport();
+			SayLoads();
 		}
 
 		// Shows in Unity's background tasks, where Cancel stops the read at its next block.
@@ -397,6 +251,8 @@ namespace YanK
 				{
 					Path = load.Path,
 					Error = ex.ToString(),
+					// The notice names the file; the full path is in the Console.
+					Reason = ex.Message.Replace(": " + load.Path, string.Empty),
 					Generation = load.Generation
 				});
 			}
@@ -439,8 +295,9 @@ namespace YanK
 			EditorApplication.update += PollLoadQueue;
 		}
 
-		private void OnDisable()
+		protected override void OnDisable()
 		{
+			base.OnDisable();
 			// A closed window or a script reload loses its packages, so their payloads go too.
 			CancelPendingLoads();
 			DeleteLoadedPayloads();
@@ -458,6 +315,8 @@ namespace YanK
 			dirtyTargetRefreshQueued = false;
 			importQueued = false;
 			ImportSession.ResetConflictWindowPosition();
+			readFailures.Clear();
+			SayLoads();
 		}
 
 		private void OnFocus()
@@ -489,7 +348,6 @@ namespace YanK
 
 			importerContentUnknownPaths = unknownPaths;
 			RefreshImporterConflictPreview(true);
-			Repaint();
 		}
 
 		private void QueueImport()
@@ -498,6 +356,7 @@ namespace YanK
 				return;
 			importQueued = true;
 			EditorApplication.delayCall += RunQueuedImport;
+			RefreshImportTotals();
 		}
 
 		private void RunQueuedImport()
@@ -522,11 +381,9 @@ namespace YanK
 				{
 					DeleteLoadedPayloads();
 					loadedPackages.Clear();
-					importerScroll = Vector2.zero;
-					importerHighlightNode = null;
 					importerProjectSnapshot = null;
 					importerContentUnknownPaths.Clear();
-					ForgetTreeRows();
+					ForgetTreeStates();
 				}
 				else if (importResult.Status != ImportRunStatus.NothingSelected)
 				{
@@ -539,7 +396,7 @@ namespace YanK
 			finally
 			{
 				importQueued = false;
-				Repaint();
+				RefreshImport();
 			}
 		}
 
@@ -590,7 +447,10 @@ namespace YanK
 				inFlightLoads.Remove(err.Path);
 				RemoveLoadProgress(load);
 				if (!err.Cancelled)
+				{
 					Debug.LogError("[YSP] Failed to read package:\n" + err.Path + "\n" + err.Error);
+					readFailures.Add(string.Format(L("yspReadFailed", "Could not read {0}: {1}"), Path.GetFileName(err.Path), err.Reason));
+				}
 				changed = true;
 			}
 
@@ -599,7 +459,8 @@ namespace YanK
 				SnapshotAssetProbe.SaveDirtyTargets(
 					loadedPackages, out importerContentUnknownPaths);
 				RefreshImporterConflictPreview(true);
-				Repaint();
+				RefreshImport();
+				SayLoads();
 			}
 
 			if (inFlightLoads.Count == 0 && loadedQueue.IsEmpty && loadErrorQueue.IsEmpty)
@@ -607,51 +468,6 @@ namespace YanK
 				EditorApplication.update -= PollLoadQueue;
 				pollHooked = false;
 			}
-		}
-
-		private bool DrawPackageCard(LoadedPackage pkg)
-		{
-			bool remove = false;
-
-			EnsurePackageTally(pkg);
-
-			EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-
-			string fileName = Path.GetFileName(pkg.FilePath);
-			var label = new GUIContent(string.Format("{0}   ({1} / {2})", fileName, pkg.SelectedCount, pkg.LeafCount), pkg.FilePath);
-			// Counts and ✕ sit at the right; a long name is clipped before them instead of running under them.
-			Rect header = GUILayoutUtility.GetRect(0f, RowHeight, GUILayout.ExpandWidth(true));
-			const float removeWidth = 22f;
-			if (GUI.Button(new Rect(header.xMax - removeWidth, header.y + 1f, removeWidth, RowHeight - 2f), "✕", EditorStyles.miniButton))
-				remove = true;
-			var talliesArea = new Rect(header.x, header.y, header.width - removeWidth - 4f, header.height);
-			float tallies = DrawPackageConflictTallies(pkg, talliesArea);
-			float nameWidth = Mathf.Max(0f, talliesArea.width - tallies);
-			float labelWidth = EditorGUIUtility.labelWidth;
-			// A foldout clips its label at the label width, so give it all the room left of the counts.
-			EditorGUIUtility.labelWidth = nameWidth;
-			bool expanded = EditorGUI.Foldout(new Rect(header.x, header.y, nameWidth, header.height),
-				pkg.IsExpanded, label, true, ClippedFoldout);
-			EditorGUIUtility.labelWidth = labelWidth;
-			// The header foldout now has the keys; a highlighted row must not take them.
-			if (expanded != pkg.IsExpanded)
-			{
-				pkg.IsExpanded = expanded;
-				treeKeyboardFocus = false;
-			}
-
-			if (pkg.IsExpanded && pkg.Tree != null)
-				DrawVirtualTree(pkg.Tree, pkg.ConflictByPath);
-
-			EditorGUILayout.EndVertical();
-			return remove;
-		}
-
-		private void SetAllPackagesExpanded(bool expanded)
-		{
-			for (int i = 0; i < loadedPackages.Count; i++)
-				loadedPackages[i].IsExpanded = expanded;
-			treeKeyboardFocus = false;
 		}
 
 		private void RefreshImporterConflictPreview(bool refreshProjectSnapshot)
@@ -664,7 +480,7 @@ namespace YanK
 			previewGeneration++;
 			previewDueAt = EditorApplication.timeSinceStartup + 0.08;
 			HookPreview();
-			Repaint();
+			RefreshImportValues();
 		}
 
 		private void HookPreview()
@@ -773,7 +589,7 @@ namespace YanK
 			}
 
 			importerCheckVersion++;
-			Repaint();
+			RefreshImportValues();
 		}
 
 		// Recomputes a package's conflict / selected tallies (counting only CHECKED
@@ -859,41 +675,6 @@ namespace YanK
 			node.HasCheckedBlocked = folderBlocked;
 			node.HasCheckedUpdate = folderUpdate;
 			node.HasCheckedDuplicate = folderDuplicate;
-		}
-
-		private static GUIStyle s_ClippedFoldout;
-		private static GUIStyle ClippedFoldout => s_ClippedFoldout
-			?? (s_ClippedFoldout = new GUIStyle(EditorStyles.foldout) { clipping = TextClipping.Clip });
-
-		// Always-visible counts on the card header (independent of foldout), drawn right
-		// to left; returns the width they take from the header.
-		private float DrawPackageConflictTallies(LoadedPackage pkg, Rect header)
-		{
-			float left = header.xMax;
-			if (pkg.DuplicateCount > 0)
-				left = DrawTallyBadge(string.Format(L("yspIdenticalCount", "{0} Identical"), pkg.DuplicateCount), IdenticalColor, left, header.y);
-			if (pkg.UpdateCount > 0)
-				left = DrawTallyBadge(string.Format(L("yspUpdateCount", "{0} Update"), pkg.UpdateCount), UpdateColor, left, header.y);
-			if (pkg.GuidConflictCount > 0)
-				left = DrawTallyBadge(string.Format(L("yspGuidConflictCount", "{0} GUID Conflict"), pkg.GuidConflictCount), ConflictColor, left, header.y);
-			if (pkg.PathConflictCount > 0)
-				left = DrawTallyBadge(string.Format(L("yspPathConflictCount", "{0} Path Taken"), pkg.PathConflictCount), ConflictColor, left, header.y);
-			if (pkg.BlockedCount > 0)
-				left = DrawTallyBadge(string.Format(L("yspBlockedCount", "{0} Blocked"), pkg.BlockedCount), ConflictColor, left, header.y);
-			return header.xMax - left;
-		}
-
-		private static float DrawTallyBadge(string label, Color background, float right, float y)
-		{
-			var content = new GUIContent(label);
-			float width = EditorStyles.miniLabel.CalcSize(content).x + 12f;
-			var rect = new Rect(right - width, y + (RowHeight - 16f) * 0.5f, width, 16f);
-			if (Event.current.type == EventType.Repaint)
-			{
-				EditorGUI.DrawRect(rect, background);
-				GUI.Label(rect, content, EditorStyles.whiteMiniLabel);
-			}
-			return rect.x - 3f;
 		}
 	}
 }

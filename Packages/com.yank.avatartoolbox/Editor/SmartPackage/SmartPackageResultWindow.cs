@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace YanK
 {
@@ -15,7 +16,6 @@ namespace YanK
 		[SerializeField] private List<string> failedPaths = new List<string>();
 		[SerializeField] private List<string> failedReasons = new List<string>();
 		[SerializeField] private List<string> importedPaths = new List<string>();
-		private Vector2 scroll;
 
 		public static void Show(ImportRunResult result)
 		{
@@ -28,7 +28,6 @@ namespace YanK
 				window.failedReasons.Add(failure.Reason ?? string.Empty);
 			}
 			window.importedPaths.AddRange(result.ImportedPaths);
-			window.titleContent = new GUIContent(L("yspResultTitle", "Import Results"));
 			window.minSize = new Vector2(440f, 280f);
 			Rect main = EditorGUIUtility.GetMainWindowPosition();
 			window.position = new Rect(main.x + (main.width - 560f) * 0.5f, main.y + (main.height - 360f) * 0.5f, 560f, 360f);
@@ -40,37 +39,67 @@ namespace YanK
 			return YanKLocalization.L(key, defaultValue);
 		}
 
-		private void OnGUI()
+		private void OnEnable()
 		{
-			if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape)
-			{
-				Event.current.Use();
-				Close();
-				GUIUtility.ExitGUI();
-			}
+			YanKLocalization.LanguageChanged += Build;
+		}
 
-			GUILayout.Label(imported > 0 ? L("yspResultPartly", "Partly imported") : L("yspResultFailed", "Import failed"),
-				EditorStyles.boldLabel);
-			GUILayout.Label(string.Format(L("yspResultCounts", "Imported: {0}  Skipped: {1}  Failed: {2}"),
-				imported, skipped, failedPaths.Count));
+		private void OnDisable()
+		{
+			YanKLocalization.LanguageChanged -= Build;
+		}
 
-			scroll = EditorGUILayout.BeginScrollView(scroll);
-			for (int i = 0; i < failedPaths.Count; i++)
-			{
-				EditorGUILayout.SelectableLabel(failedPaths[i], GUILayout.Height(EditorGUIUtility.singleLineHeight));
-				if (i < failedReasons.Count && !string.IsNullOrEmpty(failedReasons[i]))
-					GUILayout.Label(failedReasons[i], EditorStyles.wordWrappedMiniLabel);
-			}
-			EditorGUILayout.EndScrollView();
+		private void CreateGUI()
+		{
+			Build();
+		}
 
-			using (new EditorGUILayout.HorizontalScope())
-			{
-				GUILayout.FlexibleSpace();
-				if (importedPaths.Count > 0 && GUILayout.Button(L("yspShowInProject", "Show in Project")))
-					ShowInProject();
-				if (GUILayout.Button(L("yspClose", "Close")))
-					Close();
-			}
+		private void Build()
+		{
+			titleContent = new GUIContent(L("yspResultTitle", "Import Results"));
+			var frame = new VisualElement();
+			YanKUI.Style(frame);
+			YanKUI.AddSheet(frame, SmartPackageTool.StyleSheetGuid);
+			// With nothing in focus, keys only reach the top of the panel.
+			frame.RegisterCallback<AttachToPanelEvent>(e =>
+				e.destinationPanel.visualTree.RegisterCallback<KeyDownEvent>(OnKey, TrickleDown.TrickleDown));
+
+			Label counts = YanKUI.Text(string.Format(L("yspResultCounts", "Imported: {0}  Skipped: {1}  Failed: {2}"),
+				imported, skipped, failedPaths.Count), "yk-name");
+			counts.AddToClassList("yk-dim");
+			frame.Add(YanKUI.Head(YanKUI.Line(
+				YanKUI.Text(imported > 0 ? L("yspResultPartly", "Partly imported") : L("yspResultFailed", "Import failed"), "sp-result"),
+				counts)));
+			frame.Add(YanKUI.Box("yk-pages", YanKUI.List(failedPaths, 50f, MakeFailure, BindFailure)));
+			frame.Add(YanKUI.Foot(
+				importedPaths.Count > 0 ? YanKUI.Button(null, L("yspShowInProject", "Show in Project"), ShowInProject) : null,
+				YanKUI.Space(),
+				YanKUI.Primary(null, L("yspClose", "Close"), Close)));
+
+			rootVisualElement.Clear();
+			rootVisualElement.Add(frame);
+		}
+
+		private void OnKey(KeyDownEvent e)
+		{
+			if (e.keyCode != KeyCode.Escape) return;
+			e.StopPropagation();
+			Close();
+		}
+
+		private static VisualElement MakeFailure()
+		{
+			Label path = YanKUI.Text(null, "sp-failure__path"), reason = YanKUI.Text(null, "sp-failure__reason");
+			path.selection.isSelectable = reason.selection.isSelectable = true;
+			return YanKUI.Box("sp-failure", path, reason);
+		}
+
+		private void BindFailure(VisualElement row, int index)
+		{
+			string reason = index < failedReasons.Count ? failedReasons[index] : string.Empty;
+			((Label)row[0]).text = failedPaths[index];
+			((Label)row[1]).text = reason;
+			row.tooltip = failedPaths[index] + "\n" + reason;
 		}
 
 		// Highlights the deepest folder holding everything imported, or else each top-level item.
