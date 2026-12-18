@@ -7,73 +7,73 @@ using UnityEngine.Rendering;
 
 namespace YanK.MaterialConverter
 {
-    // ───────────────────────── 1. 屬性存取層 ─────────────────────────
+    // ───────────────────────── 1. Property access ─────────────────────────
 
-    /// <summary>數值存在材質裡的編碼。Auto = 看屬性旗標（絕大多數）；其他三個只給 shader 自己又換算一次的例外（規格 2.1）。</summary>
+    /// <summary>How a number is stored in the material. Auto = by the flags of the property (nearly always); the other three are only for the exceptions where the shader itself converts once more (model.md §2.1).</summary>
     internal enum ValueEncoding { Auto, Linear, Srgb, Pow22 }
 
-    /// <summary>所有讀寫器唯一的材質出入口。色彩空間換算只發生在這裡：讀出來一律是線性、寫進去一律給線性。
-    /// 兩種實作：一般材質（Material API，材質變體拿到的是實際值）；shader 遺失（SerializedObject 的 m_SavedProperties，變體沿 m_Parent 由上往下疊）。</summary>
+    /// <summary>The only way all readers and writers get to a material. Color space is converted only here: what you read is always linear, what you write is always given as linear.
+    /// Two implementations: normal material (Material API, a material variant gives its effective values); shader gone (m_SavedProperties through SerializedObject, a variant is stacked from the top down along m_Parent).</summary>
     internal interface IMaterialAccess
     {
-        // ── 材質本身 ──
-        Material Material { get; }                                 // 原本的資產，來源時唯讀。shader 遺失時也不是 null，但 GetFloat、HasProperty 都讀不到，一律用下面的方法
-        string ShaderName { get; }                                 // shader 遺失時是 null（檔案裡只存 GUID）
-        string ShaderGuid { get; }                                 // 從 .mat 文字取，遺失時也有；記憶體裡的材質是 null
-        long ShaderFileId { get; }                                 // 內建 shader 靠它區分
+        // ── The material itself ──
+        Material Material { get; }                                 // the original asset, read-only when it is the source. Not null when the shader is gone either, but then GetFloat and HasProperty read nothing; always use the methods below
+        string ShaderName { get; }                                 // null when the shader is gone (the file only stores the GUID)
+        string ShaderGuid { get; }                                 // taken from the text of the .mat, also there when the shader is gone; null for a material in memory
+        long ShaderFileId { get; }                                 // tells built-in shaders apart
         BrokenKind Broken { get; }
-        IMaterialAccess Saved { get; }                             // 同一個材質，改成只看存檔的值、不管 shader 有沒有宣告。給鎖定的 Poiyomi 用；其他家族用了會讀到別的 shader 留下的值
+        IMaterialAccess Saved { get; }                             // the same material, but only looks at the saved values, no matter if the shader declares them. For locked Poiyomi; other families would read values that other shaders left behind
 
-        // ── 讀 ──
-        bool Has(string property);                                 // 目前的 shader 有沒有宣告；shader 遺失和 Saved 時 = 存檔裡有沒有
-        bool IsDefault(string property);                           // 和 shader 預設值相同；shader 遺失時一律 false
-        bool Keyword(string keyword);                              // 有效和無效的都算
+        // ── Reading ──
+        bool Has(string property);                                 // whether the current shader declares it; when the shader is gone and with Saved = whether it is in the file
+        bool IsDefault(string property);                           // same as the shader's default; always false when the shader is gone
+        bool Keyword(string keyword);                              // valid and invalid ones both count
         float GetFloat(string property, float fallback, ValueEncoding encoding = ValueEncoding.Auto);
-        int GetInt(string property, int fallback);                 // Float、Integer 都能讀
+        int GetInt(string property, int fallback);                 // reads both Float and Integer
         Vector4 GetVector(string property, Vector4 fallback);
-        ColorValue GetColor(string property, ColorValue fallback, out float alpha, ValueEncoding encoding = ValueEncoding.Auto);   // fallback 給線性值
-        TexInput GetTexture(string property, TexRole role, UvBase uvBase, bool usesOwnTiling = true);  // 沒有貼圖回傳 null
-        string GetTag(string tag);                                 // 材質自己的 override tag；沒有設 = null
-        int RawQueue { get; }                                      // 存檔的值，−1 = 跟 shader
-        int RenderQueue { get; }                                   // 實際的值；shader 遺失又是 −1 時回傳 −1（queueOffset 當 0）
+        ColorValue GetColor(string property, ColorValue fallback, out float alpha, ValueEncoding encoding = ValueEncoding.Auto);   // fallback is given as a linear value
+        TexInput GetTexture(string property, TexRole role, UvBase uvBase, bool usesOwnTiling = true);  // returns null when there is no texture
+        string GetTag(string tag);                                 // the material's own override tag; not set = null
+        int RawQueue { get; }                                      // the saved value, −1 = the shader's
+        int RenderQueue { get; }                                   // the effective value; returns −1 when the shader is gone and it is −1 (queueOffset counts as 0)
         bool PassEnabled(string lightMode);
-        NativeBag CaptureNative(string compatKey);                 // 整包原始屬性。只收目前 shader 宣告的；shader 遺失時收存檔的全部
+        NativeBag CaptureNative(string compatKey);                 // the whole bag of original properties. Only those the current shader declares; everything in the file when the shader is gone
 
-        // ── 寫 ──
+        // ── Writing ──
         void SetFloat(string property, float linear, ValueEncoding encoding = ValueEncoding.Auto);
-        void SetInt(string property, int value);                   // 依宣告選 SetInteger 或 SetFloat
+        void SetInt(string property, int value);                   // picks SetInteger or SetFloat by the declaration
         void SetVector(string property, Vector4 value);
         void SetColor(string property, ColorValue linear, float alpha, ValueEncoding encoding = ValueEncoding.Auto);
-        void SetTexture(string property, TexInput tex);            // null = 清掉。只寫貼圖，不寫 ST
-        void SetBaked(string property, Texture texture);           // 烘好的圖（BakeHandle.Texture）
+        void SetTexture(string property, TexInput tex);            // null = clears it. Only writes the texture, not the ST
+        void SetBaked(string property, Texture texture);           // a baked texture (BakeHandle.Texture)
         void SetTiling(string property, Vector2 tiling, Vector2 offset);
         void SetKeyword(string keyword, bool on);
         void SetPass(string lightMode, bool enabled);
         void SetTag(string tag, string value);
-        void SetQueue(int queue);                                  // −1 = 跟 shader
-        bool SetNative(NativeProp prop);                           // 原樣搬，兩邊旗標不同時換算；目前 shader 沒有宣告這個名稱就不寫，回傳 false
+        void SetQueue(int queue);                                  // −1 = the shader's
+        bool SetNative(NativeProp prop);                           // moved over as it is, converted when the flags of the two sides differ; when the current shader does not declare this name, writes nothing and returns false
     }
 
-    // ───────────────────────── 2. 管線 ─────────────────────────
+    // ───────────────────────── 2. Pipeline ─────────────────────────
 
-    /// <summary>專案現在的管線。只用型別名稱和 GUID 判斷，不 reference URP、HDRP。</summary>
+    /// <summary>The project's current pipeline. Judged only by type names and GUIDs, without a reference to URP or HDRP.</summary>
     internal static class ActivePipeline
     {
         const string UrpLit = "933532a4fcc9baf4fa0491de14d08ed7", HdrpLit = "6e4ae4064600d784cac1e41a9e6f2e59";
 
-        /// <summary>實際在用的一個管線（畫質等級優先）。None = 自訂的管線，什麼目標都不能選。</summary>
+        /// <summary>The one pipeline that is really in use (the quality level comes first). None = a custom pipeline, no target can be chosen.</summary>
         public static PipelineMask Current => Of(GraphicsSettings.currentRenderPipeline);
 
-        /// <summary>不同畫質等級用了不同的管線，要警告。</summary>
+        /// <summary>Different quality levels use different pipelines, this needs a warning.</summary>
         public static bool IsMixed => Enumerable.Range(0, QualitySettings.names.Length)
             .Select(i => { var own = QualitySettings.GetRenderPipelineAssetAt(i); return Of(own != null ? own : GraphicsSettings.defaultRenderPipeline); })
             .Distinct().Count() > 1;
 
-        /// <summary>套件有沒有裝，和有沒有啟用無關。</summary>
+        /// <summary>Whether the package is installed, no matter if it is active.</summary>
         public static bool IsInstalled(PipelineMask pipeline) =>
             pipeline == PipelineMask.BuiltIn || !string.IsNullOrEmpty(LitPath(pipeline));
 
-        /// <summary>URP 主版號；0 = 沒有裝。</summary>
+        /// <summary>Major version of URP; 0 = not installed.</summary>
         public static int UrpMajor
         {
             get
@@ -95,38 +95,38 @@ namespace YanK.MaterialConverter
         }
     }
 
-    // ───────────────────────── 3. 家族 ─────────────────────────
+    // ───────────────────────── 3. Families ─────────────────────────
 
-    /// <summary>目標選單的組。</summary>
+    /// <summary>Groups of the target menu.</summary>
     internal enum FamilyGroup { Toon, General }
 
-    /// <summary>Ready = 讀寫都有；ReadOnly = 只能當來源；Planned = 只認得出名字，還沒做。只有 Ready 會出現在目標選單。</summary>
+    /// <summary>Ready = reads and writes; ReadOnly = only as a source; Planned = only the name is recognized, not done yet. Only Ready shows up in the target menu.</summary>
     internal enum FamilyState { Planned, ReadOnly, Ready }
 
-    /// <summary>一個變體現在能不能當目標。對應的介面文字在規格 3。</summary>
+    /// <summary>Whether a variant can be the target right now. The UI texts for these are in model.md §3.</summary>
     internal enum VariantStatus { Ready, ReadOnly, NotInstalled, WrongPipeline, UrpTooOld }
 
-    /// <summary>來源能不能轉。Planned 和 Unknown 在介面上都是「不支援」，不能勾選；差別是 Planned 寫得出家族名稱。</summary>
+    /// <summary>Whether a source can be converted. In the UI Planned and Unknown are both "not supported" and cannot be ticked; the difference is that Planned can name the family.</summary>
     internal enum SourceSupport { Supported, Planned, Unknown }
 
-    /// <summary>家族裡的一個 shader。目標選單、GUID 辨識、載入都用這一份資料。</summary>
+    /// <summary>One shader of a family. The target menu, recognizing by GUID and loading all use this data.</summary>
     internal sealed class VariantInfo
     {
-        public string id;                                          // 變體代號，例如 "lts_cutout_o"；同家族裡不重複
-        public string displayName;                                 // 選單第二層的名稱；null = 不列（由 PickShader 選，或只用來辨識）
-        public string menuName;                                    // 選單第一層要換的名稱，例如 "lilToon Variants"；null = 用家族的
+        public string id;                                          // variant code, for example "lts_cutout_o"; unique in the family
+        public string displayName;                                 // name on the second level of the menu; null = not listed (PickShader chooses it, or it is only for recognizing)
+        public string menuName;                                    // another name for the first level of the menu, for example "lilToon Variants"; null = the family's
         public string shaderGuid;
-        public long shaderFileId;                                  // 0 = 不比對；內建 shader 一定要填
-        public string shaderName;                                  // 內建 shader、或 GUID 找不到時用名稱找
-        public string compatKey;                                   // 快速路徑的鑰匙（規格 2.8）；null = 不能走
-        public PipelineMask pipelines = PipelineMask.BuiltIn;      // 這個 shader 能用的管線
-        public int minUrpMajor;                                    // 0 = 不限
-        public bool canWrite = true;                               // false = 只能當來源（Legacy、Mobile）
-        public bool isFakeShadow;                                  // lilToon 的 Fake Shadow：只能在同家族裡轉；轉到別家時流程保留或移除那個 slot
+        public long shaderFileId;                                  // 0 = not compared; always has to be filled in for built-in shaders
+        public string shaderName;                                  // for built-in shaders, or to find it by name when the GUID is not found
+        public string compatKey;                                   // key for the fast path (model.md §2.8); null = cannot take it
+        public PipelineMask pipelines = PipelineMask.BuiltIn;      // the pipelines this shader works in
+        public int minUrpMajor;                                    // 0 = no limit
+        public bool canWrite = true;                               // false = only as a source (Legacy, Mobile)
+        public bool isFakeShadow;                                  // lilToon's Fake Shadow: can only be converted within the family; when converting to another family, the conversion keeps or removes that slot
 
         const string BuiltInGuid = "0000000000000000f000000000000000";
 
-        /// <summary>找不到回傳 null。</summary>
+        /// <summary>Returns null when it is not found.</summary>
         public Shader Load()
         {
             string path = string.IsNullOrEmpty(shaderGuid) || shaderGuid == BuiltInGuid ? null : AssetDatabase.GUIDToAssetPath(shaderGuid);
@@ -134,7 +134,7 @@ namespace YanK.MaterialConverter
             return shader != null || string.IsNullOrEmpty(shaderName) ? shader : Shader.Find(shaderName);
         }
 
-        /// <summary>會載入 shader。選單打開時算一次，專案或管線改變時重算，不要每次重畫都問。</summary>
+        /// <summary>Loads the shader. Work it out once when the menu opens and again when the project or the pipeline changes, do not ask on every repaint.</summary>
         public VariantStatus Status
         {
             get
@@ -150,86 +150,86 @@ namespace YanK.MaterialConverter
 
     internal sealed class DetectResult
     {
-        public SourceSupport support;                              // 由 ShaderFamilies 填，家族不用管
-        public string familyId;                                    // ShaderFamily.Id，由 ShaderFamilies 填；null = 沒有人認得
-        public string variant;                                     // VariantInfo.id；null = 沒有分
-        public string compatKey;                                   // 快速路徑的鑰匙；null = 不能走
-        public float confidence = 1f;                              // 1 = 用 GUID 或完整名稱認出；低於 1 = 猜的（q11 §1.3）
-        public string evidence;                                    // 依據的代號，抄進 SourceInfo.evidence
-        public string originalShader;                              // 鎖定材質原本的 shader 名稱，抄進 SourceInfo.shaderName 並設 locked；null = 沒有鎖定
+        public SourceSupport support;                              // filled in by ShaderFamilies, not the family's business
+        public string familyId;                                    // ShaderFamily.Id, filled in by ShaderFamilies; null = nobody recognizes it
+        public string variant;                                     // VariantInfo.id; null = no distinction
+        public string compatKey;                                   // key for the fast path; null = cannot take it
+        public float confidence = 1f;                              // 1 = recognized by GUID or full name; below 1 = guessed (q11 §1.3)
+        public string evidence;                                    // code for what it is based on, copied to SourceInfo.evidence
+        public string originalShader;                              // original shader name of a locked material, copied to SourceInfo.shaderName, and locked is set; null = not locked
     }
 
     internal sealed class ReadResult
     {
-        public MaterialModel model;                                // 呼叫 Read 前已經建好，source、native 也填好了
+        public MaterialModel model;                                // already made before Read is called, with source and native filled in
         public List<ReportEntry> report = new List<ReportEntry>();
     }
 
     internal sealed class WriteResult
     {
         public List<ReportEntry> report = new List<ReportEntry>();
-        public List<BakeRequest> bakes = new List<BakeRequest>();  // 需要的貼圖；烘完後依清單順序呼叫每一個的 apply
-        public Action<IMaterialAccess> finish;                     // 全部 apply 之後才做的事（keyword、pass、官方驗證函式、queue）；null = 沒有
+        public List<BakeRequest> bakes = new List<BakeRequest>();  // the textures it needs; after baking, apply of each one is called in list order
+        public Action<IMaterialAccess> finish;                     // what is only done after every apply (keywords, passes, official validation functions, queue); null = nothing
     }
 
-    /// <summary>Render Mode。SameAsSource 以外 = 強制用那種，Render Queue、ZWrite、Blend 由模式決定，不看 CopyState。</summary>
+    /// <summary>Render Mode. All but SameAsSource = forces that mode; Render Queue, ZWrite and Blend are then decided by the mode, not by CopyState.</summary>
     internal enum RenderModeChoice { SameAsSource, Opaque, Cutout, Transparent }
 
-    /// <summary>Copy from Source。沒勾的項目用目標自己的標準值。</summary>
+    /// <summary>Copy from Source. Items that are not ticked use the target's own standard values.</summary>
     [Flags]
     internal enum CopyState
     {
         None = 0,
         Cull = 1,
         RenderQueue = 2,
-        Stencil = 4,       // 含描邊的
+        Stencil = 4,       // includes the outline's
         ZWrite = 8,
-        Blend = 16,        // 含 alpha 的混合、混合方式、Alpha To Mask
+        Blend = 16,        // includes the blending of alpha, the blend operation, Alpha To Mask
         All = Cull | RenderQueue | Stencil | ZWrite | Blend
     }
 
-    /// <summary>Textures to Create。每一種包含哪些 BakeJobs 方法在規格 2.9。</summary>
+    /// <summary>Textures to Create. Which BakeJobs methods belong to each kind is in model.md §2.9.</summary>
     [Flags]
     internal enum BakeKinds
     {
         None = 0,
-        MainColor = 1,     // 顏色、調色、細節、圖層、tiling、描邊顏色
+        MainColor = 1,     // color, color adjustment, detail, layers, tiling, outline color
         Normal = 2,
-        Shadow = 4,        // 陰影色、ramp、.scgradients、推邊界的圖、SDF
+        Shadow = 4,        // shadow color, ramp, .scgradients, textures that push the border, SDF
         Emission = 8,
         MatCap = 16,
-        Masks = 32,        // 透明遮罩、各效果的遮罩、金屬／光滑／AO 打包
+        Masks = 32,        // transparency mask, masks of the effects, metallic / smoothness / AO packing
         All = MainColor | Normal | Shadow | Emission | MatCap | Masks
     }
 
-    /// <summary>使用者在設定頁的選擇（ui.md §8）。會改變結果的自動處理都要在這裡有開關。關掉時誰要做什麼在規格 0.4。</summary>
+    /// <summary>What the user chose on the settings page (ui.md §8). Everything automatic that changes the result has to have a switch here. Who has to do what when one is off is in model.md §0.4.</summary>
     internal sealed class WriteOptions
     {
-        public string variant;                                     // 使用者在選單指定的 VariantInfo.id；null = 沒有指定。只有 PickShader 看它，Write 用 PickShader 給的
+        public string variant;                                     // VariantInfo.id the user chose in the menu; null = none chosen. Only PickShader looks at it, Write uses the one PickShader gives
 
-        // ── RenderOptions.Apply 先改好模型，writer 不用看 ──
+        // ── RenderOptions.Apply changes the model for these first, writers do not look at them ──
         public RenderModeChoice renderMode = RenderModeChoice.SameAsSource;
         public CopyState copy = CopyState.All;
 
-        // ── writer 要看，一律用 CanBake 問 ──
-        public bool allowBake = true;                              // Create Textures。false = 一張都不產生，bakeKinds 全部無效
+        // ── Writers look at these, always ask with CanBake ──
+        public bool allowBake = true;                              // Create Textures. false = makes no texture at all, bakeKinds has no effect
         public BakeKinds bakeKinds = BakeKinds.All;
-        public bool avatarSafeLight;                               // false = 照來源；true = 來源沒有亮度上下限時，writer 補自己家族的安全值並關掉頂點光
-        public Dictionary<string, bool> toggles = new Dictionary<string, bool>();  // 家族自己的開關，介面每次填完整；沒列 = false。例如 "vrc.toonlit.bakeShade"
+        public bool avatarSafeLight;                               // false = as in the source; true = when the source has no lower and upper limit for brightness, the writer fills in the safe values of its own family and switches off vertex lights
+        public Dictionary<string, bool> toggles = new Dictionary<string, bool>();  // the family's own switches, the UI fills in all of them every time; not listed = false. For example "vrc.toonlit.bakeShade"
 
-        // ── 流程處理，writer 不用看 ──
-        public bool removeFakeShadowSlots;                         // 從換了材質的 renderer 移除 Fake Shadow 的 slot；目標是同一個家族（lilToon）時無效
+        // ── Handled by the conversion, writers do not look at these ──
+        public bool removeFakeShadowSlots;                         // removes the Fake Shadow slots from renderers that got new materials; no effect when the target is the same family (lilToon)
 
         public bool CanBake(BakeKinds kind) => allowBake && (bakeKinds & kind) != 0;
         public bool Toggle(string key) => toggles.TryGetValue(key, out bool on) && on;
-        /// <summary>render state 全部照來源。false 時不能走快速路徑，因為它會原樣搬過去。</summary>
+        /// <summary>All render state is as in the source. When false, the fast path cannot be taken, because it moves everything over as it is.</summary>
         public bool KeepsRenderState => renderMode == RenderModeChoice.SameAsSource && copy == CopyState.All;
     }
 
-    /// <summary>把 Render Mode 和 Copy from Source 套到模型上。所有家族共用，writer 和 PickShader 只看模型。</summary>
+    /// <summary>Applies Render Mode and Copy from Source to the model. Shared by all families, writers and PickShader only look at the model.</summary>
     internal static class RenderOptions
     {
-        /// <summary>Read 之後、PickShader 之前呼叫一次。會直接改這次讀出來的模型。</summary>
+        /// <summary>Called once after Read and before PickShader. Directly changes the model that was just read.</summary>
         public static void Apply(MaterialModel model, WriteOptions options)
         {
             var s = model.surface; var copy = options.copy;
@@ -262,21 +262,21 @@ namespace YanK.MaterialConverter
         }
     }
 
-    /// <summary>一個 shader 家族。ShaderFamilies 用 TypeCache 找到所有子類別，所以要有無參數建構子，也不可以存狀態。</summary>
+    /// <summary>One shader family. ShaderFamilies finds all subclasses with TypeCache, so it needs a constructor without parameters and must not keep state.</summary>
     internal abstract class ShaderFamily
     {
-        // ── 資料 ──
-        public abstract string Id { get; }                         // 固定代號，例如 "liltoon"。存進對應檔和 History，不可以改
-        public abstract string DisplayName { get; }                // 清單上的短名。產品名稱，不翻譯
-        public virtual string MenuName => DisplayName;             // 選單第一層。兩個家族相同就放在一起（例："VRChat Mobile"）
+        // ── Data ──
+        public abstract string Id { get; }                         // fixed code, for example "liltoon". Saved in mapping files and History, must not change
+        public abstract string DisplayName { get; }                // short name in the list. A product name, not translated
+        public virtual string MenuName => DisplayName;             // first level of the menu. Two families with the same one are put together (example: "VRChat Mobile")
         public abstract FamilyGroup Group { get; }
-        public virtual int Order => 0;                             // 同一組裡由小到大
+        public virtual int Order => 0;                             // from low to high within a group
         public virtual FamilyState State => FamilyState.Ready;
-        public abstract IReadOnlyList<VariantInfo> Variants();     // 固定的清單，包含沒安裝的；能不能用問 VariantInfo.Status
+        public abstract IReadOnlyList<VariantInfo> Variants();     // a fixed list, includes what is not installed; ask VariantInfo.Status whether it can be used
         public VariantInfo Variant(string id) => Variants().FirstOrDefault(v => v.id == id);
 
-        // ── 認出來源 ──
-        /// <summary>只用 GUID 和 fileID，不載入任何東西，給清單的文字掃描用。不是自己的回傳 null。鎖定材質請拿 tag OriginalShaderGUID 來問。GUID 很多的家族可以改成查表。</summary>
+        // ── Recognizing the source ──
+        /// <summary>Only uses GUID and fileID and loads nothing, for the text scan of the list. Returns null when it is not its own. For a locked material, ask with the tag OriginalShaderGUID. Families with many GUIDs can use a lookup table instead.</summary>
         public virtual DetectResult MatchGuid(string guid, long fileId)
         {
             if (string.IsNullOrEmpty(guid)) return null;
@@ -285,28 +285,28 @@ namespace YanK.MaterialConverter
                     return new DetectResult { variant = v.id, compatKey = v.compatKey, evidence = "guid" };
             return null;
         }
-        /// <summary>完整辨識：GUID → tag → 名稱 → 屬性指紋（q11 §1.3）。不是自己的回傳 null。</summary>
+        /// <summary>Full check: GUID → tag → name → property fingerprint (q11 §1.3). Returns null when it is not its own.</summary>
         public virtual DetectResult Detect(IMaterialAccess source) => MatchGuid(source.ShaderGuid, source.ShaderFileId);
 
-        /// <summary>屬性沒有 shader 可以查旗標時用（shader 遺失、Saved）。只要列 [HDR]、[Gamma] 的；其他回傳 None，Color 會照一般規則換算。</summary>
+        /// <summary>Used when a property has no shader to look up its flags in (shader gone, Saved). Only list those with [HDR] or [Gamma]; return None for the others, Color is converted by the normal rule.</summary>
         public virtual ShaderPropertyFlags SavedFlags(string property) => ShaderPropertyFlags.None;
 
-        // ── 讀 ──
-        /// <summary>把自己支援的欄位全部填好，可以整個蓋掉通用對應的結果，也不可以依賴它（第一階段沒有通用對應）。</summary>
+        // ── Reading ──
+        /// <summary>Fills in all the fields it supports. Can overwrite the whole result of the generic mapping, and must not rely on it (there is no generic mapping in phase 1).</summary>
         public abstract void Read(IMaterialAccess source, DetectResult detected, ReadResult result);
 
-        // ── 寫 ──
-        /// <summary>決定用哪個 shader，一定在 Write、WriteNative 之前呼叫。options.variant 有值就限制在那一個，可以回傳更細的（選單選 lilSSAO，回傳 lilSSAO 的裁切加描邊）；
-        /// null 就從一般版開始。表面模式、描邊、毛、折射都照模型選。
-        /// model.native 是自己家族的時候，可以再看 model.source.variant，保留模型分不出來的差別（曲面細分、兩次透明）。
-        /// 找不到 shader 回傳 null，這個材質算失敗，不會呼叫 Write。</summary>
+        // ── Writing ──
+        /// <summary>Decides which shader to use, always called before Write and WriteNative. When options.variant has a value, it is limited to that one, but can return a more specific one (the menu says lilSSAO, it returns lilSSAO with cutout and outline);
+        /// with null it starts from the normal version. Surface mode, outline, fur and refraction are all chosen by the model.
+        /// When model.native is of its own family, it can also look at model.source.variant to keep differences the model does not show (tessellation, two-pass transparent).
+        /// Returns null when the shader is not found; the material then counts as failed and Write is not called.</summary>
         public abstract Shader PickShader(MaterialModel model, WriteOptions options, out string variant);
-        /// <summary>target 是用 PickShader 的 shader 新建的材質，全部是預設值。variant 是 PickShader 給的，不會是 null。不可以讀 model.native。</summary>
+        /// <summary>target is a new material made with the shader from PickShader, everything is at its default. variant is the one PickShader gave, never null. Must not read model.native.</summary>
         public abstract void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result);
         public abstract TargetCaps Caps(string variant);
 
-        /// <summary>同家族快速路徑。有 native、而且 options.KeepsRenderState 就會先呼叫，由家族自己判斷 key 能不能用。回傳 true = 寫完了，不再呼叫 Write；false = 走模型，這時不可以已經寫了任何東西。
-        /// 預設：key 和目標變體的相同，就把屬性、keyword、pass、tag、queue 逐個搬過去。要另外跑 keyword 函式的家族，覆寫後先呼叫 base 再設 result.finish。</summary>
+        /// <summary>Fast path within a family. Called first when there is native and options.KeepsRenderState, the family itself decides whether the key can be used. Returns true = all written, Write is not called; false = goes through the model, and nothing must have been written by then.
+        /// Default: when the key is the same as the one of the target variant, moves properties, keywords, passes, tags and queue over one by one. Families that also have to run a keyword function override it, call base first and then set result.finish.</summary>
         public virtual bool WriteNative(NativeBag native, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)
         {
             string key = Variant(variant)?.compatKey;
@@ -325,7 +325,7 @@ namespace YanK.MaterialConverter
         }
     }
 
-    /// <summary>還沒做的家族。只要填資料，就認得出來源、寫得出名字；不會出現在目標選單。做好時把基底類別換成 ShaderFamily。</summary>
+    /// <summary>A family that is not done yet. Filling in the data is enough to recognize the source and give its name; it does not show up in the target menu. When it is done, change the base class to ShaderFamily.</summary>
     internal abstract class PlannedFamily : ShaderFamily
     {
         public sealed override FamilyState State => FamilyState.Planned;
@@ -335,25 +335,25 @@ namespace YanK.MaterialConverter
         public sealed override TargetCaps Caps(string variant) => new TargetCaps();
     }
 
-    /// <summary>全部家族的清單，不用登記：新增子類別就會出現。</summary>
+    /// <summary>The list of all families, nothing to register: a new subclass shows up by itself.</summary>
     internal static class ShaderFamilies
     {
         static List<ShaderFamily> s_all;
 
-        /// <summary>依組、Order、名稱排好。</summary>
+        /// <summary>Sorted by group, Order and name.</summary>
         public static IReadOnlyList<ShaderFamily> All => s_all ??= TypeCache.GetTypesDerivedFrom<ShaderFamily>().Where(t => !t.IsAbstract)
             .Select(t => (ShaderFamily)Activator.CreateInstance(t)).OrderBy(f => f.Group).ThenBy(f => f.Order).ThenBy(f => f.DisplayName, StringComparer.Ordinal).ToList();
 
         public static ShaderFamily Find(string id) => All.FirstOrDefault(f => f.Id == id);
 
-        /// <summary>目標選單要列的。沒安裝、管線不符的也在裡面（停用並寫原因），還沒做的和只讀的不在。</summary>
+        /// <summary>What the target menu lists. What is not installed or does not fit the pipeline is in it too (disabled, with the reason); what is not done yet or read-only is not.</summary>
         public static IEnumerable<(ShaderFamily family, VariantInfo variant)> Targets() =>
             from f in All where f.State == FamilyState.Ready from v in f.Variants() where v.canWrite && v.displayName != null select (f, v);
 
-        /// <summary>清單的文字掃描用。不會回傳 null：沒有人認得時 support = Unknown，之後載入材質再用 Detect 查一次。</summary>
+        /// <summary>For the text scan of the list. Never returns null: when nobody recognizes it, support = Unknown, and Detect checks again later when the material is loaded.</summary>
         public static DetectResult MatchGuid(string guid, long fileId) => Best(f => f.MatchGuid(guid, fileId));
 
-        /// <summary>完整辨識，取信心最高的。不會回傳 null。</summary>
+        /// <summary>Full check, takes the one with the highest confidence. Never returns null.</summary>
         public static DetectResult Detect(IMaterialAccess source) => Best(f => f.Detect(source));
 
         static DetectResult Best(Func<ShaderFamily, DetectResult> ask)
