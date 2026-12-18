@@ -9,6 +9,8 @@ namespace YanK.PoseEditor
     internal sealed class BodyMap : PoseGraphic
     {
         private const int kNone = -1, kPins = 1000;
+        /// <summary>Above and below the figure together, and from a hand's pin to the side.</summary>
+        private const float kAround = 34f, kBeside = 13f;
         private static readonly string[] kPinned = { "Left Hand", "Right Hand", "Left Foot", "Right Foot" };
 
         private readonly struct Area
@@ -42,6 +44,7 @@ namespace YanK.PoseEditor
         private readonly List<HumanBodyBones> _boxed = new List<HumanBodyBones>();
         private bool _pressed, _boxing;
         private Vector2 _from, _to;
+        private float _highest = float.PositiveInfinity;
 
         /// <summary>A bone's area was clicked; LastBone = the empty space.</summary>
         public event Action<HumanBodyBones, PickMode> Picked;
@@ -127,13 +130,29 @@ namespace YanK.PoseEditor
 
         // ── Layout ──
 
+        /// <summary>The height in which the figure just fills a place this wide: a higher one leaves it as it is.</summary>
+        public static float HeightFor(float width) => kAround + (width / 2f - kBeside) / PoseShapes.HandPin.x;
+        /// <summary>The width the figure needs in a place this high.</summary>
+        public static float WidthFor(float height) => 2f * (kBeside + (height - kAround) * PoseShapes.HandPin.x);
+
+        /// <summary>The figure is no larger than in a place this high, however much room there is.</summary>
+        public float Highest
+        {
+            set
+            {
+                if (_highest == value) return;
+                _highest = value;
+                MarkDirtyRepaint();
+            }
+        }
+
         /// <summary>As large as fits, with room for the pins at the sides.</summary>
         private PoseFrame Frame
         {
             get
             {
                 float w = contentRect.width, h = contentRect.height;
-                float scale = Mathf.Min(h - 34f, (w / 2f - 13f) / PoseShapes.HandPin.x);
+                float scale = Mathf.Min(h, _highest, HeightFor(w)) - kAround;
                 return new PoseFrame(contentRect.position + new Vector2(w / 2f, (h - scale) / 2f), scale);
             }
         }
