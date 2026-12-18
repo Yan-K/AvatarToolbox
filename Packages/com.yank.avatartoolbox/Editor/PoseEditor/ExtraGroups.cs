@@ -115,18 +115,24 @@ namespace YanK.PoseEditor
         private static readonly Regex s_word = new Regex(@"[A-Z][a-z]{2,}|[a-z]{3,}|[A-Z]{3,}|[^\x00-\x7F]+", RegexOptions.Compiled);
         private static readonly HashSet<string> s_places = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             { "left", "right", "front", "back", "side", "top", "upper", "up", "lower", "low", "down", "middle", "mid", "center", "centre", "inner", "outer", "in", "out", "end", "root" };
+        /// <summary>What is tied to something is of another kind than that: a ribbon on a tail, or over the chest.</summary>
+        private static readonly HashSet<string> s_ornaments = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ribbon", "bow", "bell", "tassel", "charm" };
 
         /// <summary>
-        /// Whether two chains may be of one kind by their names: "Skirt_F_01" and "SkirtSide.L" are, "Skirt_F_01" and "Tail" aren't.
+        /// Whether two chains may be of one kind by their names: "Skirt_F_01" and "SkirtSide.L" are, "Skirt_F_01" and "Tail" aren't,
+        /// nor "Tail_01" and "TailRibbon".
         /// A name that only says where it is ("Front", "L_02") may be of any.
         /// </summary>
         public static bool IsAlike(ExtraChain a, ExtraChain b)
         {
             List<string> words = WordsOf(a.Name), others = WordsOf(b.Name);
+            if (words.Count > 0 && others.Count > 0 && !Ornaments(words).SetEquals(Ornaments(others))) return false;
             // "skirtfront" and "skirtback" too.
             return words.Count == 0 || others.Count == 0 || words.Exists(w => others.Exists(o => string.Equals(w, o, StringComparison.OrdinalIgnoreCase)
                 || w.Length >= 4 && o.Length >= 4 && string.Compare(w, 0, o, 0, 4, StringComparison.OrdinalIgnoreCase) == 0));
         }
+
+        private static HashSet<string> Ornaments(List<string> words) => new HashSet<string>(words.Where(s_ornaments.Contains), StringComparer.OrdinalIgnoreCase);
 
         private static List<string> WordsOf(string name)
         {

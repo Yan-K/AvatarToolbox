@@ -168,6 +168,16 @@ namespace YanK.PoseEditor
         {
             if (_modes[i].text != text) _modes[i].text = text;
             _modes[i].tooltip = tip;
+#if !UNITY_6000_0_OR_NEWER
+            // Left to itself the word stands on the left, and isn't there at all in an upright toolbar.
+            var word = _modes[i].Q<TextElement>(className: "unity-editor-toolbar-element__label");
+            if (word == null) return;
+            word.style.display = DisplayStyle.Flex;
+            word.style.unityTextAlign = TextAnchor.MiddleCenter;
+            // What the place for a picture takes off it on the right.
+            var picture = _modes[i].Q(className: "unity-toggle__input");
+            if (picture != null) picture.style.display = DisplayStyle.None;
+#endif
         }
     }
 

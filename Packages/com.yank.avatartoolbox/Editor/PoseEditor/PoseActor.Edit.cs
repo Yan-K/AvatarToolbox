@@ -341,7 +341,7 @@ namespace YanK.PoseEditor
                 var data = Data;
                 data.lost.on = lost && !IsIn(data.lost.pose);
                 data.reset = whole;
-                data.edited = !IsIn(data.saved) && !(to == PoseOrigin.Scene && data.clip == null && IsIn(source.Pose));
+                data.edited = !IsIn(data.saved) && !(data.clip == null && (to == PoseOrigin.Scene && IsIn(source.Pose) || Rig.StandsAsInScene()));
             });
         }
 

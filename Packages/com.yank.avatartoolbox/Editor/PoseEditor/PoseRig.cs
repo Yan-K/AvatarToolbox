@@ -325,6 +325,21 @@ namespace YanK.PoseEditor
             }
         }
 
+        /// <summary>
+        /// Whether the copy's joints are turned as the avatar's are in the scene, but for rounding. Muscles alone don't tell: read off
+        /// an avatar that a pose was put on, they share the twist of the arms differently.
+        /// </summary>
+        public bool StandsAsInScene()
+        {
+            foreach (var link in Links)
+            {
+                if (link.Source == null || link.Copy.parent == null) continue;
+                if (Quaternion.Angle(link.Copy.localRotation, link.Rotation) >= 0.2f) return false;
+                if (link.Bone == HumanBodyBones.Hips && (link.Copy.localPosition - link.Position).sqrMagnitude >= 1e-6f) return false;
+            }
+            return true;
+        }
+
         /// <summary>An extra bone of the copy was turned by hand: the next <see cref="Set"/> has to put it back.</summary>
         public void Turned(Link link)
         {
