@@ -1,0 +1,64 @@
+using System.Collections.Generic;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace YanK.MaterialConverter
+{
+    /// <summary>Why a material does not show as it should.</summary>
+    internal static class MaterialHealth
+    {
+        static readonly ShaderTagId s_pipelineTag = new ShaderTagId("RenderPipeline"), s_lightMode = new ShaderTagId("LightMode");
+
+        /// <summary>Unity puts this one in the place of a shader that is gone; it is not null.</summary>
+        public static bool IsMissing(Shader shader) => shader == null || shader.name == "Hidden/InternalErrorShader";
+
+        /// <param name="cache">For a whole list of materials: keep one for the scan and drop it when a shader or the pipeline changes.</param>
+        public static BrokenKind Check(Material material, Dictionary<Shader, BrokenKind> cache = null)
+        {
+            var shader = material.shader;
+            if (IsMissing(shader)) return BrokenKind.ShaderMissing;
+            if (cache == null || !cache.TryGetValue(shader, out var kind))
+            {
+                kind = CheckShader(shader);
+                if (cache != null) cache[shader] = kind;
+            }
+            return kind == BrokenKind.None && material.isVariant && material.parent == null ? BrokenKind.VariantBroken : kind;
+        }
+
+        static BrokenKind CheckShader(Shader shader)
+        {
+            if (ShaderUtil.ShaderHasError(shader)) return BrokenKind.CompileError;
+            if (!FitsPipeline(shader, ActivePipeline.Current)) return BrokenKind.WrongPipeline;
+            return shader.isSupported ? BrokenKind.None : BrokenKind.NotSupported;
+        }
+
+        /// <summary>One SubShader is enough. A project with a pipeline of its own is never called wrong: nothing is known about it.</summary>
+        static bool FitsPipeline(Shader shader, PipelineMask pipeline)
+        {
+            if (pipeline == PipelineMask.None) return true;
+            var data = ShaderUtil.GetShaderData(shader);
+            int count = data.SerializedSubshaderCount;   // all in the file; subshaderCount only has the loaded ones
+            for (int i = 0; i < count; i++)
+            {
+                var sub = data.GetSerializedSubshader(i);
+                string tag = sub.FindTagValue(s_pipelineTag).name;
+                if (string.IsNullOrEmpty(tag)) { if (pipeline == PipelineMask.BuiltIn || HasPassWithoutBuiltInLight(sub, pipeline)) return true; }
+                else if (pipeline == PipelineMask.Urp && tag == "UniversalPipeline" || pipeline == PipelineMask.Hdrp && tag == "HDRenderPipeline") return true;
+            }
+            return count == 0;
+        }
+
+        /// <summary>Without a pipeline tag a shader still draws in URP and HDRP with such a pass (Unlit, Sprites). Their ForwardBase and the like are drawn pink.</summary>
+        static bool HasPassWithoutBuiltInLight(ShaderData.Subshader sub, PipelineMask pipeline)
+        {
+            for (int i = 0; i < sub.PassCount; i++)
+            {
+                string mode = sub.GetPass(i).FindTagValue(s_lightMode).name;
+                if (string.IsNullOrEmpty(mode) || mode == "SRPDefaultUnlit") return true;
+                if (pipeline == PipelineMask.Urp && (mode == "UniversalForward" || mode == "UniversalForwardOnly")) return true;
+            }
+            return false;
+        }
+    }
+}
