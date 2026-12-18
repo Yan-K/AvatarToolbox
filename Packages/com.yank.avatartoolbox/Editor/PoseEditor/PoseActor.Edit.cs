@@ -356,6 +356,7 @@ namespace YanK.PoseEditor
                 carried |= PoseMask.Parts.Carries[m];
                 eyes |= PoseMask.Parts.OfMuscle[m] == BodyPart.Eyes;
             }
+            BlendLed(pose, from, goal, strength, by);
             float place = strength.HipsPosition * goal.has.HipsPosition * by, way = strength.HipsRotation * goal.has.HipsRotation * by;
             if (place != 0f) hips = place == 1f ? goal.hips : Vector3.LerpUnclamped(hips, goal.hips, place);
             if (way != 0f) turn = way == 1f ? goal.hipsTurn : Between(turn, goal.hipsTurn, way);
@@ -378,6 +379,19 @@ namespace YanK.PoseEditor
             }
             else Rig.Settle(pose, hips, turn);
             return moved;
+        }
+
+        /// <summary>How much of the head comes from the eyes' target goes the same way as the head itself.</summary>
+        private void BlendLed(PoseData pose, PoseData from, PoseGoal goal, PoseMask strength, float by)
+        {
+            if (!from.IsLed && !goal.pose.IsLed) return;
+            for (int i = 0; i < PoseSolver.LedMuscles.Length; i++)
+            {
+                if (PoseSolver.LedMuscles[i] < 0) continue;
+                int like = _like[PoseSolver.LedMuscles[i]];
+                float share = strength[like] * goal.has[like] * by;
+                if (share != 0f) pose.SetLed(i, share == 1f ? goal.pose.Led(i) : from.Led(i) + (goal.pose.Led(i) - from.Led(i)) * share);
+            }
         }
 
         private bool BlendExtras(PoseData pose, PoseData from, PoseGoal goal, PoseMask strength, float by)

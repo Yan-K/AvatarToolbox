@@ -131,7 +131,7 @@ namespace YanK.PoseEditor
             Stage.FromStart(this);
         }
 
-        private string NameOf(string act, int part) => act == "move" ? "Move " + Humanoid.Label((HumanBodyBones)part) : "Rotate " + Rig.Links[part].Label;
+        private string NameOf(string act, int part) => act == "move" ? "Move " + Humanoid.Label((HumanBodyBones)part) : (act == "bend" ? "Move " : "Rotate ") + Rig.Links[part].Label;
 
         /// <summary><paramref name="side"/>: the side Symmetry copies to the other one, or −1. <paramref name="moved"/>: the limbs edited, as bits; their pins go with them.</summary>
         private void Finish(int side, int moved) => Stage.Finish(this, side, moved);
@@ -198,6 +198,21 @@ namespace YanK.PoseEditor
             Solver.Reach(Pose, limb, target, rotation);
         }
 
+        /// <summary>The head goes along with the eyes, as far as <see cref="PoseStage.HeadFollows"/> says; before the pins, which may hang on it.</summary>
+        internal void SolveHead()
+        {
+            var data = Data;
+            if (!data.aimEyes)
+            {
+                // Without a target the head stays as it is.
+                data.pose.LetGo();
+                return;
+            }
+            if (Stage.HeadFollows <= 0f && !data.pose.IsLed) return;
+            if (LookTarget(out Vector3 point)) data.eyeTarget = point;
+            Solver.Lead(data.pose, data.eyeTarget, Stage.HeadFollows);
+        }
+
         internal void SolveEyes()
         {
             var data = Data;
@@ -237,7 +252,7 @@ namespace YanK.PoseEditor
             if (kept != null) data.kept.AddRange(kept);
             data.clip = clip;
             data.frame = frame;
-            data.own = false;
+            data.own = data.apart = false;
             data.aimEyes = false;
             data.edited = false;
             data.loaded = true;
@@ -247,10 +262,40 @@ namespace YanK.PoseEditor
             Stage.Refresh(this);
         }
 
-        public void LoadClip(AnimationClip clip, int frame, string undo = "Load Pose")
+        /// <summary>Loads a frame of a clip. Parts of the body that the clip has nothing of stay as they are. <paramref name="change"/>: what is to be different from the clip.</summary>
+        public void LoadClip(AnimationClip clip, int frame, string undo = "Load Pose", Action<PoseData> change = null)
         {
             var kept = new List<KeptCurve>();
-            Load(PoseClip.Read(clip, frame, Rig, kept), kept, clip, frame, undo);
+            var found = new PoseMask();
+            var pose = PoseClip.Read(clip, frame, Rig, kept, found);
+            if (Data.loaded && !found.IsWhole) Complete(pose, found, kept);
+            change?.Invoke(pose);
+            Load(pose, kept, clip, frame, undo);
+        }
+
+        /// <summary>Fills in what a clip doesn't tell from how the character is now, as if the clip were played on top of it.</summary>
+        private void Complete(PoseData read, PoseMask found, List<KeptCurve> kept)
+        {
+            var data = Data;
+            var now = data.pose;
+            for (int m = 0; m < Humanoid.MuscleCount; m++)
+                if (found.Get(PoseMask.Parts.OfMuscle[m]) == 0f) read.muscles[m] = now.muscles[m];
+            bool place = found.HipsPosition != 0f, way = found.HipsRotation != 0f;
+            // A clip that places the body is of the whole character; what else it lacks is as in the scene, as it always was.
+            if (place && way) return;
+            Vector3 hips = Vector3.zero;
+            Quaternion turn = Quaternion.identity;
+            if (place || way)
+            {
+                Rig.Set(read);
+                (hips, turn) = (Rig.Hips.position, Rig.Hips.rotation);
+            }
+            Rig.Set(now);
+            Rig.Settle(read, place ? hips : Rig.Hips.position, way ? turn : Rig.Hips.rotation);
+            foreach (var extra in now.extras)
+                if (read.IndexOf(extra.path) < 0) read.SetExtra(extra.path, extra.rotation);
+            foreach (var curve in data.kept)
+                if (!kept.Exists(k => k.path == curve.path && k.type == curve.type && k.property == curve.property)) kept.Add(curve);
         }
 
         /// <summary>The avatar as it stands in the scene. The preview gives it back for the moment it is read.</summary>
@@ -266,6 +311,7 @@ namespace YanK.PoseEditor
         {
             Begin("rotate", link.Index);
             Put(link, rotation);
+            TurnPartner(link);
             Finish(SideOf(link), Bit(LimbOf(link)));
         }
 
@@ -303,6 +349,7 @@ namespace YanK.PoseEditor
                 sides |= Bit(SideOf(link));
                 moved |= Bit(LimbOf(link));
             }
+            foreach (int index in _picked) TurnPartner(Rig.Links[index], _picked);
             Finish(sides == 1 ? 0 : sides == 2 ? 1 : -1, moved);
         }
 
@@ -883,10 +930,11 @@ namespace YanK.PoseEditor
         }
 
         /// <summary>
-        /// Lowers or lifts the avatar until its lowest sole is on the ground (the avatar's own height 0). What holds on to
-        /// another character keeps its hold.
+        /// Lowers or lifts the character until the lowest part of its body is on the ground (the avatar's own height 0), whether
+        /// it stands, sits or lies. Hands and feet pinned in free space or on itself go along with their pins. Those that hold on
+        /// to another character keep their hold, so they don't count for what is lowest either.
         /// </summary>
-        public void Ground()
+        public void Ground(GroundBy by = GroundBy.Body)
         {
             int free = kLimbs;
             for (int i = 0; i < 4; i++)
@@ -894,7 +942,8 @@ namespace YanK.PoseEditor
             Whole("Ground", () =>
             {
                 Rig.Set(Pose);
-                Rig.Settle(Pose, Rig.Hips.position + Vector3.down * Rig.LowestSole(), Rig.Hips.rotation);
+                float lowest = by == GroundBy.Body ? PoseGround.Lowest(Rig, kLimbs & ~free) : Rig.LowestSole();
+                if (!float.IsInfinity(lowest)) Rig.Settle(Pose, Rig.Hips.position + Vector3.down * lowest, Rig.Hips.rotation);
             }, free);
         }
 
@@ -915,6 +964,7 @@ namespace YanK.PoseEditor
             Remember();
             MeasureLean();
             Prepare(-1, edit());
+            SolveHead();
             SolvePins();
             SolveEyes();
             Data.edited = true;

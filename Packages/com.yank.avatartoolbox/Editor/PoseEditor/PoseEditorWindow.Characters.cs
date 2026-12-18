@@ -165,6 +165,12 @@ namespace YanK.PoseEditor
             Add(menu, Item(T("ypeHideHandles", "Hide Handles")), () => actor.SetHidden(!data.hidden), actor != null, data.hidden);
             Add(menu, Item(T("ypeLock", "Lock")), () => actor.SetLocked(!data.locked), actor != null, data.locked);
             if (several) Add(menu, Item(T("ypeOnlyThis", "Only This One")), () => _stage?.ShowOnly(actor), actor != null, !data.hidden && _doc.actors.TrueForAll(d => d == data || d.hidden));
+            foreach (var each in _doc.actors)
+            {
+                int other = each.id;
+                if (other == id) continue;
+                Add(menu, Item(T("ypeSwapPoses", "Swap Poses With") + "/", NameOf(each)), () => _stage?.Swap(_stage.Find(id), _stage.Find(other)), actor != null && _stage.Find(other) != null && !Comparing);
+            }
             menu.AddSeparator(string.Empty);
             Add(menu, Item(T("ypeShowInHierarchy", "Show in Hierarchy")), () => EditorGUIUtility.PingObject(data.animator), data.animator != null);
             Add(menu, Item(T("ypeRemove", "Remove")), () => Remove(id));

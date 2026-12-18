@@ -16,7 +16,7 @@ namespace YanK.PoseEditor
         /// <summary>A right click on one of the pictures: a bone or LastBone, a pin or −1, and the place in the window.</summary>
         private void JointMenu(HumanBodyBones bone, int pin, Vector2 at)
         {
-            if (Actor == null) return;
+            if (Actor == null || Dragging) return;
             var link = Actor.Rig.LinkOf(pin >= 0 ? Humanoid.Limbs[pin].End : bone);
             var menu = new GenericMenu();
             // While parts are picked for mixing, the selection stays as it was.
@@ -130,7 +130,7 @@ namespace YanK.PoseEditor
 
         private void Paste(bool mirrored)
         {
-            if (_stage != null && !_stage.Paste(mirrored)) Say(T("ypeNothingCopied", "No pose was copied."));
+            if (_stage != null && !Comparing && !Dragging && !_stage.Paste(mirrored)) Say(T("ypeNothingCopied", "No pose was copied."));
         }
 
         private void Focus(Link link)
@@ -272,6 +272,7 @@ namespace YanK.PoseEditor
                 if (e.keyCode != KeyCode.Escape || IsText(e.target)) return;
                 if (_viewPanel != null) ToggleViewPanel();
                 else if (_sendPanel != null) HideSendPanel();
+                else if (Comparing) Compare(false);
                 else if (_stage != null && _stage.Primary != PoseStage.Nothing) _stage.ClearSelection();
                 else return;
                 e.StopPropagation();
@@ -288,25 +289,28 @@ namespace YanK.PoseEditor
 
         // ── Shortcuts ──
 
-        /// <summary>The window being worked in; commands without one do nothing.</summary>
+        /// <summary>The window being worked in; commands without one do nothing. Nor in the middle of a drag, which takes the pose as it found it.</summary>
         private static void Do(Action<PoseEditorWindow> act)
         {
             foreach (var window in Resources.FindObjectsOfTypeAll<PoseEditorWindow>())
                 if (window.IsBuilt && !IsEmptyOf(window))
                 {
-                    act(window);
+                    if (!window.Dragging) act(window);
                     return;
                 }
         }
+
+        /// <summary>A handle in the Scene view, a slider or a picture is being dragged.</summary>
+        private bool Dragging => _stage != null && _stage.IsDragging;
 
         private static bool IsEmptyOf(PoseEditorWindow window) => window.IsEmpty;
 
         // Without keys of their own: every key belongs to someone already, and Unity's Shortcuts window is where to choose one.
         [Shortcut("Pose Editor/Edit On or Off")] private static void EditKey() => Do(w => w.SetEditing(w._stage == null));
         [Shortcut("Pose Editor/Symmetry")] private static void SymmetryKey() => PoseView.Symmetry = !PoseView.Symmetry;
-        [Shortcut("Pose Editor/Pin Selected")] private static void PinKey() => Do(w => w.TogglePin(w.SelectedLimb));
-        [Shortcut("Pose Editor/Reset Selected")] private static void ResetKey() => Do(w => w.Actor?.Reset(w._stage.SelectedParts));
-        [Shortcut("Pose Editor/Mirror Pose")] private static void MirrorKey() => Do(w => w.Actor?.Mirror());
+        [Shortcut("Pose Editor/Pin Selected")] private static void PinKey() => Change(w => w.TogglePin(w.SelectedLimb));
+        [Shortcut("Pose Editor/Reset Selected")] private static void ResetKey() => Change(w => w.Actor?.Reset(w._stage.SelectedParts));
+        [Shortcut("Pose Editor/Mirror Pose")] private static void MirrorKey() => Change(w => w.Actor?.Mirror());
         [Shortcut("Pose Editor/Save")] private static void SaveKey() => Do(w => w.Save(w.Data));
         [Shortcut("Pose Editor/Next Character")] private static void NextKey() => Do(w => w.Activate(w._doc.actors[(w._doc.actors.IndexOf(w.Data) + 1) % w._doc.actors.Count].id));
         [Shortcut("Pose Editor/Page Body")] private static void BodyKey() => Do(w => w.ShowPage(PosePage.Body));

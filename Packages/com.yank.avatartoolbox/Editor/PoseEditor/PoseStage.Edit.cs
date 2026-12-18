@@ -4,7 +4,7 @@ namespace YanK.PoseEditor
     internal sealed partial class PoseStage
     {
         /// <summary>Whether the last edit was this one, and nothing has ended it.</summary>
-        internal bool IsUnderWay(PoseActor actor, string act) => _act == act && _editing == actor;
+        internal bool IsUnderWay(PoseActor actor, string act) => _act == act && _editing == actor && Lasts;
 
         /// <summary>The selected joints, or the whole body when none are.</summary>
         public PoseMask SelectedParts => _selection.Count > 0 ? PoseMask.Of(Active, _selection) : PoseMask.All;

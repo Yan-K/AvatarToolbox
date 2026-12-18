@@ -461,6 +461,23 @@ namespace YanK.PoseEditor
         /// <summary>The one group looked at alone, or null.</summary>
         public ExtraGroup Solo => _solo == null ? null : Groups.FirstOrDefault(g => NameOf(g) == _solo);
 
+        /// <summary>The group a mesh stands for: the one named after the object it lies in, else the one it moves most chains of. null: it moves no extra bones.</summary>
+        public ExtraGroup GroupOf(int mesh)
+        {
+            string holder = _bones[_meshes[mesh].Holder].Path;
+            ExtraGroup found = null;
+            int most = 0;
+            foreach (var group in Groups)
+            {
+                int moved = group.Kind == ExtraKind.Mesh ? group.Chains.Count(c => Array.IndexOf(c.Meshes, mesh) >= 0) : 0;
+                if (moved > 0 && group.Path == holder) return group;
+                if (moved <= most) continue;
+                found = group;
+                most = moved;
+            }
+            return found;
+        }
+
         /// <summary>What stays when its clothes are taken off.</summary>
         private static string NameOf(ExtraGroup group) => group.Kind == ExtraKind.Mesh ? group.Path : group.Key;
 

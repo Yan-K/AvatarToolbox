@@ -36,13 +36,15 @@ namespace YanK.PoseEditor
         /// Every character has its own range for its joints and its eyes' target; the arrows and rings are there only once.
         /// </summary>
         private const int kFirstId = 0x504D4C00, kRange = 0x4000, kDefaultId = kFirstId - 2, kTurnId = kFirstId - 10, kMoveId = kFirstId - 16;
+        /// <summary>The handle for all characters.</summary>
+        private const int kAll = kFirstId - 32, kAllTurn = kAll + 1, kAllUp = kAll + 2;
         /// <summary>In a character's range, above its joints.</summary>
         private const int kPin = 0x3000, kPointer = 0x3010, kBody = 0x3020, kBodyTurn = 0x3021, kBodyUp = 0x3022, kMarker = 0x3030;
 
         /// <summary>Pixels.</summary>
         private const float kJoint = 4.6f, kSmall = 2.8f, kEffector = 6.6f, kPinHalf = 11f, kDiamond = 7f;
 
-        private enum Grip { None, Empty, Joint, EyeTarget, Pin, Pointer, Body, BodyTurn, BodyUp, Marker, Arrow, Plane, Ring, Ball }
+        private enum Grip { None, Empty, Box, Joint, EyeTarget, Pin, Pointer, Body, BodyTurn, BodyUp, All, AllTurn, AllUp, Marker, Arrow, Plane, Ring, Ball }
 
         private readonly PoseStage _stage;
         private readonly List<PoseFigure> _figures = new List<PoseFigure>();
@@ -100,6 +102,7 @@ namespace YanK.PoseEditor
                 index = id - kTurnId;
                 return index < 4 ? Grip.Ring : Grip.Ball;
             }
+            if (id >= kAll && id < kAll + 3) return id == kAll ? Grip.All : id == kAllTurn ? Grip.AllTurn : Grip.AllUp;
             // Every range begins one before its joints, with the eyes' target.
             int place = id - kFirstId + 1;
             if (place < 0 || place / kRange > 0xFFFF) return Grip.None;
@@ -146,7 +149,9 @@ namespace YanK.PoseEditor
                     break;
                 case EventType.Repaint:
                     Measure(view, e);
-                    _hovered = GUIUtility.hotControl != 0 ? GUIUtility.hotControl : Picks && !e.alt ? HandleUtility.nearestControl : 0;
+                    _hovered = GUIUtility.hotControl != 0 ? GUIUtility.hotControl : Picks && !e.alt && !PicksClothes ? HandleUtility.nearestControl : 0;
+                    if (IsBoxing) FindBoxed(HowOf(e));
+                    if (PicksClothes) EditorGUIUtility.AddCursorRect(new Rect(Vector2.zero, view.position.size), MouseCursor.Link);
                     Draw();
                     break;
                 case EventType.KeyDown:
@@ -337,7 +342,8 @@ namespace YanK.PoseEditor
         private float Near(Vector3 at, Vector2 gui, float depth)
         {
             if (!_camera.Sees(at) || PoseView.FarCamera > 0f && depth > PoseView.FarCamera) return 0f;
-            return HandleMath.Nearness((gui - _mouse).magnitude, PoseView.NearMouse);
+            // All that the box goes over shows, also where the mouse isn't any more.
+            return IsBoxing && PoseBox.Has(Box, gui) ? 1f : HandleMath.Nearness((gui - _mouse).magnitude, PoseView.NearMouse);
         }
 
         private void Show(PoseActor actor, PoseFigure figure)
@@ -362,7 +368,7 @@ namespace YanK.PoseEditor
                     node.Alpha = 0f;
                     continue;
                 }
-                figure.MeasureExtra(node, _camera);
+                figure.MeasureExtra(actor, node, Moves, _camera);
                 node.Alpha = selected ? 1f : Near(node);
             }
         }
@@ -407,6 +413,7 @@ namespace YanK.PoseEditor
 
         private bool ShowsPins(int limb) => PoseView.Pins && (OnPage(PosePage.Body) || limb < 2 && OnPage(PosePage.Hands));
         private bool ShowsBody => PoseView.Body && (Moves || Turns) && OnPage(PosePage.Body);
+        private bool ShowsAll => PoseView.Everyone && _stage.Actors.Count > 1 && (Moves || Turns) && OnPage(PosePage.Body);
         private bool ShowsMarkers => PoseView.Marker && _stage.Actors.Count > 1;
 
         /// <summary>The joint whose arrows and rings show, or null.</summary>
@@ -426,11 +433,12 @@ namespace YanK.PoseEditor
         // ── What lies under the mouse ──
 
         /// <summary>
-        /// Tells Unity how far the mouse is from every handle. Where two are as near, the last one wins: the other characters
-        /// come first, then the arrows and rings, and the joints of the active one last, so a joint under an arrow can be had.
+        /// Tells Unity how far the mouse is from every handle. Where two are as near, the last one wins: the one for all and the
+        /// other characters come first, then the arrows and rings, and the joints of the active one last, so a joint under an arrow can be had.
         /// </summary>
         private void Register()
         {
+            if (ShowsAll) RegisterAll();
             foreach (var actor in _stage.Actors)
                 if (actor != _stage.Active && PoseView.Others && FigureFor(actor) is PoseFigure figure)
                 {

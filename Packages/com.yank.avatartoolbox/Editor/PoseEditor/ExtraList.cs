@@ -260,7 +260,7 @@ namespace YanK.PoseEditor
                 _edited.AddToClassList("pose-extras__edited");
                 _only = Flat("only", 12f, () => _owner.OnlyRequested?.Invoke(_item.Group));
                 _only.AddToClassList("pose-extras__only");
-                _only.tooltip = T("ypeExtraOnly", "Show Only This");
+                _only.tooltip = T("ypeExtraOnly", "Show Only This") + PoseEditorWindow.ClothesTip;
                 foreach (var piece in new VisualElement[] { _eye, _foldButton, _dot, _name, _edited, _only }) Add(piece);
                 // The part that isn't worn opens wherever its row is clicked; it can't be selected.
                 RegisterCallback<PointerDownEvent>(e =>

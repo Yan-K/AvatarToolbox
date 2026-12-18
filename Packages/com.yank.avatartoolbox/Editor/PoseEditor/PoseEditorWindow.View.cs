@@ -227,7 +227,7 @@ namespace YanK.PoseEditor
             }
             else
             {
-                _viewPanel = new PoseViewPanel(_viewButton);
+                _viewPanel = new PoseViewPanel(_viewButton, OnlySwitch, StartSwitch);
                 _viewPanel.Closed += ToggleViewPanel;
                 rootVisualElement.Add(_viewPanel);
             }
@@ -252,11 +252,15 @@ namespace YanK.PoseEditor
             RefreshNotice();
         }
 
+        /// <summary>A pose whose clip brought the distance to the first character along is that far off twice, and the user hasn't said yet that it should be.</summary>
+        private bool CountsTwice => Actor != null && _leftTwice != (Data.id, Data.clip) && _stage.CountsTwice(Actor);
+        [NonSerialized] private (int id, AnimationClip clip) _leftTwice;
+
         private void RefreshNotice()
         {
             if (!IsBuilt) return;
-            bool lost = _problem == null && _left == null && Actor != null && Actor.HasLost;
-            Show(_notice, _problem != null || _left != null || lost);
+            bool plain = _problem == null && _left == null && Actor != null, twice = plain && CountsTwice, lost = plain && !twice && Actor.HasLost;
+            Show(_notice, _problem != null || _left != null || twice || lost);
             _notice.EnableInClassList("pe-notice--problem", _problem != null);
             Show(_noticeButton, _problem == null);
             var button = _noticeButton.Q<Label>();
@@ -265,6 +269,11 @@ namespace YanK.PoseEditor
             {
                 _noticeText.text = string.Format(T("ypeLeftOver", "Unsaved poses, {0}"), left.Saved.ToString(left.Saved.Date == DateTime.Today ? "t" : "g"));
                 button.text = T("ypeRestore", "Restore");
+            }
+            else if (twice)
+            {
+                _noticeText.text = T("ypeCountsTwice", "The clip includes the distance between characters: it counts twice.");
+                button.text = T("ypeCountOnce", "Count Once");
             }
             else if (lost)
             {
@@ -286,6 +295,7 @@ namespace YanK.PoseEditor
                 else StartStage();
                 RefreshState();
             }
+            else if (CountsTwice) _stage.CountOnce(Actor);
             else if (Actor != null && Actor.HasLost) Actor.BringBack();
         }
 
@@ -297,6 +307,7 @@ namespace YanK.PoseEditor
                 _left = null;
                 PoseAutosave.Decline();
             }
+            else if (CountsTwice) _leftTwice = (Data.id, Data.clip);
             else Actor?.ForgetLost();
             RefreshNotice();
         }
@@ -373,6 +384,7 @@ namespace YanK.PoseEditor
             TakeBones();
             OnSelected();
             Refresh();
+            RefreshScene();
         }
 
         /// <summary>Other joints are selected: what shows them, and the rows of the one picked last.</summary>

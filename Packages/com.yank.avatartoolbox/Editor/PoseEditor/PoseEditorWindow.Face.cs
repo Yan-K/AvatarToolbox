@@ -20,7 +20,8 @@ namespace YanK.PoseEditor
         [NonSerialized] private Button[] _gazeButtons;
         [NonSerialized] private VisualElement _eyesBlock, _neckBlock, _jawBlock;
         [NonSerialized] private PoseField _cameraField, _objectField;
-        [NonSerialized] private Button _targetButton;
+        [NonSerialized] private Button _targetButton, _headFollows;
+        [NonSerialized] private PoseRow _headFollowsBy;
         [NonSerialized] private Action _refreshFace;
 
         private PosePageView BuildFace()
@@ -65,7 +66,16 @@ namespace YanK.PoseEditor
                 else Actor.SetAim(true);
             });
 
-            _eyesBlock = Block(Title(null, T("ypeEyes", "Eyes"), () => Actor?.Reset(PoseMask.Of(BodyPart.Eyes))), _board, Box("pe-line", _eyesLink, modes), Box("pe-line", _cameraField, _targetButton, _objectField));
+            // Only of use while the eyes look at something; how far only while it is on.
+            _headFollows = MakeButton(null, PoseView.HeadFollowsBy.Label, () => PoseView.HeadFollows = !PoseView.HeadFollows);
+            var by = PoseView.HeadFollowsBy;
+            _headFollowsBy = new PoseRow(new VisualElement(), null, by.Min, by.Max, by.Min, new NumberStyle(1f, 0f, 0, by.Unit));
+            _headFollowsBy.AddToClassList("pe-panel__slide");
+            _headFollowsBy.AddToClassList("pe-line__slide");
+            _headFollowsBy.Changed += value => by.Value = Mathf.Round(value);
+            _headFollowsBy.ResetRequested += by.Reset;
+
+            _eyesBlock = Block(Title(null, T("ypeEyes", "Eyes"), () => Actor?.Reset(PoseMask.Of(BodyPart.Eyes))), _board, Box("pe-line", _eyesLink, modes), Box("pe-line", _cameraField, _targetButton, _objectField), Box("pe-line", _headFollows, _headFollowsBy));
             _eyesBlock.AddToClassList("pe-block--eyes");
             _eyesBlock.AddToClassList("pe-block--first");
 
@@ -76,6 +86,8 @@ namespace YanK.PoseEditor
             page.Right.Add(head);
             page.Right.Add(_neckBlock = MuscleBlock(HumanBodyBones.Neck, BodyPart.Neck));
             page.Right.Add(_jawBlock = MuscleBlock(HumanBodyBones.Jaw, BodyPart.Jaw));
+            if (BlendshapeLink.IsHere)
+                page.Right.Add(Block(Box("pe-tools", MakeButton(null, T("ypeBlendshapes", "Blendshape Editor"), () => BlendshapeLink.Open(Actor?.Rig.Animator.gameObject)))));
             return page.Watch();
         }
 
@@ -151,6 +163,10 @@ namespace YanK.PoseEditor
             Show(_cameraField, mode == GazeMode.Camera);
             Show(_targetButton, mode == GazeMode.Target);
             Show(_objectField, mode == GazeMode.Target);
+            Show(_headFollows.parent, mode != GazeMode.Free);
+            Show(_headFollowsBy, PoseView.HeadFollows);
+            SetOn(_headFollows, PoseView.HeadFollows);
+            _headFollowsBy.Set(PoseView.HeadFollowsBy.Value);
             if (mode == GazeMode.Camera) _cameraField.SetValueWithoutNotify(Data.eyeObject != null ? Data.eyeObject.GetComponent<Camera>() : null);
             if (mode == GazeMode.Target)
             {

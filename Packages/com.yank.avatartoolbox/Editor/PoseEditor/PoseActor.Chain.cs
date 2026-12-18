@@ -1,0 +1,123 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace YanK.PoseEditor
+{
+    /// <summary>Pulling on a strand of extra bones (hair, a tail, a ribbon): those above the joint that is pulled bend along.</summary>
+    internal sealed partial class PoseActor
+    {
+        /// <summary>What pulling on an extra bone turns, and by what point it is pulled.</summary>
+        private sealed class Pull
+        {
+            /// <summary>The bones that turn, the one nearest to the body first.</summary>
+            public readonly List<Link> Turns = new List<Link>();
+            /// <summary>Their indices.</summary>
+            public readonly List<int> Own = new List<int>();
+            /// <summary>The last one of them is the strand's end: it is pulled by its tip, which is this far from it, in its own space.</summary>
+            public bool ByTip;
+            public Vector3 Tip;
+            public bool Works;
+        }
+
+        /// <summary>By the link's index. A rig's strands never change.</summary>
+        private readonly Dictionary<int, Pull> _pulls = new Dictionary<int, Pull>();
+        private readonly PoseChain _chain = new PoseChain();
+
+        /// <summary>
+        /// Whether the Move tool does something with a joint. Of the extra bones: the end of a strand, and each joint that has
+        /// another one of its strand above it. Not a strand of a single bone without anything that shows where it ends.
+        /// </summary>
+        public bool CanMove(Link link) => link != null && (link.IsHuman ? CanMove(link.Bone) : link.Chain != null && !link.IsBody && PullOf(link).Works);
+
+        /// <summary>Where a joint's Move handle sits (avatar space): at the end of a strand its tip.</summary>
+        public Vector3 HandleOf(Link link)
+        {
+            if (link.IsHuman) return HandleOf(link.Bone);
+            if (link.Chain == null || link.IsBody) return link.Copy.position;
+            var pull = PullOf(link);
+            return pull.ByTip ? link.Copy.TransformPoint(pull.Tip) : link.Copy.position;
+        }
+
+        /// <summary>
+        /// Moves a joint's handle to a point (avatar space). Extra bones: the strand bends from its root on, its bones stay as
+        /// long as they are; further away than it is long, it points there. A strand that branches off another one bends by
+        /// itself, and what hangs on the bones that turn goes along. With Symmetry for the extra bones the strand on the other side
+        /// bends like its mirror image.
+        /// </summary>
+        public void Move(Link link, Vector3 target)
+        {
+            if (!CanMove(link)) return;
+            if (link.IsHuman)
+            {
+                Move(link.Bone, target);
+                return;
+            }
+            Begin("bend", link.Index);
+            var pull = PullOf(link);
+            if ((HandleOf(link) - target).sqrMagnitude > 1e-12f) Bend(link, pull, target);
+            Finish(-1, 0);
+        }
+
+        private void Bend(Link link, Pull pull, Vector3 target)
+        {
+            _chain.Clear();
+            foreach (var each in pull.Turns) _chain.Add(each.Copy.position);
+            _chain.Add(HandleOf(link));
+            _chain.Reach(target);
+            for (int i = 0; i < pull.Turns.Count; i++)
+            {
+                var each = pull.Turns[i];
+                // The ones above have turned it along already.
+                Vector3 next = i + 1 < pull.Turns.Count ? pull.Turns[i + 1].Copy.position : HandleOf(link);
+                Vector3 was = (next - each.Copy.position).normalized, way = (_chain[i + 1] - _chain[i]).normalized;
+                if (was == Vector3.zero || way == Vector3.zero || (was - way).sqrMagnitude < 1e-13f) continue;
+                Put(each, Quaternion.FromToRotation(was, way) * each.Copy.rotation);
+            }
+            foreach (var each in pull.Turns)
+                if (Pose.IndexOf(each.Path) >= 0) TurnPartner(each, pull.Own);
+        }
+
+        private Pull PullOf(Link link)
+        {
+            if (!_pulls.TryGetValue(link.Index, out var pull)) _pulls.Add(link.Index, pull = FindPull(link));
+            return pull;
+        }
+
+        private Pull FindPull(Link link)
+        {
+            var pull = new Pull();
+            var strand = Rig.ChainOf(link);
+            for (var each = link; each != null && strand.Contains(each.Index); each = each.Parent) pull.Turns.Add(each);
+            pull.Turns.Reverse();
+            pull.ByTip = !strand.Exists(i => Rig.Links[i].Parent == link);
+            if (pull.ByTip) pull.Works = FindTip(link, pull.Turns.Count > 1, out pull.Tip);
+            else
+            {
+                pull.Turns.RemoveAt(pull.Turns.Count - 1);
+                pull.Works = pull.Turns.Count > 0;
+            }
+            foreach (var each in pull.Turns) pull.Own.Add(each.Index);
+            return pull;
+        }
+
+        /// <summary>Where the last bone of a strand ends, in its own space: at what hangs on it, or else as far on as makes sense after the bone before.</summary>
+        private static bool FindTip(Link link, bool hasBefore, out Vector3 tip)
+        {
+            float before = link.Position.magnitude, longest = 0f;
+            tip = Vector3.zero;
+            for (int i = 0; i < link.Copy.childCount; i++)
+            {
+                Vector3 end = link.Copy.GetChild(i).localPosition;
+                float length = end.magnitude;
+                // Not something put on it that is far off.
+                if (length <= longest || hasBefore && length > before * 3f) continue;
+                longest = length;
+                tip = end;
+            }
+            if (longest > (hasBefore ? before * 0.05f : 0f)) return true;
+            if (!hasBefore) return false;
+            tip = Quaternion.Inverse(link.Rotation) * link.Position * 0.8f;
+            return tip != Vector3.zero;
+        }
+    }
+}

@@ -778,6 +778,7 @@ namespace YanK.PoseEditor
             ["down"] = (new[] { new PosePath("M.2625 .375L.7375 .375L.5 .6625Z") }, Array.Empty<PosePath>()),
             ["clip"] = (new[] { new PosePath("M.4 .35L.675 .5L.4 .65Z") }, new[] { new PosePath("M.125 .2125L.875 .2125L.875 .7875L.125 .7875Z") }),
             ["avatar"] = (new[] { new PosePath("A.5 .2 .125 0 360"), new PosePath("M.1875 .45L.8125 .45L.8125 .55L.6375 .55L.6375 .9375L.5438 .9375L.5438 .6875L.4563 .6875L.4563 .9375L.3625 .9375L.3625 .55L.1875 .55Z") }, Array.Empty<PosePath>()),
+            ["compare"] = (new[] { new PosePath("M.5 .1875L.5 .8125L.1375 .8125L.1375 .1875Z") }, new[] { new PosePath("M.1375 .1875L.8625 .1875L.8625 .8125L.1375 .8125Z") }),
             ["only"] = (new[] { new PosePath("A.5 .5 .15 0 360") }, new[] { new PosePath("M.125 .3125L.125 .125L.3125 .125"), new PosePath("M.6875 .125L.875 .125L.875 .3125"), new PosePath("M.875 .6875L.875 .875L.6875 .875"), new PosePath("M.3125 .875L.125 .875L.125 .6875") }),
             ["right"] = (new[] { new PosePath("M.375 .2625L.375 .7375L.6625 .5Z") }, Array.Empty<PosePath>()),
             ["left"] = (new[] { new PosePath("M.625 .2625L.625 .7375L.3375 .5Z") }, Array.Empty<PosePath>()),

@@ -7,28 +7,34 @@ using Object = UnityEngine.Object;
 
 namespace YanK.PoseEditor
 {
-    /// <summary>How a slider's number is written: the value times <see cref="Scale"/> plus <see cref="Offset"/>, with the unit behind it.</summary>
+    /// <summary>How a slider's number is written: the value times <see cref="Scale"/> (<see cref="Below"/> for one under 0) plus <see cref="Offset"/>, with the unit behind it.</summary>
     internal readonly struct NumberStyle
     {
         public static readonly NumberStyle Plain = new NumberStyle(1f, 0f, 2, ""), Percent = new NumberStyle(100f, 0f, 0, "%"), Degrees = new NumberStyle(1f, 0f, 0, "°"),
             /// <summary>−1 … 1 around what is there now: 0 % … 200 %.</summary>
             Amount = new NumberStyle(100f, 100f, 0, "%");
 
-        public readonly float Scale, Offset;
+        public readonly float Scale, Below, Offset;
         public readonly int Digits;
         public readonly string Unit;
 
-        public NumberStyle(float scale, float offset, int digits, string unit)
+        public NumberStyle(float scale, float offset, int digits, string unit) : this(scale, scale, offset, digits, unit) { }
+
+        private NumberStyle(float below, float scale, float offset, int digits, string unit)
         {
+            Below = below;
             Scale = scale;
             Offset = offset;
             Digits = digits;
             Unit = unit;
         }
 
+        /// <summary>−1 … 1 as degrees, with another angle at either end.</summary>
+        public static NumberStyle Angle(float left, float right) => new NumberStyle(left, right, 0f, 0, "°");
+
         public string Write(float value)
         {
-            double number = Math.Round(value * Scale + Offset, Digits);
+            double number = Math.Round(value * (value < 0f ? Below : Scale) + Offset, Digits);
             // No "-0".
             return (number == 0d ? 0d : number).ToString("F" + Digits, CultureInfo.InvariantCulture) + Unit;
         }
@@ -39,7 +45,10 @@ namespace YanK.PoseEditor
             text = (text ?? string.Empty).Trim();
             if (Unit.Length > 0 && text.EndsWith(Unit, StringComparison.Ordinal)) text = text.Substring(0, text.Length - Unit.Length);
             if (!float.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out float number) || float.IsNaN(number) || float.IsInfinity(number)) return false;
-            value = (number - Offset) / Scale;
+            number -= Offset;
+            // A joint that doesn't turn that way stays.
+            float scale = number < 0f ? Below : Scale;
+            value = scale != 0f ? number / scale : 0f;
             return true;
         }
     }
@@ -229,7 +238,7 @@ namespace YanK.PoseEditor
     {
         private readonly PoseBar _bar;
         private readonly TextField _number;
-        private readonly NumberStyle _style;
+        private NumberStyle _style;
         private readonly VisualElement _left, _right;
         private bool _typing;
 
@@ -287,6 +296,8 @@ namespace YanK.PoseEditor
                 if (!springs) _bar.Value = value;
                 Changed?.Invoke(value);
                 Ended?.Invoke();
+                // The muscles' limits may have allowed less.
+                _number.SetValueWithoutNotify(_style.Write(_bar.Value));
             });
         }
 
@@ -299,6 +310,14 @@ namespace YanK.PoseEditor
         }
 
         public float Value => _bar.Value;
+
+        /// <summary>Has the number written another way.</summary>
+        public void Restyle(NumberStyle style)
+        {
+            if (_style.Equals(style)) return;
+            _style = style;
+            Write(_bar.Value);
+        }
 
         /// <summary>The end that stands for the part picked in a picture.</summary>
         public void Emphasize(bool on)

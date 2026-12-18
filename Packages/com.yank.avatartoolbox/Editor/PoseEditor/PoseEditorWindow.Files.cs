@@ -12,9 +12,9 @@ namespace YanK.PoseEditor
     /// <summary>Loading and saving clips, and the line at the bottom. A new pose is named right there, without a file dialog.</summary>
     public sealed partial class PoseEditorWindow
     {
-        private const string kFolderKey = "YanK.PoseEditor.Folder";
+        private const string kFolderKey = "YanK.PoseEditor.Folder", kDistancesKey = "YanK.PoseEditor.Distances";
 
-        [NonSerialized] private Button _saveButton, _allButton, _folderButton;
+        [NonSerialized] private Button _saveButton, _saveMore, _allButton, _folderButton;
         [NonSerialized] private VisualElement _saveDot, _saves, _footMain, _footName;
         [NonSerialized] private TextField _nameField;
         /// <summary>What to do with the name being typed.</summary>
@@ -27,7 +27,8 @@ namespace YanK.PoseEditor
             _saveButton.Add(_saveDot = Box("pe-dot"));
             _saveButton.Add(Text(T("ypeSave", "Save"), "pe-button__text"));
             _allButton = MakeButton(null, T("ypeSaveAll", "All"), () => Save(_doc.actors.Where(d => d.edited).ToArray()), T("ypeSaveAllTip", "Saves every character that has changes."));
-            _saves = Segment(_saveButton, MakeButton(null, T("ypeSaveAsShort", "As…"), () => SaveAs(Data), T("ypeSaveAsTip", "Saves as another clip.")), _allButton);
+            _saveMore = MakeButton(null, T("ypeSaveAsShort", "As…"), () => Drop(SaveMenu(), _saveMore));
+            _saves = Segment(_saveButton, _saveMore, _allButton);
             _footMain = Box("pe-foot__line", _saves, Space(), BuildSend());
 
             _folderButton = MakeButton(null, string.Empty, ChooseFolder);
@@ -96,6 +97,7 @@ namespace YanK.PoseEditor
             if (clip != null && !IsPose(clip)) Say(string.Format(T("ypeNoPoseInClip", "\"{0}\" isn't a Humanoid animation."), clip.name));
             else if (Actor != null && clip != null)
             {
+                _leftTwice = default;
                 Actor.LoadClip(clip, 0);
                 return;
             }
@@ -122,7 +124,7 @@ namespace YanK.PoseEditor
         {
             var edited = _doc.actors.Where(d => d.edited).ToList();
             var over = OwnFiles(edited, out var fresh);
-            if (!MayReplace(over) || over.Count > 0 && !Write(over)) return;
+            if (!MayReplace(over) || over.Count > 0 && !Write(over, Distances)) return;
             foreach (var data in fresh)
                 if (!SaveAs(data)) return;
             if (!_doc.Edited) base.SaveChanges();
@@ -138,16 +140,16 @@ namespace YanK.PoseEditor
         /// Saves characters' poses, each over its own still clip; those without one get a name first. <paramref name="then"/>
         /// comes once all are saved, not when the user changed their mind.
         /// </summary>
-        private void Save(params PoseActorData[] characters) => Save(characters, null);
+        private void Save(params PoseActorData[] characters) => Save(characters, Distances, null);
 
-        private void Save(IReadOnlyList<PoseActorData> characters, Action then)
+        private void Save(IReadOnlyList<PoseActorData> characters, bool distances, Action then)
         {
             Say(null);
-            var over = OwnFiles(characters, out var fresh);
+            var over = OwnFiles(characters, out var fresh, then != null);
             if (!MayReplace(over)) return;
             if (fresh.Count == 0)
             {
-                if (Write(over)) then?.Invoke();
+                if (Write(over, distances)) then?.Invoke();
                 return;
             }
             // Undo puts other objects in their places while the name is typed.
@@ -157,7 +159,7 @@ namespace YanK.PoseEditor
                 string folder = Folder;
                 var files = new List<(int id, string path)>();
                 for (int i = 0; i < ids.Length; i++) files.Add((ids[i], folder + "/" + (ids.Length == 1 ? name : name + " " + Letter(i)) + ".anim"));
-                if (!MayReplace(files.Where(f => AssetDatabase.LoadAssetAtPath<AnimationClip>(f.path) != null).ToList(), true) || !Write(over.Concat(files).ToList())) return false;
+                if (!MayReplace(files.Where(f => AssetDatabase.LoadAssetAtPath<AnimationClip>(f.path) != null).ToList(), true) || !Write(over.Concat(files).ToList(), distances)) return false;
                 then?.Invoke();
                 return true;
             });
@@ -165,15 +167,15 @@ namespace YanK.PoseEditor
 
         private static string Letter(int i) => i < 26 ? ((char)('A' + i)).ToString() : (i + 1).ToString();
 
-        /// <summary>The clips that can be saved over, one for each character; the others need a new one.</summary>
-        private static List<(int id, string path)> OwnFiles(IReadOnlyList<PoseActorData> characters, out List<PoseActorData> fresh)
+        /// <summary>The clips that can be saved over, one for each character; the others need a new one. <paramref name="send"/>: to be sent, so one with the distances in it stays as it is.</summary>
+        private static List<(int id, string path)> OwnFiles(IReadOnlyList<PoseActorData> characters, out List<PoseActorData> fresh, bool send = false)
         {
             var over = new List<(int id, string path)>();
             fresh = new List<PoseActorData>();
             foreach (var data in characters)
             {
                 if (data == null || !data.loaded) continue;
-                string path = PoseClip.CanOverwrite(data.clip) ? AssetDatabase.GetAssetPath(data.clip) : null;
+                string path = PoseClip.CanOverwrite(data.clip) && !(send && data.apart) ? AssetDatabase.GetAssetPath(data.clip) : null;
                 // Two that started from the same clip can't both have it.
                 if (path == null || over.Exists(o => o.path == path)) fresh.Add(data);
                 else over.Add((data.id, path));
@@ -191,16 +193,18 @@ namespace YanK.PoseEditor
             return EditorUtility.DisplayDialog(kName, question, T("ypeReplace", "Replace"), T("ypeCancel", "Cancel"));
         }
 
-        private bool SaveAs(PoseActorData data)
+        private bool SaveAs(PoseActorData data) => AskFile(data, null, out var file) && Write(new List<(int id, string path)> { file }, Distances);
+
+        /// <summary>Asks for a file with a dialog. <paramref name="parts"/>: what of the pose it is for, or null.</summary>
+        private bool AskFile(PoseActorData data, string parts, out (int id, string path) file)
         {
+            file = default;
             if (data == null || !data.loaded) return false;
             string from = data.clip != null ? AssetDatabase.GetAssetPath(data.clip) : string.Empty;
             string folder = from.StartsWith("Assets/", StringComparison.Ordinal) ? FolderOf(from) : Folder;
-            string path = EditorUtility.SaveFilePanelInProject(T("ypeSavePose", "Save Pose"), Suggest(new[] { data }, folder), "anim", string.Empty, folder);
-            if (string.IsNullOrEmpty(path)) return false;
+            file = (data.id, EditorUtility.SaveFilePanelInProject(T("ypeSavePose", "Save Pose"), Suggest(new[] { data }, folder, parts), "anim", string.Empty, folder));
             // The file dialog asked before replacing a file, but not whether an animation may go.
-            var files = new List<(int id, string path)> { (data.id, path) };
-            return (PoseClip.Frames(AssetDatabase.LoadAssetAtPath<AnimationClip>(path)) == 0 || MayReplace(files, true)) && Write(files);
+            return !string.IsNullOrEmpty(file.path) && (PoseClip.Frames(AssetDatabase.LoadAssetAtPath<AnimationClip>(file.path)) == 0 || MayReplace(new[] { file }, true));
         }
 
         private static string FolderOf(string path) => Path.GetDirectoryName(path).Replace('\\', '/');
@@ -216,8 +220,9 @@ namespace YanK.PoseEditor
             set => EditorPrefs.SetString(kFolderKey, value);
         }
 
-        private bool Write(List<(int id, string path)> files)
+        private bool Write(List<(int id, string path)> files, bool distances)
         {
+            Say(null);
             // The bones are needed, which are only there while Edit is on.
             bool borrowed = _stage == null;
             if (borrowed) StartStage();
@@ -225,13 +230,9 @@ namespace YanK.PoseEditor
             foreach (var (id, path) in files)
             {
                 if (!(_stage?.Find(id) is PoseActor actor)) continue;
-                var data = actor.Data;
-                data.clip = PoseClip.Save(PoseClip.Write(data.pose, data.kept, actor.Rig), path);
-                data.frame = 0;
-                data.own = true;
-                data.edited = false;
+                var clip = _stage.Save(actor, path, distances);
                 Folder = FolderOf(path);
-                if (files.Count == 1) EditorGUIUtility.PingObject(data.clip);
+                if (files.Count == 1) EditorGUIUtility.PingObject(clip);
             }
             _stage?.Refresh();
             if (borrowed)
@@ -247,11 +248,11 @@ namespace YanK.PoseEditor
         // ── A name for a new pose ──
 
         /// <summary>A name that is free in the folder: the clip's, or the avatar's.</summary>
-        private string Suggest(IReadOnlyList<PoseActorData> characters, string folder = null)
+        private string Suggest(IReadOnlyList<PoseActorData> characters, string folder = null, string parts = null)
         {
             folder = folder ?? Folder;
             string name = characters.Count > 1 ? "Pose" : characters[0].clip != null ? characters[0].clip.name : characters[0].animator != null ? characters[0].animator.name + " Pose" : "Pose";
-            name = Clean(name);
+            name = Clean(parts == null ? name : name + " " + parts);
             string last = characters.Count > 1 ? " " + Letter(0) : string.Empty, free = name;
             for (int i = 1; File.Exists(folder + "/" + free + last + ".anim"); i++) free = name + " " + i;
             return free;

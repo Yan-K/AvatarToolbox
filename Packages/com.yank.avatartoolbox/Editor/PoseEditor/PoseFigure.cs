@@ -187,9 +187,12 @@ namespace YanK.PoseEditor
             }
         }
 
-        public void MeasureExtra(PoseNode node, in GizmoCamera camera)
+        /// <summary>The end of a strand is pulled by its tip. <paramref name="moves"/>: by the Move tool, which only has the joints that can be pulled.</summary>
+        public void MeasureExtra(PoseActor actor, PoseNode node, bool moves, in GizmoCamera camera)
         {
             node.At = node.Handle = node.Tail = ToWorld(node.Link.Copy.position);
+            node.Movable = actor.CanMove(node.Link);
+            if (moves && node.Movable) node.Handle = node.Tail = ToWorld(actor.HandleOf(node.Link));
             Place(node, camera);
         }
 

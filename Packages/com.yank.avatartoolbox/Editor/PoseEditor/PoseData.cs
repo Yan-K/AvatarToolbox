@@ -23,10 +23,31 @@ namespace YanK.PoseEditor
         public Vector3 bodyPosition;
         public Quaternion bodyRotation = Quaternion.identity;
         public List<Extra> extras = new List<Extra>();
+        /// <summary>
+        /// How much of the neck's and the head's muscles isn't posed but comes from what the eyes look at
+        /// (<see cref="PoseSolver.Lead"/>): twist and both swings of each. All 0 while Head Follows Eyes is off.
+        /// </summary>
+        public Vector3 ledNeck, ledHead;
+
+        public bool IsLed => ledNeck.x != 0f || ledNeck.y != 0f || ledNeck.z != 0f || ledHead.x != 0f || ledHead.y != 0f || ledHead.z != 0f;
+
+        /// <summary>The head stays as it is, and that is how it is posed from now on.</summary>
+        public void LetGo() => ledNeck = ledHead = Vector3.zero;
+
+        /// <summary>One of the six, in the order of <see cref="PoseSolver.LedMuscles"/>.</summary>
+        public float Led(int i) => i < 3 ? ledNeck[i] : ledHead[i - 3];
+
+        public void SetLed(int i, float value)
+        {
+            if (i < 3) ledNeck[i] = value;
+            else ledHead[i - 3] = value;
+        }
 
         public void CopyFrom(PoseData other)
         {
             Array.Copy(other.muscles, muscles, muscles.Length);
+            ledNeck = other.ledNeck;
+            ledHead = other.ledHead;
             bodyPosition = other.bodyPosition;
             bodyRotation = other.bodyRotation;
             extras.Clear();
@@ -71,6 +92,8 @@ namespace YanK.PoseEditor
                 int partner = Humanoid.Partner(m);
                 muscles[m] = partner >= 0 ? from[partner] : Humanoid.IsSideways(m) ? -from[m] : from[m];
             }
+            for (int i = 0; IsLed && i < PoseSolver.LedMuscles.Length; i++)
+                if (PoseSolver.LedMuscles[i] >= 0 && Humanoid.IsSideways(PoseSolver.LedMuscles[i])) SetLed(i, -Led(i));
             bodyPosition.x = -bodyPosition.x;
             bodyRotation = MirrorRotation(bodyRotation);
         }

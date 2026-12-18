@@ -14,7 +14,8 @@ namespace YanK.PoseEditor
             public int Id, Index;
             /// <summary>Whose handle; the actor itself may be gone by the next event.</summary>
             public int Actor;
-            public HumanBodyBones Bone;
+            /// <summary>The joint it belongs to, or −1.</summary>
+            public int Link;
             /// <summary>The mouse has gone far enough to mean it.</summary>
             public bool Moving;
             /// <summary>The click has had its effect at the press.</summary>
@@ -65,7 +66,9 @@ namespace YanK.PoseEditor
         {
             if (_held.Grip == Grip.None)
             {
-                if (e.type == EventType.MouseDown && e.button == 0 && !e.alt && GUIUtility.hotControl == 0 && Picks) Press(view, e);
+                if (e.type != EventType.MouseDown || e.button != 0 || e.alt || GUIUtility.hotControl != 0) return;
+                if (PicksClothes) PressClothes(e);
+                else if (Picks) Press(view, e);
                 return;
             }
             switch (e.GetTypeForControl(_held.Id))
@@ -77,6 +80,7 @@ namespace YanK.PoseEditor
                 case EventType.MouseUp:
                     if (e.button != 0) break;
                     if (!_held.Moving) Click(e);
+                    else if (IsBoxing) TakeBox(view, e);
                     LetGo();
                     e.Use();
                     break;
@@ -93,7 +97,7 @@ namespace YanK.PoseEditor
             Measure(view, e);
             _held = new Held
             {
-                Grip = grip, Id = id, Index = index, Actor = actor != null ? actor.Id : -1, Bone = HumanBodyBones.LastBone, Pressed = e.mousePosition, Last = e.mousePosition,
+                Grip = grip, Id = id, Index = index, Actor = actor != null ? actor.Id : -1, Link = -1, Pressed = e.mousePosition, Last = e.mousePosition,
                 Front = InternalEditorUtility.isApplicationActive, Turns = Turns || Tools.current == Tool.Move, Roll = Quaternion.identity, Axes = Quaternion.identity,
             };
             GUIUtility.hotControl = id;
@@ -156,6 +160,11 @@ namespace YanK.PoseEditor
                     _held.From = figure.ToWorld(actor.BodyPoint);
                     Wind(ray, actor.ToWorld(Quaternion.identity) * Vector3.up, BodyRadius(figure, _held.From));
                     break;
+                case Grip.All:
+                case Grip.AllTurn:
+                case Grip.AllUp:
+                    PressAll(ray);
+                    break;
                 default:
                     PressTool(actor, figure, grip, index, ray);
                     break;
@@ -173,7 +182,7 @@ namespace YanK.PoseEditor
             }
             bool turns = grip == Grip.Ring || grip == Grip.Ball;
             _held.Done = true;
-            if (node != null) _held.Bone = node.Bone;
+            if (node != null) _held.Link = node.Link.Index;
             _held.Moves = node != null && !turns;
             _held.From = node == null ? actor.ToWorld(actor.EyePoint ?? Vector3.zero) : turns ? node.At : node.Handle;
             if (grip == Grip.Ball) return;
@@ -191,7 +200,7 @@ namespace YanK.PoseEditor
         /// <summary>A joint to be dragged itself: level with the screen, or around itself when it only turns.</summary>
         private void Take(PoseNode node, Ray ray)
         {
-            _held.Bone = node.Bone;
+            _held.Link = node.Link.Index;
             _held.Moves = Moves && node.Movable;
             _held.From = node.Handle;
             Grab(ray, _camera.Forward);
@@ -214,7 +223,7 @@ namespace YanK.PoseEditor
         /// <summary>The place of the mouse on what the held handle goes along.</summary>
         private bool Find(Ray ray, out Vector3 point)
         {
-            bool line = _held.Grip == Grip.Arrow || _held.Grip == Grip.BodyUp;
+            bool line = _held.Grip == Grip.Arrow || _held.Grip == Grip.BodyUp || _held.Grip == Grip.AllUp;
             return line ? HandleMath.OnAxis(ray, _held.From, _held.Way, out point) : HandleMath.Along(ray, _held.From, _held.Way, _camera.LookAt(_held.From), out point);
         }
 
@@ -263,7 +272,7 @@ namespace YanK.PoseEditor
 
         private void Drag(SceneView view, Event e)
         {
-            if (_held.Grip == Grip.Empty || _held.Grip == Grip.Marker) return;
+            if (DragBox(view, e) || _held.Grip == Grip.Empty || _held.Grip == Grip.Marker) return;
             if (!(_stage.Find(_held.Actor) is PoseActor actor))
             {
                 _held.Grip = Grip.Empty;
@@ -288,6 +297,7 @@ namespace YanK.PoseEditor
                     break;
                 case Grip.Ring:
                 case Grip.BodyTurn:
+                case Grip.AllTurn:
                     Wind(ray, speed);
                     break;
                 default:
@@ -324,11 +334,11 @@ namespace YanK.PoseEditor
                 case Grip.Pin:
                 case Grip.Arrow:
                 case Grip.Plane:
-                    if (_held.Grip != Grip.Joint && _held.Bone == HumanBodyBones.LastBone) goto case Grip.EyeTarget;
+                    if (_held.Link < 0) goto case Grip.EyeTarget;
                     if (_held.Moves)
                     {
                         _held.Asked = to;
-                        actor.Move(_held.Bone, actor.ToAvatar(to));
+                        actor.Move(actor.Rig.Links[_held.Link], actor.ToAvatar(to));
                     }
                     else if (_held.Turns) goto case Grip.Ball;
                     break;
@@ -351,6 +361,13 @@ namespace YanK.PoseEditor
                 case Grip.BodyTurn:
                     actor.MoveBody(actor.ToAvatar(_held.From), InAvatar(actor, HandleMath.Turn(_held.Way, angle)));
                     break;
+                case Grip.All:
+                case Grip.AllUp:
+                    _stage.MoveTogether(to, Quaternion.identity);
+                    break;
+                case Grip.AllTurn:
+                    _stage.MoveTogether(_held.From, HandleMath.Turn(_held.Way, angle));
+                    break;
             }
         }
 
@@ -362,6 +379,7 @@ namespace YanK.PoseEditor
         {
             _stage.Cancel();
             _held.Grip = Grip.Empty;
+            _held.Done = true;
             _held.Asked = null;
         }
     }

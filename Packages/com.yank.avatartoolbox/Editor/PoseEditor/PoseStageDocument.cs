@@ -31,6 +31,8 @@ namespace YanK.PoseEditor
         public int frame;
         /// <summary>The clip was saved from here, so saving over it again needs no question.</summary>
         public bool own;
+        /// <summary>The clip was saved with the distance to the first character in it: it is right where all avatars stand on one point, not where they stand here.</summary>
+        public bool apart;
         public PoseData pose = new PoseData();
         /// <summary>The pose as it was loaded: what Reset goes back to.</summary>
         public PoseData start = new PoseData();
@@ -53,6 +55,12 @@ namespace YanK.PoseEditor
         public bool locked = false;
         public PoseMix mix = new PoseMix();
         public LostPose lost = new LostPose();
+
+        /// <summary>
+        /// Whether <see cref="clip"/>, played on the avatar where it stands, is what shows here: then it can go to Idle Master as it
+        /// is. Not with unsaved changes, a frame of an animation, a clip of only some parts, or one with the distances in it.
+        /// </summary>
+        public bool CanSend => loaded && !edited && !apart && clip != null && PoseClip.Frames(clip) == 0 && !PoseClip.IsPart(clip);
     }
 
     /// <summary>
@@ -65,6 +73,12 @@ namespace YanK.PoseEditor
         /// <summary>The id of the character being worked on.</summary>
         public int active = -1;
         [SerializeField] private int _lastId = -1;
+        /// <summary>How many times poses were put on the avatars in the scene. Goes back when that is undone, which is how <see cref="PoseStage.Sync"/> finds out.</summary>
+        public int applied;
+        /// <summary>The number of the last drag: gone back by one when its Undo step is taken back, also in the middle of it.</summary>
+        public int drag;
+        /// <summary>What was moved each time. Not part of any Undo.</summary>
+        [NonSerialized] internal readonly List<SceneStep> Steps = new List<SceneStep>();
 
         public PoseActorData Find(int id)
         {

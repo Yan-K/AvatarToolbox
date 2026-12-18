@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
@@ -34,6 +35,8 @@ namespace YanK.PoseEditor
         /// <summary>The joint the rows were made for. Undo and other avatars put new ones in its place.</summary>
         [NonSerialized] private Link _rowsOf;
         private readonly List<HumanBodyBones> _bones = new List<HumanBodyBones>();
+        /// <summary>The limits of the character worked on.</summary>
+        [NonSerialized] private MuscleAngles _angles;
 
         private PosePageView BuildBody()
         {
@@ -48,6 +51,7 @@ namespace YanK.PoseEditor
                 if (_mixOpen) PickWhole(bone);
                 else if (Actor?.Rig.LinkOf(bone) is Link link) _stage.SelectChain(Actor, link.Index);
             };
+            _map.Boxed += PickBoxed;
             _map.PinClicked += TogglePin;
             _map.MenuRequested += JointMenu;
 
@@ -134,7 +138,23 @@ namespace YanK.PoseEditor
         {
             if (_stage == null) return;
             if (bone == HumanBodyBones.LastBone) _stage.ClearSelection();
-            else _stage.Select(Actor, bone, how == PickMode.Toggle ? Picking.Toggle : how == PickMode.Add ? Picking.Add : Picking.Only);
+            else _stage.Select(Actor, bone, HowOf(how));
+        }
+
+        private static Picking HowOf(PickMode how) => how == PickMode.Toggle ? Picking.Toggle : how == PickMode.Add ? Picking.Add : Picking.Only;
+
+        /// <summary>The areas in a box drawn on the figure.</summary>
+        private void PickBoxed(IReadOnlyList<HumanBodyBones> bones, PickMode how)
+        {
+            if (Actor == null) return;
+            if (!_mixOpen)
+            {
+                _stage.Select(Actor, PoseBox.Pick(_stage.Selection, bones.Select(b => Actor.Rig.LinkOf(b)).Where(l => l != null).Select(l => l.Index).ToList(), HowOf(how)));
+                return;
+            }
+            var parts = BodyPart.None;
+            foreach (var bone in bones) parts |= PoseMask.PartOf(bone);
+            PickPart(parts, how);
         }
 
         private void TogglePin(int limb)
@@ -294,7 +314,11 @@ namespace YanK.PoseEditor
                 var row = MuscleRow(muscle);
                 rows.Add(row);
                 int each = muscle, sign = EndsOf(muscle).sign;
-                refresh += () => row.Set(sign * Data.pose.muscles[each]);
+                refresh += () =>
+                {
+                    row.Restyle(PoseView.Degrees && _angles != null ? _angles.StyleOf(each, sign) : NumberStyle.Percent);
+                    row.Set(sign * Data.pose.muscles[each]);
+                };
             }
         }
 
@@ -303,7 +327,7 @@ namespace YanK.PoseEditor
             var (left, right, sign) = EndsOf(muscle);
             VisualElement End(string text, string icon) => text != null ? new Label(text) : Box("pe-slide__icon", new PoseIcon(icon, 13f));
             // A joint can stand past its limits: the number says so, and takes it too.
-            var row = new PoseRow(End(left, "twistL"), End(right, "twistR"), -1f, 1f, 0f, NumberStyle.Plain, reach: 0.5f);
+            var row = new PoseRow(End(left, "twistL"), End(right, "twistR"), -1f, 1f, 0f, NumberStyle.Percent, reach: 0.5f);
             row.Changed += value => Actor?.SetMuscle(muscle, sign * value);
             row.ResetRequested += () =>
             {
@@ -380,13 +404,22 @@ namespace YanK.PoseEditor
                 return button;
             }
 
+            var ground = MakeButton("ground", T("ypeGround", "Ground"), () => Actor?.Ground(), T("ypeGroundTip", "Puts the lowest part of the body on the ground."));
+            OnRight(ground, () => Drop(GroundMenu(), ground));
             Button reset = null;
             reset = MakeButton(null, T("ypeReset", "Reset"), () => Drop(ResetMenu(), reset), T("ypeResetTip", "Which part, and to which pose"));
             reset.Add(Arrow());
             return _toolsBlock = Block(Box("pe-tools",
                 MakeButton("symmetry", T("ypeMirror", "Mirror"), () => Actor?.Mirror(), T("ypeMirrorTip", "Turns the whole pose left to right.")),
-                CopySide(1), CopySide(0), reset,
-                MakeButton("ground", T("ypeGround", "Ground"), () => Actor?.Ground(), T("ypeGroundTip", "Puts the lower foot on the ground."))));
+                CopySide(1), CopySide(0), reset, ground));
+        }
+
+        private GenericMenu GroundMenu()
+        {
+            var menu = new GenericMenu();
+            Add(menu, Item(T("ypeGroundBody", "Lowest Part of the Body")), () => Actor?.Ground(), Actor != null);
+            Add(menu, Item(T("ypeGroundSoles", "Soles")), () => Actor?.Ground(GroundBy.Soles), Actor != null);
+            return menu;
         }
 
         private static void OnRight(VisualElement element, Action clicked) => element.RegisterCallback<PointerUpEvent>(e =>
@@ -435,6 +468,7 @@ namespace YanK.PoseEditor
         {
             var rig = Actor?.Rig;
             _map.SetBones(bone => rig != null && rig[bone] != null);
+            _angles = rig != null ? MuscleAngles.Of(rig.Avatar) : null;
             TakeGroups(rig?.Groups);
             TakeHands(rig);
             TakeFace(rig);

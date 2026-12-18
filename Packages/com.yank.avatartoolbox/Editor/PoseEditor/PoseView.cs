@@ -54,6 +54,7 @@ namespace YanK.PoseEditor
         }));
         private static readonly PoseToggle s_extrasWorn = Add(new PoseToggle(G.Show, "ExtrasWorn", true, () => T("ypeExtrasWorn", "Only Worn Clothes")));
         private static readonly PoseToggle s_skeleton = Add(new PoseToggle(G.Show, "Skeleton", true, () => T("ypeShowSkeleton", "Skeleton")));
+        private static readonly PoseToggle s_startSkeleton = Add(new PoseToggle(G.Show, "StartSkeleton", false, () => T("ypeShowStartSkeleton", "Loaded Pose Skeleton")));
         private static readonly PoseToggle s_arrows = Add(new PoseToggle(G.Show, "Arrows", true, () => T("ypeShowArrows", "Move Arrows")));
         private static readonly PoseToggle s_rings = Add(new PoseToggle(G.Show, "Rings", true, () => T("ypeShowRings", "Rotation Rings")));
         private static readonly PoseChoice s_pointers = Add(new PoseChoice(G.Show, "Pointers", 1, 3, () => T("ypeShowPointers", "Elbow / Knee Direction"), () => new[]
@@ -62,6 +63,7 @@ namespace YanK.PoseEditor
         }));
         private static readonly PoseSlider s_pointerLength = Add(new PoseSlider(G.Show, "PointerLength", 35f, 10f, 100f, "%", () => T("ypePointerLength", "Direction Distance")));
         private static readonly PoseToggle s_body = Add(new PoseToggle(G.Show, "Body", true, () => T("ypeShowBody", "Whole Body Handle")));
+        private static readonly PoseToggle s_everyone = Add(new PoseToggle(G.Show, "Everyone", true, () => T("ypeMoveTogether", "Move All Characters")));
         private static readonly PoseToggle s_pins = Add(new PoseToggle(G.Show, "Pins", true, () => T("ypeShowPins", "Pins")));
         private static readonly PoseToggle s_pinLines = Add(new PoseToggle(G.Show, "PinLines", true, () => T("ypeShowPinLines", "Pin Lines")));
         private static readonly PoseToggle s_reach = Add(new PoseToggle(G.Show, "Reach", true, () => T("ypeShowReach", "Out of Reach Line")));
@@ -128,12 +130,16 @@ namespace YanK.PoseEditor
         /// <summary>Extra bones of clothes that can't be seen only show when the user switches them on one by one.</summary>
         public static bool ExtrasWorn { get => s_extrasWorn.Value; set => s_extrasWorn.Value = value; }
         public static bool Skeleton { get => s_skeleton.Value; set => s_skeleton.Value = value; }
+        /// <summary>The pose as it was loaded, faintly beside the edited one.</summary>
+        public static bool StartSkeleton { get => s_startSkeleton.Value; set => s_startSkeleton.Value = value; }
         public static bool Arrows => s_arrows.Value;
         public static bool Rings => s_rings.Value;
         public static PointerShow Pointers { get => (PointerShow)s_pointers.Value; set => s_pointers.Value = (int)value; }
         /// <summary>Of the limb's length, from the elbow or knee.</summary>
         public static float PointerLength => s_pointerLength.Value / 100f;
         public static bool Body => s_body.Value;
+        /// <summary>With several characters: the handle that moves them all.</summary>
+        public static bool Everyone { get => s_everyone.Value; set => s_everyone.Value = value; }
         public static bool Pins => s_pins.Value;
         public static bool PinLines => s_pinLines.Value;
         public static bool Reach => s_reach.Value;
@@ -180,18 +186,40 @@ namespace YanK.PoseEditor
 
         private static readonly PoseToggle s_limits = new PoseToggle(G.Handles, "Limits", false, () => T("ypeLimits", "Keep Within Muscle Limits"));
         private static readonly PoseToggle s_symmetry = new PoseToggle(G.Handles, "Symmetry", false, () => T("ypeSymmetry", "Symmetry"));
+        private static readonly PoseToggle s_symmetryExtras = new PoseToggle(G.Handles, "SymmetryExtras", true, () => T("ypeSymmetryExtras", "Symmetry for Extra Bones"));
         private static readonly PoseToggle s_hipsFollow = new PoseToggle(G.Handles, "HipsFollow", true, () => T("ypeHipsFollow", "Hips Follow Knees"));
         private static readonly PoseSlider s_shouldersFollow = new PoseSlider(G.Handles, "ShouldersFollow", 0f, 0f, 100f, "%", () => T("ypeShouldersFollow", "Shoulders Follow Hands"));
+        private static readonly PoseToggle s_headFollows = new PoseToggle(G.Handles, "HeadFollows", false, () => T("ypeHeadFollows", "Head Follows Eyes"));
+        private static readonly PoseSlider s_headFollowsBy = new PoseSlider(G.Handles, "HeadFollowsBy", 50f, 0f, 100f, "%", () => T("ypeHeadFollows", "Head Follows Eyes"));
 
         /// <summary>They change poses, not the view: no preset and no <see cref="ResetAll"/> touches them. The window hands them to the stage.</summary>
-        public static readonly IReadOnlyList<PoseSetting> Posing = new PoseSetting[] { s_symmetry, s_limits, s_hipsFollow, s_shouldersFollow };
+        public static readonly IReadOnlyList<PoseSetting> Posing = new PoseSetting[] { s_symmetry, s_symmetryExtras, s_limits, s_hipsFollow, s_shouldersFollow, s_headFollows, s_headFollowsBy };
+        /// <summary>Those with a control in the window itself.</summary>
+        public static bool HasControl(PoseSetting setting) => setting == s_symmetry || setting == s_headFollows || setting == s_headFollowsBy;
 
         public static bool Limits { get => s_limits.Value; set => s_limits.Value = value; }
         /// <summary>Dragging the knee of a pinned foot takes the hips along.</summary>
         public static bool HipsFollow { get => s_hipsFollow.Value; set => s_hipsFollow.Value = value; }
         /// <summary>How far the collarbones go along with their hands, 0 … 1.</summary>
         public static float ShouldersFollow { get => s_shouldersFollow.Value / 100f; set => s_shouldersFollow.Value = value * 100f; }
+        /// <summary>The head turns along with eyes that look at something. How far: <see cref="HeadFollowsBy"/>.</summary>
+        public static bool HeadFollows { get => s_headFollows.Value; set => s_headFollows.Value = value; }
+        public static PoseSlider HeadFollowsBy => s_headFollowsBy;
         public static bool Symmetry { get => s_symmetry.Value; set => s_symmetry.Value = value; }
+        /// <summary>With <see cref="Symmetry"/> an extra bone's partner on the other side turns too.</summary>
+        public static bool SymmetryExtras { get => s_symmetryExtras.Value; set => s_symmetryExtras.Value = value; }
+
+        // ── The window's own ──
+
+        private static readonly PoseChoice s_muscleNumbers = new PoseChoice(G.Handles, "MuscleNumbers", 0, 2, () => T("ypeMuscleNumbers", "Muscle Sliders"), () => new[]
+        {
+            T("ypeNumbersDegrees", "Degrees"), T("ypeNumbersPercent", "Percent"),
+        });
+
+        /// <summary>Neither of the view nor of the posing.</summary>
+        public static PoseSetting MuscleNumbers => s_muscleNumbers;
+        /// <summary>The numbers beside the sliders of the muscles are angles, not parts of the muscle's range.</summary>
+        public static bool Degrees { get => s_muscleNumbers.Value == 0; set => s_muscleNumbers.Value = value ? 0 : 1; }
 
         // ── All at once ──
 
@@ -225,6 +253,7 @@ namespace YanK.PoseEditor
                 Style = GizmoStyle.Minimal;
                 Pointers = PointerShow.Always;
                 s_body.Value = false;
+                s_everyone.Value = false;
                 s_marker.Value = false;
             }),
             new Preset(() => T("ypePresetEverything", "Everything"), () =>

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace YanK.PoseEditor
 {
@@ -29,18 +30,43 @@ namespace YanK.PoseEditor
         private int _part;
         private PoseActor _editing;
         private int _group;
+        /// <summary>The mouse was down when the edit under way was last gone on with.</summary>
+        private bool _held;
+        /// <summary>The document's number for it.</summary>
+        private int _drag;
         private bool _limits;
+        private float _headFollows;
+        /// <summary>How far heads follow may have changed, or poses came back from another time: those with a target are looked after again.</summary>
+        private bool _headsDue;
         /// <summary>Avatars are being moved in the scene: the characters remember the poses they had before.</summary>
         private bool _carried;
 
         /// <summary>Left and right move together.</summary>
         public bool Symmetry;
 
+        /// <summary>So do the extra bones: two pigtails.</summary>
+        public bool SymmetryExtras;
+
         /// <summary>Dragging the knee of a pinned foot takes the hips along: the character crouches. Off, the knee only turns, like an elbow.</summary>
         public bool HipsFollow = true;
 
         /// <summary>How far the collarbones go along with their hands: 0 not at all … 1.</summary>
         public float ShouldersFollow = 0f;
+
+        /// <summary>
+        /// How far the neck and the head go along when the eyes look at something far aside: 0 not at all … 1. Only while the eyes
+        /// have a target. Back at 0 the heads are as they were posed.
+        /// </summary>
+        public float HeadFollows
+        {
+            get => _headFollows;
+            set
+            {
+                if (_headFollows == value) return;
+                _headFollows = value;
+                _headsDue = true;
+            }
+        }
 
         /// <summary>Keeps what is edited within the avatars' muscle limits.</summary>
         public bool Limits
@@ -67,6 +93,7 @@ namespace YanK.PoseEditor
         public PoseStage(PoseStageDocument doc)
         {
             Doc = doc;
+            _applied = doc.applied;
             Match();
         }
 
@@ -161,6 +188,7 @@ namespace YanK.PoseEditor
         /// </summary>
         public void Tick()
         {
+            if (!IsHeld) _held = false;
             // The character stays in the document: undoing the deletion brings it back with its pose.
             foreach (var actor in _actors)
                 if (!actor.Rig.IsValid)
@@ -168,7 +196,7 @@ namespace YanK.PoseEditor
                     Sync();
                     break;
                 }
-            if (_actors.Count == 0 || !Preview.IsActive || IsDragging) return;
+            if (_actors.Count == 0 || !Preview.IsActive || IsDragging || ShowsStart) return;
 
             _touched.Clear();
             foreach (var actor in _actors)
@@ -189,19 +217,27 @@ namespace YanK.PoseEditor
                 ShowTouched();
                 return;
             }
-            bool looked = false;
             foreach (var actor in _actors)
-            {
-                if (!actor.EyesMoved()) continue;
-                actor.SolveEyes();
-                Preview.Show(actor.Rig, actor.Pose);
-                looked = true;
-            }
-            if (looked) Repaint();
+                if (actor.EyesMoved() || _headsDue && actor.Data.aimEyes) _touched.Add(actor);
+            _headsDue = false;
+            if (_touched.Count == 0) return;
+            // What hangs on a head that turns is found to have moved the next time.
+            SolveHeads(0);
+            foreach (var actor in _touched) actor.SolveEyes();
+            ShowTouched();
         }
 
-        /// <summary>A handle of the stage is being dragged: the pose belongs to that edit.</summary>
-        private bool IsDragging => _act != null && _group == Undo.GetCurrentGroup() && GUIUtility.hotControl != 0;
+        /// <summary>A handle of the stage or a slider is being dragged: the pose belongs to that edit.</summary>
+        public bool IsDragging => _act != null && IsHeld && Lasts;
+
+        /// <summary>The mouse is down on something: a handle in the Scene view, or a control of a window.</summary>
+        private static bool IsHeld => GUIUtility.hotControl != 0 || MouseCaptureController.IsMouseCaptured();
+
+        /// <summary>
+        /// Whether the edit started last isn't over. Unity begins another Undo group at each key and shortcut, also in the middle of
+        /// a drag: while the mouse is held all the same it is one edit, worked out from the pose it started on.
+        /// </summary>
+        private bool Lasts => _group == Undo.GetCurrentGroup() || _held && IsHeld;
 
         /// <summary>Works on another character. What was selected belonged to the last one.</summary>
         public void Activate(PoseActor actor) => Select(actor, Nothing);
@@ -209,10 +245,15 @@ namespace YanK.PoseEditor
         /// <summary>After the document changed (Undo, adding, removing): the characters it has now, in its poses.</summary>
         public void Sync()
         {
+            // In the middle of a drag: one whose step is still there goes on. Undone, what comes next is a step of its own, from the
+            // pose as it is now.
+            string act = IsDragging && Doc.drag == _drag ? _act : null;
+            FollowScene();
             var was = Active;
             bool changed = Match();
             if (was != Active || Primary == EyeTarget && !Active.Data.aimEyes) ClearSelection();
             Refresh();
+            if (!changed) _act = act;
             if (changed || was != Active) ActorsChanged?.Invoke();
         }
 
@@ -324,7 +365,12 @@ namespace YanK.PoseEditor
         }
 
         /// <summary>Whether this is still the edit that was started last: the same thing done to the same part, with the mouse down all the while.</summary>
-        internal bool GoesOn(PoseActor actor, string act, int part) => _act == act && _part == part && _editing == actor && _group == Undo.GetCurrentGroup();
+        internal bool GoesOn(PoseActor actor, string act, int part)
+        {
+            if (_act != act || _part != part || _editing != actor || !Lasts) return false;
+            _held = IsHeld;
+            return true;
+        }
 
         /// <summary>Starts an edit and its Undo step.</summary>
         internal void Start(PoseActor actor, string act, int part, string name)
@@ -338,6 +384,8 @@ namespace YanK.PoseEditor
             _part = part;
             _editing = actor;
             _group = Undo.GetCurrentGroup();
+            _drag = ++Doc.drag;
+            _held = IsHeld;
         }
 
         /// <summary>All that an edit of the character can change stands as it did at the start.</summary>
@@ -376,15 +424,25 @@ namespace YanK.PoseEditor
             ShowTouched();
         }
 
-        /// <summary>The pins and eyes of all characters touched. Each pin sees to it that what it hangs on is solved before it; heads stay where they are, so the eyes come last.</summary>
+        /// <summary>The heads, pins and eyes of all characters touched. Each pin sees to it that what it hangs on is solved before it; eyes move nothing, so they come last.</summary>
         private void Solve()
         {
+            SolveHeads(0);
             foreach (var actor in _touched) actor.SolvePins();
             foreach (var actor in _touched)
             {
                 actor.SolveEyes();
                 actor.Data.edited = true;
             }
+        }
+
+        /// <summary>The heads that go along with their eyes, of the characters touched from one on. Those who look at each other need a few rounds: each head that turns takes its eyes elsewhere.</summary>
+        private void SolveHeads(int from)
+        {
+            bool each = false;
+            for (int i = from; _headFollows > 0f && i < _touched.Count; i++) each |= _touched[i].Data.aimEyes && _touched[i].Data.eyeAim == EyeAim.Actor;
+            for (int round = 0; round < (each ? 4 : 1); round++)
+                for (int i = from; i < _touched.Count; i++) _touched[i].SolveHead();
         }
 
         /// <summary>Lists the characters an edit of one changes, itself first: those with a hand or foot on it, or their eyes, and those that hang on them.</summary>
@@ -409,6 +467,7 @@ namespace YanK.PoseEditor
         {
             End();
             _carried = false;
+            _headsDue |= _headFollows > 0f || _actors.Exists(a => a.Pose.IsLed);
             foreach (var actor in _actors) Restore(actor);
             Repaint();
         }
@@ -418,6 +477,7 @@ namespace YanK.PoseEditor
         {
             End();
             _carried = false;
+            _headsDue |= _headFollows > 0f || actor.Pose.IsLed;
             Restore(actor);
             ShowWithFollowers(actor);
         }
@@ -441,6 +501,7 @@ namespace YanK.PoseEditor
         {
             Touch(actor);
             for (int i = 1; i < _touched.Count; i++) _touched[i].PrepareToFollow();
+            SolveHeads(1);
             for (int i = 1; i < _touched.Count; i++) _touched[i].SolvePins();
             for (int i = 1; i < _touched.Count; i++)
             {
@@ -458,6 +519,8 @@ namespace YanK.PoseEditor
 
         internal void Repaint()
         {
+            // Something was changed all the same: the edited poses are what it changed.
+            ShowPose();
             // The meshes are skinned once a frame, and the editor has no frames of its own.
             EditorApplication.QueuePlayerLoopUpdate();
             SceneView.RepaintAll();

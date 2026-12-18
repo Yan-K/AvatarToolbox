@@ -22,7 +22,8 @@ namespace YanK.PoseEditor
         public event Action Closed;
 
         /// <param name="under">The button it hangs below.</param>
-        public PoseViewPanel(VisualElement under)
+        /// <param name="switches">What is on or off for now, not kept as an option.</param>
+        public PoseViewPanel(VisualElement under, params PoseSwitch[] switches)
         {
             _under = under;
             AddToClassList("pe-panel");
@@ -54,11 +55,29 @@ namespace YanK.PoseEditor
                 last = setting.Group;
                 list.Add(Line(setting));
             }
+            // Neither of these nor of the posing: what is above and below leaves them alone.
+            list.Add(Heading(T("ypeGroupScene", "Scene View")));
+            list.Add(Line(PoseToolbar.Shown));
+            foreach (var each in switches)
+            {
+                var box = new Toggle { tooltip = each.Tip };
+                box.RegisterValueChangedCallback(e =>
+                {
+                    each.Set(e.newValue);
+                    Refresh();
+                });
+                _refresh += () =>
+                {
+                    box.SetValueWithoutNotify(each.IsOn);
+                    box.SetEnabled(each.CanSet);
+                };
+                list.Add(Line(each.Label, box, null));
+            }
             // Not of the view, and left alone by what is above and below.
             list.Add(Heading(T("ypeGroupPosing", "Posing")));
             foreach (var setting in PoseView.Posing)
-                // Symmetry has its button in the window.
-                if (setting.Key != "Symmetry") list.Add(Line(setting));
+                if (!PoseView.HasControl(setting)) list.Add(Line(setting));
+            list.Add(Line(PoseView.MuscleNumbers));
             var autosave = new Toggle();
             autosave.RegisterValueChangedCallback(e => PoseAutosave.On = e.newValue);
             _refresh += () => autosave.SetValueWithoutNotify(PoseAutosave.On);

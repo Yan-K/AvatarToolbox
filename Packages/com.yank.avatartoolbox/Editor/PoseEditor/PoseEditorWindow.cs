@@ -129,6 +129,7 @@ namespace YanK.PoseEditor
             if (!_stage.IsValid || !_stage.Preview.IsActive) StopEditing();
             // Idle Master shows its idle on the same avatars: going to its window hands them over.
             else if (focusedWindow != null && focusedWindow.GetType().FullName == IdleMasterLink.Window) StopEditing();
+            else TickScene();
         }
 
         // ── The stage ──
@@ -165,12 +166,14 @@ namespace YanK.PoseEditor
             _stage.Refresh();
             if (!PoseHandles.Moves && !PoseHandles.Turns) Tools.current = Tool.Move;
             if (_wasActive == Actor.Id && _wasSelected.Count > 0) _stage.Select(Actor, _wasSelected);
+            BeginScene();
             RefreshState();
         }
 
         private void EndStage()
         {
             if (_stage == null) return;
+            EndScene();
             _wasSelected.Clear();
             if (Actor != null && _stage.Primary != PoseStage.EyeTarget) _wasSelected.AddRange(_stage.Selection);
             _wasActive = Actor != null ? Actor.Id : -1;
@@ -204,9 +207,11 @@ namespace YanK.PoseEditor
             if (_stage != null)
             {
                 _stage.Symmetry = PoseView.Symmetry;
+                _stage.SymmetryExtras = PoseView.SymmetryExtras;
                 _stage.Limits = PoseView.Limits;
                 _stage.HipsFollow = PoseView.HipsFollow;
                 _stage.ShouldersFollow = PoseView.ShouldersFollow;
+                _stage.HeadFollows = PoseView.HeadFollows ? PoseView.HeadFollowsBy.Value / 100f : 0f;
             }
             RefreshOptions();
         }
@@ -233,6 +238,11 @@ namespace YanK.PoseEditor
             if (_stage == null || !_stage.IsValid || !_stage.Preview.IsActive) return;
             // Unity's own gizmo would move an avatar or a bone for real.
             Tools.hidden = _stage.Primary != PoseStage.Nothing || _stage.Owner(UnityEditor.Selection.activeTransform) != null;
+            if (Comparing)
+            {
+                OnCompareScene();
+                return;
+            }
             SceneCommands(Event.current);
             _handles.OnSceneGUI(view);
         }

@@ -25,6 +25,8 @@ namespace YanK.PoseEditor
             _over.Begin(_camera);
             _texts.Clear();
             _under.Opacity = PoseView.Opacity;
+            DrawStarts();
+            if (ShowsAll) DrawAll();
             foreach (var actor in _stage.Actors)
                 if (actor != _stage.Active && PoseView.Others && !actor.Data.hidden && FigureOf(actor) is PoseFigure figure) DrawOther(actor, figure);
             var active = _stage.Active;
@@ -38,6 +40,7 @@ namespace YanK.PoseEditor
             _under.Draw(covered, PoseView.CoveredOpacity);
             _over.Draw();
             DrawTexts();
+            DrawBox();
         }
 
         // ── The other characters ──
@@ -48,9 +51,9 @@ namespace YanK.PoseEditor
             foreach (var node in figure.Human)
             {
                 if (node.Alpha <= 0f) continue;
-                bool hovered = _hovered == IdOf(actor, node.Link.Index);
+                bool hovered = IsLit(actor, node);
                 DrawDot(hovered ? _over : _under, node.Handle, RadiusOf(node) * 0.85f * (hovered ? 1.3f : 1f), actor.Color, hovered ? 1f : faint * node.Alpha);
-                if (hovered && PoseView.Names != NameShow.Off) Name(node);
+                if (hovered && !IsBoxing && PoseView.Names != NameShow.Off) Name(node);
             }
             DrawPins(actor, figure, faint);
             if (ShowsMarkers && figure.Head != null) DrawMarker(actor, figure, faint);
@@ -75,7 +78,12 @@ namespace YanK.PoseEditor
             if (PoseView.Extras && PoseView.Skeleton && OnPage(PosePage.Body))
                 foreach (var node in figure.Extras)
                     if (node.Alpha > 0f && node.Link.Parent != null)
-                        _under.Line(figure.ToWorld(node.Link.Parent.Copy.position), node.At, 1.5f * PoseView.LineWidth, Faded(ColorOf(node), 0.45f * node.Alpha));
+                    {
+                        var color = Faded(ColorOf(node), 0.45f * node.Alpha);
+                        _under.Line(figure.ToWorld(node.Link.Parent.Copy.position), node.At, 1.5f * PoseView.LineWidth, color);
+                        // On to the tip the strand is pulled by.
+                        if (node.Tail != node.At) _under.Line(node.At, node.Tail, 1.5f * PoseView.LineWidth, color);
+                    }
             bool shapes = style == GizmoStyle.Bones || style == GizmoStyle.Capsules || style == GizmoStyle.Rings;
             if (shapes) DrawShapes(actor, figure, style);
             foreach (var node in figure.Human) DrawJoint(actor, node, shapes && node.Kind != PoseKind.Eye);
@@ -119,7 +127,7 @@ namespace YanK.PoseEditor
             Vector3 front = figure.ToWorld(Vector3.forward) - figure.ToWorld(Vector3.zero);
             foreach (var node in _sorted)
             {
-                bool usable = node.Alpha > 0f, selected = _stage.IsSelected(actor, node.Link.Index), hovered = _hovered == IdOf(actor, node.Link.Index);
+                bool usable = node.Alpha > 0f, selected = _stage.IsSelected(actor, node.Link.Index), hovered = IsLit(actor, node);
                 // What the tool can't use is there, but steps back.
                 float alpha = usable ? node.Alpha : 0.4f * Near(node);
                 if (alpha <= 0f) continue;
@@ -173,7 +181,7 @@ namespace YanK.PoseEditor
         private void DrawJoint(PoseActor actor, PoseNode node, bool shaped)
         {
             if (node.Alpha <= 0f) return;
-            bool selected = _stage.IsSelected(actor, node.Link.Index), hovered = _hovered == IdOf(actor, node.Link.Index);
+            bool selected = _stage.IsSelected(actor, node.Link.Index), hovered = IsLit(actor, node);
             if (PoseView.Names == NameShow.Always || hovered && PoseView.Names == NameShow.Hover && _held.Grip == Grip.None) Name(node);
             if (shaped && !selected && !hovered) return;
             var batch = selected || hovered ? _over : _under;
@@ -233,7 +241,7 @@ namespace YanK.PoseEditor
             bool rings = ShowsRings(node, out bool faint);
             if (rings) DrawRings(actor, node, size, faint ? 0.45f : 1f);
             if (Moves && node.Movable && PoseView.Arrows) DrawMove(node.Handle, size, MoveAxes(actor, node), rings && Turns);
-            if (PoseView.Reach && IsDragging && _held.Asked is Vector3 asked && node.Bone == _held.Bone && (asked - node.Handle).sqrMagnitude > 4e-6f)
+            if (PoseView.Reach && IsDragging && _held.Asked is Vector3 asked && node.Link.Index == _held.Link && (asked - node.Handle).sqrMagnitude > 4e-6f)
             {
                 _over.Dashed(node.Handle, asked, 1.8f, 4f, PoseView.Selected);
                 _over.Ring(asked, 5f, 2f, PoseView.Selected);

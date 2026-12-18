@@ -8,7 +8,7 @@ namespace YanK.PoseEditor
     /// FK and IK on the rig's copy, in the avatar's space. Every call starts from the copy standing in the pose given and
     /// leaves it standing in the result, with the hips where they were (but <see cref="MoveHips"/>).
     /// </summary>
-    internal sealed class PoseSolver
+    internal sealed partial class PoseSolver
     {
         private readonly PoseRig _rig;
         /// <summary>Keeps what is edited within the avatar's muscle limits.</summary>

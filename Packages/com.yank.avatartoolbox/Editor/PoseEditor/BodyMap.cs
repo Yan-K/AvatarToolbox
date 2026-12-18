@@ -38,11 +38,17 @@ namespace YanK.PoseEditor
         private bool _twoChests;
         /// <summary>A bone, kPins + a limb, or kNone.</summary>
         private int _hovered = kNone;
+        /// <summary>The areas in the box that is being drawn from beside the figure.</summary>
+        private readonly List<HumanBodyBones> _boxed = new List<HumanBodyBones>();
+        private bool _pressed, _boxing;
+        private Vector2 _from, _to;
 
         /// <summary>A bone's area was clicked; LastBone = the empty space.</summary>
         public event Action<HumanBodyBones, PickMode> Picked;
         /// <summary>Double-click: the bone with everything that hangs on it.</summary>
         public event Action<HumanBodyBones> ChainPicked;
+        /// <summary>A box drawn from the empty space, with the middles of these areas in it; never none.</summary>
+        public event Action<IReadOnlyList<HumanBodyBones>, PickMode> Boxed;
         /// <summary>0 left hand, 1 right hand, 2 left foot, 3 right foot.</summary>
         public event Action<int> PinClicked;
         /// <summary>Right-click: the bone (or LastBone), the pin (or −1) and the place in the window.</summary>
@@ -57,13 +63,19 @@ namespace YanK.PoseEditor
             Add(_left = SideLabel(0, "pose-side--left"));
             SetBones(bone => bone != HumanBodyBones.UpperChest);
 
-            RegisterCallback<PointerMoveEvent>(e => Hover(Find(e.localPosition)));
+            RegisterCallback<PointerMoveEvent>(e =>
+            {
+                if (_pressed) DragBox(e.localPosition);
+                else Hover(Find(e.localPosition));
+            });
             RegisterCallback<PointerLeaveEvent>(_ => Hover(kNone));
             RegisterCallback<PointerDownEvent>(Press);
             RegisterCallback<PointerUpEvent>(e =>
             {
-                if (e.button == 1) Menu(Find(e.localPosition), e.position);
+                if (e.button == 0 && _pressed) Release(e);
+                else if (e.button == 1) Menu(Find(e.localPosition), e.position);
             });
+            RegisterCallback<PointerCaptureOutEvent>(_ => DropBox());
             RegisterCallback<KeyDownEvent>(Key);
             RegisterCallback<BlurEvent>(_ => Hover(kNone));
         }
@@ -168,9 +180,47 @@ namespace YanK.PoseEditor
             if (e.button != 0) return;
             int target = Find(e.localPosition);
             Hover(target);
-            if (target >= 0 && target < kPins && e.clickCount == 2 && !e.actionKey && !e.shiftKey) ChainPicked?.Invoke((HumanBodyBones)target);
+            // A click there or the beginning of a box: that shows later.
+            if (target == kNone)
+            {
+                DropBox();
+                this.CapturePointer(e.pointerId);
+                _from = _to = e.localPosition;
+                _pressed = true;
+            }
+            else if (target >= 0 && target < kPins && e.clickCount == 2 && !e.actionKey && !e.shiftKey) ChainPicked?.Invoke((HumanBodyBones)target);
             else Click(target, ModeOf(e.actionKey, e.shiftKey));
             e.StopPropagation();
+        }
+
+        private void DragBox(Vector2 to)
+        {
+            if (!_boxing && !PoseBox.Began(_from, to)) return;
+            _boxing = true;
+            _to = to;
+            _boxed.Clear();
+            var box = PoseBox.Of(_from, _to);
+            foreach (var area in _areas)
+                if (area.Present && PoseBox.Has(box, RectOf((int)area.Bone).center)) _boxed.Add(area.Bone);
+            MarkDirtyRepaint();
+        }
+
+        private void Release(PointerUpEvent e)
+        {
+            bool boxing = _boxing;
+            var boxed = _boxed.ToArray();
+            DropBox();
+            this.ReleasePointer(e.pointerId);
+            e.StopPropagation();
+            if (!boxing) Click(kNone, ModeOf(e.actionKey, e.shiftKey));
+            else if (boxed.Length > 0) Boxed?.Invoke(boxed, ModeOf(e.actionKey, e.shiftKey));
+        }
+
+        private void DropBox()
+        {
+            _pressed = _boxing = false;
+            _boxed.Clear();
+            MarkDirtyRepaint();
         }
 
         private void Click(int target, PickMode mode)
@@ -185,6 +235,15 @@ namespace YanK.PoseEditor
 
         private void Key(KeyDownEvent e)
         {
+            if (_pressed)
+            {
+                // Until the button comes up nothing more happens.
+                if (e.keyCode != KeyCode.Escape) return;
+                DropBox();
+                this.ReleasePointer(PointerId.mousePointerId);
+                e.StopPropagation();
+                return;
+            }
             Vector2 way = WayOf(e.keyCode);
             if (way != Vector2.zero) Hover(Next(way));
             else if (_hovered != kNone && IsEnter(e.keyCode)) Click(_hovered, ModeOf(e.actionKey, e.shiftKey));
@@ -246,7 +305,26 @@ namespace YanK.PoseEditor
             float depth = 0f;
             if (_amounts != null) _amounts.TryGetValue(area.Bone, out depth);
             else if (_selected.Contains(area.Bone)) depth = 1f;
-            return Color.Lerp(rest, color, (int)area.Bone == _hovered ? Mathf.Max(0.42f, depth * 0.9f) : depth);
+            return Color.Lerp(rest, color, (int)area.Bone == _hovered || _boxed.Contains(area.Bone) ? Mathf.Max(0.42f, depth * 0.9f) : depth);
+        }
+
+        private void DrawBox(Painter2D painter)
+        {
+            var box = PoseBox.Of(Vector2.Max(contentRect.min, Vector2.Min(contentRect.max, _from)), Vector2.Max(contentRect.min, Vector2.Min(contentRect.max, _to)));
+            Color fill = PoseColors.Selected, edge = fill;
+            fill.a *= 0.1f;
+            edge.a *= 0.7f;
+            painter.fillColor = fill;
+            painter.strokeColor = edge;
+            painter.lineWidth = 1f;
+            painter.BeginPath();
+            painter.MoveTo(box.min);
+            painter.LineTo(new Vector2(box.xMax, box.yMin));
+            painter.LineTo(box.max);
+            painter.LineTo(new Vector2(box.xMin, box.yMax));
+            painter.ClosePath();
+            painter.Fill();
+            painter.Stroke();
         }
 
         protected override void Draw(Painter2D painter)
@@ -284,6 +362,7 @@ namespace YanK.PoseEditor
                 if (_pins[limb]) painter.Dot(at, radius, PoseColors.Of(limb & 1));
                 painter.Icon("pin", at, radius * 1.3f, _pins[limb] ? PoseColors.PinOn : hot ? PoseColors.PinHot : PoseColors.PinOff);
             }
+            if (_boxing) DrawBox(painter);
         }
     }
 }

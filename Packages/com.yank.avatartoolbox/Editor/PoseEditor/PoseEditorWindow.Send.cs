@@ -60,10 +60,16 @@ namespace YanK.PoseEditor
         {
             HideSendPanel();
             var ids = ours.Select(d => d.id).ToArray();
-            // A frame of an animation is a pose of its own too: the clip as it is would be the whole animation.
-            var unsaved = ours.Where(d => d.edited || d.clip == null || PoseClip.Frames(d.clip) > 0).ToArray();
-            if (unsaved.Length > 0) Save(unsaved, () => SendSaved(ids, slots));
-            else SendSaved(ids, slots);
+            var unsaved = ours.Where(d => !d.CanSend).ToArray();
+            if (unsaved.Length == 0)
+            {
+                SendSaved(ids, slots);
+                return;
+            }
+            bool apart = Array.Exists(unsaved, d => d.apart);
+            Save(unsaved, false, () => SendSaved(ids, slots));
+            // Why it asks for another name.
+            if (apart && _named != null) Say(T("ypeSendApart", "Idle Master can't use a clip that includes the distance between characters. Save one without it."));
         }
 
         private void SendSaved(int[] ids, int[] slots)

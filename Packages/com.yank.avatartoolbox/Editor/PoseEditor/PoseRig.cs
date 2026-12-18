@@ -23,6 +23,8 @@ namespace YanK.PoseEditor
         public ExtraChain Chain;
         /// <summary>The nearest bone above it that a line is drawn from, or null.</summary>
         public Link Parent;
+        /// <summary>What it lies in; null for the avatar itself.</summary>
+        public Link Holder;
         /// <summary>Its local transform in the scene pose.</summary>
         public Vector3 Position, Scale;
         public Quaternion Rotation;
@@ -64,6 +66,8 @@ namespace YanK.PoseEditor
         private readonly List<Link> _turned = new List<Link>();
         private readonly List<SkinnedMeshRenderer> _renderers = new List<SkinnedMeshRenderer>();
         private readonly List<ExtraMesh> _meshes = new List<ExtraMesh>();
+        /// <summary>How the avatar and the <see cref="Posed"/> links are turned in the T-pose, by index.</summary>
+        private readonly Dictionary<int, Quaternion> _upright = new Dictionary<int, Quaternion>();
         private HumanPose _set, _read;
 
         private static readonly MethodInfo s_postRotation = typeof(Avatar).GetMethod("GetPostRotation",
@@ -116,6 +120,8 @@ namespace YanK.PoseEditor
             MeasureSoles();
             MeasureHomes();
             var rest = Links.ConvertAll(l => l.Copy.position);
+            _upright[0] = Quaternion.identity;
+            foreach (var link in Posed) _upright[link.Index] = link.Copy.rotation;
             CaptureScene();
             Groups = SortExtras(rest);
             EditorApplication.hierarchyChanged += RefreshGroups;
@@ -149,7 +155,7 @@ namespace YanK.PoseEditor
         {
             var copy = new GameObject(source.name) { hideFlags = HideFlags.HideAndDontSave }.transform;
             if (parent != null) copy.SetParent(parent, false);
-            var link = new Link { Index = Links.Count, Source = source, Copy = copy, Path = path, Parent = above };
+            var link = new Link { Index = Links.Count, Source = source, Copy = copy, Path = path, Parent = above, Holder = above };
             Links.Add(link);
             if (!_byPath.ContainsKey(path)) _byPath[path] = link;
             Pull(link);
@@ -275,6 +281,20 @@ namespace YanK.PoseEditor
             for (var t = renderer.transform; t != null && t != Animator.transform; t = t.parent)
                 if (!t.gameObject.activeSelf) return false;
             return true;
+        }
+
+        /// <summary>Adds the objects of the meshes that can be seen.</summary>
+        public void AddMeshes(List<GameObject> to)
+        {
+            for (int m = 0; m < _renderers.Count; m++)
+                if (IsShown(m)) to.Add(_renderers[m].gameObject);
+        }
+
+        /// <summary>The extra bones that belong to a mesh's object, or null.</summary>
+        public ExtraGroup GroupOf(GameObject clothes)
+        {
+            int mesh = _renderers.FindIndex(r => r != null && r.gameObject == clothes);
+            return mesh < 0 ? null : Groups.GroupOf(mesh);
         }
 
         /// <summary>Clothes may have been switched on or off in the scene.</summary>
@@ -705,10 +725,40 @@ namespace YanK.PoseEditor
                 var link = Find(extra.path);
                 if (link == null) continue;
                 var to = PartnerOf(link) ?? link;
-                Quaternion above = link.Copy.parent.rotation, aboveTo = to.Copy.parent.rotation;
-                Quaternion turn = above * extra.rotation * Quaternion.Inverse(link.Rotation) * Quaternion.Inverse(above);
-                pose.SetExtra(to.Path, (Quaternion.Inverse(aboveTo) * PoseData.MirrorRotation(turn) * aboveTo * to.Rotation).normalized);
+                pose.SetExtra(to.Path, Across(extra.rotation, link, link.Copy.parent.rotation, to, to.Copy.parent.rotation));
             }
+        }
+
+        /// <param name="above">How what the link lies in is turned in the T-pose.</param>
+        private static Quaternion Across(Quaternion rotation, Link link, Quaternion above, Link to, Quaternion aboveTo)
+        {
+            Quaternion turn = above * rotation * Quaternion.Inverse(link.Rotation) * Quaternion.Inverse(above);
+            return (Quaternion.Inverse(aboveTo) * PoseData.MirrorRotation(turn) * aboveTo * to.Rotation).normalized;
+        }
+
+        /// <summary>
+        /// The extra bone on the other side, and how it is turned as the mirror image of this one now, by the same rule as
+        /// <see cref="MirrorExtras"/>. The copy stays as it stands. False where there is none.
+        /// </summary>
+        public bool MirrorExtra(Link link, out Link partner, out Quaternion rotation)
+        {
+            rotation = default;
+            partner = PartnerOf(link);
+            if (partner == null || partner.IsHuman || partner.Chain == null) return false;
+            rotation = Across(link.Copy.localRotation, link, UprightAbove(link), partner, UprightAbove(partner));
+            return true;
+        }
+
+        /// <summary>How what a link lies in is turned in the T-pose, with all that is no part of the body at rest.</summary>
+        private Quaternion UprightAbove(Link link)
+        {
+            var rest = Quaternion.identity;
+            for (var above = link.Holder; above != null; above = above.Holder)
+            {
+                if (_upright.TryGetValue(above.Index, out var upright)) return upright * rest;
+                rest = above.Rotation * rest;
+            }
+            return rest;
         }
     }
 }
