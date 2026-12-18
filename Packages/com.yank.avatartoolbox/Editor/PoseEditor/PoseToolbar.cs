@@ -43,6 +43,37 @@ namespace YanK.PoseEditor
         }
     }
 
+    /// <summary>
+    /// The colour of IK, of FK or of both along the lower edge of the button for it, in the window and in the Scene view: what the same
+    /// colour around the joints means. Not there while the joints don't have it.
+    /// </summary>
+    internal sealed class PoseModeMark : VisualElement
+    {
+        /// <param name="mode">0 IK, 1 FK, 2 both.</param>
+        public PoseModeMark(int mode)
+        {
+            pickingMode = PickingMode.Ignore;
+            style.position = Position.Absolute;
+            style.left = style.right = style.bottom = 0f;
+            style.height = 2f;
+            style.flexDirection = FlexDirection.Row;
+            for (int i = 0; i < 2; i++)
+                if (mode == i || mode == 2) Add(new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1f }, userData = i });
+            RegisterCallback<AttachToPanelEvent>(_ =>
+            {
+                PoseView.Changed += Refresh;
+                Refresh();
+            });
+            RegisterCallback<DetachFromPanelEvent>(_ => PoseView.Changed -= Refresh);
+        }
+
+        private void Refresh()
+        {
+            style.display = PoseView.ModeColors ? DisplayStyle.Flex : DisplayStyle.None;
+            foreach (var half in Children()) half.style.backgroundColor = (int)half.userData == 0 ? PoseView.ColorIk : PoseView.ColorFk;
+        }
+    }
+
     /// <summary>One of the window's switches, with the window's picture of it.</summary>
     internal class PoseSwitchTool : EditorToolbarToggle
     {
@@ -146,6 +177,7 @@ namespace YanK.PoseEditor
             {
                 var tool = kTools[i];
                 Add(_modes[i] = new EditorToolbarToggle());
+                _modes[i].Add(new PoseModeMark(i));
                 _modes[i].RegisterValueChangedCallback(_ =>
                 {
                     Tools.current = tool;

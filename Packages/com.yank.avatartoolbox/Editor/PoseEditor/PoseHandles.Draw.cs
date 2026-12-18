@@ -30,6 +30,10 @@ namespace YanK.PoseEditor
             _over.Begin(_camera);
             _texts.Clear();
             _under.Opacity = PoseView.Opacity;
+            bool moves = Moves, turns = Turns, colored = PoseView.ModeColors && (moves || turns);
+            _ik = colored && moves ? PoseView.ColorIk : (Color?)null;
+            _fk = colored ? PoseView.ColorFk : (Color?)null;
+            _turns = turns;
             DrawStarts();
             if (ShowsAll) DrawAll();
             foreach (var actor in _stage.Actors)
@@ -76,6 +80,16 @@ namespace YanK.PoseEditor
 
         private static Color ColorOf(PoseNode node) => node.Kind == PoseKind.Extra ? PoseView.ExtraColor(node.Link.Chain.Group.Color) : PoseView.ColorOf(node.Side);
 
+        /// <summary>The colours of IK and FK while the tool does it, for one drawing; null: the edges stay dark.</summary>
+        private Color? _ik, _fk;
+        private bool _turns;
+
+        /// <summary>What dragging a joint does, as a colour for its edge: it goes along with the mouse, or it turns.</summary>
+        private Color? ModeOf(PoseNode node) => node.Movable && _ik.HasValue ? _ik : _fk;
+
+        /// <summary>The same for a line or shape that only leads to it: with the Move tool all of them are IK.</summary>
+        private Color? ModeOfLine(PoseNode node) => _turns ? ModeOf(node) : _ik;
+
         private void DrawSkeleton(PoseActor actor, PoseFigure figure)
         {
             var style = PoseView.Style;
@@ -103,16 +117,18 @@ namespace YanK.PoseEditor
                 bool finger = node.Kind == PoseKind.Finger;
                 float width = (finger ? 2f : 3.2f) * PoseView.LineWidth, alpha = Near(node);
                 var color = ColorOf(node);
-                if (node.Above != null) DrawLine(node.Above.At, node.At, width, color, alpha);
+                var mode = ModeOfLine(node);
+                if (node.Above != null) DrawLine(node.Above.At, node.At, width, color, alpha, mode);
                 // The hand goes on to its knuckles, and the last joint of a finger to its tip.
-                if (node.End && node.Limb < 2 && !_fingers[node.Side] || finger && node.Next == null) DrawLine(node.At, node.Tail, width * 0.85f, color, alpha);
+                if (node.End && node.Limb < 2 && !_fingers[node.Side] || finger && node.Next == null) DrawLine(node.At, node.Tail, width * 0.85f, color, alpha, mode);
             }
         }
 
-        private void DrawLine(Vector3 from, Vector3 to, float width, Color color, float alpha)
+        /// <param name="mode">The colour of its edge, which is wider then; null: dark.</param>
+        private void DrawLine(Vector3 from, Vector3 to, float width, Color color, float alpha, Color? mode = null)
         {
             if (alpha <= 0f) return;
-            _under.Line(from, to, width + 1.6f, Faded(kEdge, 0.55f * alpha));
+            _under.Line(from, to, width + (mode.HasValue ? 2.8f : 1.6f), Faded(mode ?? kEdge, 0.55f * alpha));
             _under.Line(from, to, width, Faded(color, alpha));
         }
 
@@ -138,7 +154,8 @@ namespace YanK.PoseEditor
                 if (alpha <= 0f) continue;
                 var color = selected ? PoseView.Selected : ColorOf(node);
                 if (hovered) color = Lit(color);
-                var edge = Faded(kEdge, alpha);
+                var mode = usable ? ModeOf(node) : ModeOfLine(node);
+                var edge = Faded(mode ?? kEdge, alpha);
                 float width = PoseView.LineWidth;
                 if (style == GizmoStyle.Bones)
                 {
@@ -151,12 +168,12 @@ namespace YanK.PoseEditor
                     Vector3 from = node.At, to = node.Tail;
                     if (head) from = to = (from + to) * 0.5f;
                     float wide = node.Wide * PoseView.PointSize, end = (head ? node.Wide : node.TailWide) * PoseView.PointSize;
-                    _under.Capsule(from, wide, to, end, Faded(color, (selected ? 0.7f : hovered ? 0.6f : 0.42f) * alpha), Faded(color, alpha), 1.6f * width);
+                    _under.Capsule(from, wide, to, end, Faded(color, (selected ? 0.7f : hovered ? 0.6f : 0.42f) * alpha), Faded(mode ?? color, alpha), 1.6f * width);
                 }
                 else
                 {
                     int count = RingOf(node);
-                    _under.Polyline(s_line, count, 4.6f * width, Faded(kEdge, 0.7f * alpha));
+                    _under.Polyline(s_line, count, 4.6f * width, Faded(mode ?? kEdge, 0.7f * alpha));
                     _under.Polyline(s_line, count, (hovered ? 3.6f : 2.6f) * width, Faded(color, alpha));
                 }
             }
@@ -192,14 +209,17 @@ namespace YanK.PoseEditor
             var batch = selected || hovered ? _over : _under;
             var color = selected ? PoseView.Selected : hovered ? Lit(ColorOf(node)) : ColorOf(node);
             float radius = RadiusOf(node) * (hovered ? 1.3f : 1f);
-            DrawDot(batch, node.Handle, radius, color, node.Alpha);
+            DrawDot(batch, node.Handle, radius, color, node.Alpha, ModeOf(node));
             // The one whose arrows and rings show, among several selected.
             if (selected && _stage.Primary == node.Link.Index) batch.Ring(node.Handle, radius + 5f, 2f, color);
         }
 
-        private static void DrawDot(GizmoBatch batch, Vector3 at, float radius, Color color, float alpha)
+        /// <param name="mode">The colour of a ring around it; null: none. Around a small dot it is thinner.</param>
+        private static void DrawDot(GizmoBatch batch, Vector3 at, float radius, Color color, float alpha, Color? mode = null)
         {
-            batch.Disc(at, radius + 1.2f, Faded(kEdge, alpha));
+            float ring = mode.HasValue ? Mathf.Min(2.4f, radius * 0.55f) : 0f;
+            batch.Disc(at, radius + ring + (mode.HasValue ? 1f : 1.2f), Faded(kEdge, alpha));
+            if (mode is Color around) batch.Disc(at, radius + ring, Faded(around, alpha));
             batch.Disc(at, radius, Faded(color, 0.97f * alpha));
         }
 

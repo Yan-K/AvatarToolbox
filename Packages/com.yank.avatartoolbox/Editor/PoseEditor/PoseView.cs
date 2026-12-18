@@ -105,9 +105,9 @@ namespace YanK.PoseEditor
         private static readonly PoseSwatch s_left = Add(new PoseSwatch(G.Colors, "ColorLeft", 0x4C9BE8, () => T("ypeColorLeft", "Left"), Sides));
         private static readonly PoseSwatch s_right = Add(new PoseSwatch(G.Colors, "ColorRight", 0xEC7A6E, () => T("ypeColorRight", "Right"), Sides));
         private static readonly PoseSwatch s_middle = Add(new PoseSwatch(G.Colors, "ColorMiddle", 0xF0C45A, () => T("ypeColorMiddle", "Middle"), Sides));
-        private static readonly PoseToggle s_modeColors = Later(new PoseToggle(G.Colors, "ModeColors", true, () => T("ypeModeColors", "Color by IK / FK")));
-        private static readonly PoseSwatch s_ik = Later(new PoseSwatch(G.Colors, "ColorIk", 0x9CE63C, () => T("ypeIk", "IK"), Modes));
-        private static readonly PoseSwatch s_fk = Later(new PoseSwatch(G.Colors, "ColorFk", 0xE85CFF, () => T("ypeFk", "FK"), Modes));
+        private static readonly PoseToggle s_modeColors = Add(new PoseToggle(G.Colors, "ModeColors", true, () => T("ypeModeColors", "Color by IK / FK")));
+        private static readonly PoseSwatch s_ik = Add(new PoseSwatch(G.Colors, "ColorIk", 0x9CE63C, () => T("ypeIk", "IK"), Modes));
+        private static readonly PoseSwatch s_fk = Add(new PoseSwatch(G.Colors, "ColorFk", 0xE85CFF, () => T("ypeFk", "FK"), Modes));
         private static readonly PoseSwatch s_selected = Add(new PoseSwatch(G.Colors, "ColorSelected", 0xFFFFFF, () => T("ypeColorSelected", "Selected")));
         private static readonly PoseSwatch s_extra = Add(new PoseSwatch(G.Colors, "ColorExtra", 0x8CE094, () => T("ypeColorExtra", "Extra Bones")));
         private static readonly PoseSwatch[] s_actors =
