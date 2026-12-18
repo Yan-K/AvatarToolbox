@@ -211,6 +211,7 @@ namespace YanK.PoseEditor
                 _stage.HipsFollow = PoseView.HipsFollow;
                 _stage.ShouldersFollow = PoseView.ShouldersFollow;
                 _stage.Softness = PoseView.Softness;
+                _stage.ChainsFollow = PoseView.ChainsFollow;
                 _stage.HeadFollows = PoseView.HeadFollows ? PoseView.HeadFollowsBy.Value / 100f : 0f;
             }
             RefreshOptions();
