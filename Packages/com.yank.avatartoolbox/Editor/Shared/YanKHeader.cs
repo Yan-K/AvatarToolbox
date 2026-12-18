@@ -6,8 +6,8 @@ using UnityEngine.UIElements;
 namespace YanK
 {
 	/// <summary>
-	/// The Yan-K tool header for UI Toolkit windows: the tool's name, the Update button while there is a newer version, and
-	/// the language. The same as <see cref="YanKEditorWindow.DrawHeader"/> in the IMGUI tools. It keeps itself up to date;
+	/// The header of every Yan-K tool: the tool's name, the Update button while there is a newer version, and
+	/// the language. It keeps itself up to date;
 	/// the window rebuilds its own texts on <see cref="YanKLocalization.LanguageChanged"/>.
 	/// </summary>
 	public sealed class YanKHeader : VisualElement

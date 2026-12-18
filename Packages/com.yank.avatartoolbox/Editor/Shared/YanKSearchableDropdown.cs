@@ -36,6 +36,10 @@ namespace YanK
 			}
 		}
 
+		/// <summary>Opens the dropdown below a rectangle of the window, for UI Toolkit: a button's worldBound.</summary>
+		public static void Show(Rect under, List<Item> items, Action<object> onSelect) =>
+			new _Impl(new AdvancedDropdownState(), items, onSelect).Show(under);
+
 		private sealed class _Impl : AdvancedDropdown
 		{
 			private readonly List<Item> _items;
