@@ -138,7 +138,7 @@ namespace YanK
 			string path = AssetDatabase.GetAssetPath(slot.current);
 			if (string.IsNullOrEmpty(path)) return;
 
-			string newPath = GenerateClonePath(path);
+			string newPath = AssetDatabase.IsMainAsset(slot.current) ? GenerateClonePath(path) : GenerateInnerClonePath(path, slot.current.name);
 			AssetDatabase.CreateAsset(new Material(slot.current), newPath);
 			AssetDatabase.SaveAssets();
 
@@ -189,7 +189,7 @@ namespace YanK
 
 		private void ConfirmBatchCloneMaterials()
 		{
-			var selected = materialSlots.Where(s => s.selected).ToList();
+			var selected = materialSlots.Where(s => s.selected && s.CanClone).ToList();
 			if (selected.Count == 0) return;
 			if (EditorUtility.DisplayDialog(
 				L("confirmCloneTitle", "Confirm Clone"),

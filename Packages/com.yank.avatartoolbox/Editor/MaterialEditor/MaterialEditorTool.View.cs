@@ -39,6 +39,8 @@ namespace YanK
 
 			public bool IsEdited => Current != Original;
 			public bool CanReset => IsEdited && Original != null;
+			/// <summary>Only an asset can be cloned.</summary>
+			public virtual bool CanClone => Current != null && !string.IsNullOrEmpty(AssetDatabase.GetAssetPath(Current));
 		}
 
 		/// <summary>One row: a slot, or below an open one a line for what uses it.</summary>
@@ -368,7 +370,7 @@ namespace YanK
 
 			YanKUI.Show(_inspect, materials);
 			_inspect.SetEnabled(ticked > 0);
-			_clone.SetEnabled(ticked > 0);
+			_clone.SetEnabled(has && slots.Any(s => s.selected && s.CanClone));
 			_reset.SetEnabled(has && slots.Any(s => s.selected && s.CanReset));
 			YanKUI.Show(_withMaterial, materials);
 			YanKUI.Show(_withTexture, !materials);
@@ -493,8 +495,7 @@ namespace YanK
 				_users.SetEnabled(slot.LineCount > 0);
 				YanKUI.Show(_inspect, isMaterial);
 				_inspect.SetEnabled(current != null);
-				// Only an asset can be cloned.
-				_clone.SetEnabled(current != null && !string.IsNullOrEmpty(AssetDatabase.GetAssetPath(current)));
+				_clone.SetEnabled(slot.CanClone);
 				_reset.SetEnabled(slot.CanReset);
 				_reset.tooltip = string.Format(L("resetTooltip", "Reset to {0}"), NameOf(slot.Original));
 			}
