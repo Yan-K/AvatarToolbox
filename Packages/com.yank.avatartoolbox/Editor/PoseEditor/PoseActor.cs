@@ -45,7 +45,7 @@ namespace YanK.PoseEditor
         public readonly PoseSolver Solver;
         private readonly PoseData _from = new PoseData();
         private readonly Pin[] _pinsFrom = new Pin[4];
-        private (bool aims, EyeAim aim, Vector3 target, Transform item, int actor, bool edited, bool lost) _restFrom;
+        private (bool aims, EyeAim aim, Vector3 target, Transform item, int actor, bool edited, bool reset, bool lost) _restFrom;
         private readonly PoseMix _mixFrom = new PoseMix();
         /// <summary>Where the collarbones leaned when the edit started (<see cref="PoseSolver.Lean"/>).</summary>
         private readonly Quaternion[] _lean = new Quaternion[2];
@@ -84,9 +84,10 @@ namespace YanK.PoseEditor
         internal void Remember()
         {
             var data = Data;
+            if (!data.edited) data.saved.CopyFrom(data.pose);
             _from.CopyFrom(data.pose);
             Array.Copy(data.pins, _pinsFrom, 4);
-            _restFrom = (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.edited, data.lost.on);
+            _restFrom = (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.edited, data.reset, data.lost.on);
             if (data.mix.on) _mixFrom.CopyFrom(data.mix);
             else _mixFrom.on = false;
         }
@@ -98,7 +99,7 @@ namespace YanK.PoseEditor
             if (data == null) return;
             data.pose.CopyFrom(_from);
             Array.Copy(_pinsFrom, data.pins, 4);
-            (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.edited, data.lost.on) = _restFrom;
+            (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.edited, data.reset, data.lost.on) = _restFrom;
             if (_mixFrom.on) data.mix.CopyFrom(_mixFrom);
             else data.mix.End();
         }
@@ -152,6 +153,7 @@ namespace YanK.PoseEditor
                 Rig.Settle(pose, Rig.Hips.position, Rig.Hips.rotation);
                 moved |= (moved & 5) << 1 | (moved & 10) >> 1;
             }
+            Data.reset = false;
             _moved = moved;
             _solved = _still;
             _still = 0;
@@ -244,7 +246,7 @@ namespace YanK.PoseEditor
             if (undo != null) Stage.Record(undo);
             var data = Data;
             // Loaded over again before any edit, such as frame after frame: still the one that was edited.
-            if (undo != null && data.loaded && data.edited) data.lost.Take(data);
+            if (undo != null) data.KeepLost();
             data.mix.End();
             data.pose.CopyFrom(pose);
             data.start.CopyFrom(pose);
@@ -297,6 +299,8 @@ namespace YanK.PoseEditor
             foreach (var curve in data.kept)
                 if (!kept.Exists(k => k.path == curve.path && k.type == curve.type && k.property == curve.property)) kept.Add(curve);
         }
+
+        // Starting over in one of these, without the clip. The user resets to them, which is an edit (Reset); tests start here.
 
         /// <summary>The avatar as it stands in the scene. The preview gives it back for the moment it is read.</summary>
         public void LoadScene() => Load(Stage.Unposed(Rig.CaptureScene), null, null, 0, "Scene Pose");
@@ -942,8 +946,8 @@ namespace YanK.PoseEditor
             return moved;
         });
 
-        /// <summary>The same for an edit that tells the limbs whose pins go along itself.</summary>
-        private void Whole(string name, Func<int> edit)
+        /// <summary>The same for an edit that tells the limbs whose pins go along itself. <paramref name="done"/>: once the pose is made, before anyone hears of it.</summary>
+        private void Whole(string name, Func<int> edit, Action done = null)
         {
             Stage.Record(name);
             Remember();
@@ -954,6 +958,7 @@ namespace YanK.PoseEditor
             SolveEyes();
             Data.edited = true;
             Edited(false);
+            done?.Invoke();
             Stage.ShowWithFollowers(this);
         }
     }

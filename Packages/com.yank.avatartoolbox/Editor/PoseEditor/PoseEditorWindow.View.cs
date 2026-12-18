@@ -197,13 +197,8 @@ namespace YanK.PoseEditor
             _clipField.RegisterValueChangedCallback(e => LoadClip(e.newValue as AnimationClip));
             _frameBox = new FrameBox();
             _frameBox.Picked += LoadFrame;
-            Button more = null;
-            more = MakeButton("down", null, () => Drop(ResetMenu(), more), T("ypeResetPartsTip", "Reset to the loaded pose, or only a part"), 9f);
-            more.AddToClassList("pe-segment__arrow");
-            _starts = Segment(
-                MakeButton(null, T("ypeScene", "Scene"), () => Actor?.LoadScene(), T("ypeScenePoseTip", "Start from the avatar as it stands in the scene")),
-                MakeButton(null, T("ypeBind", "Bind"), () => Actor?.LoadBind(), T("ypeBindPoseTip", "Start from the pose the meshes were skinned in")),
-                MakeButton(null, T("ypeTPose", "T-Pose"), () => Actor?.LoadTPose(), T("ypeTPoseTip", "Start from the avatar asset's T-Pose")), more);
+            _starts = MakeButton("reset", T("ypeReset", "Reset"), () => DropResetMenu(_starts));
+            _starts.Add(Arrow());
             return Box("pe-line", _clipField, _frameBox, _starts);
         }
 
@@ -216,7 +211,6 @@ namespace YanK.PoseEditor
                 MakeButton(null, T("ypeFk", "FK"), () => Use(Tool.Rotate), T("ypeFkTip", "Turn joints (E)")),
                 MakeButton(null, T("ypeBoth", "Both"), () => Use(Tool.Transform), T("ypeBothTip", "Both (Y)")),
             };
-            for (int i = 0; i < 3; i++) _toolButtons[i].Add(new PoseModeMark(i));
             _symmetryButton = MakeButton("symmetry", T("ypeSymmetry", "Symmetry"), () => PoseView.Symmetry = !PoseView.Symmetry, T("ypeSymmetryTip", "The other arm or leg does the same"));
             Button camera = null;
             camera = MakeButton("camera", null, () => Drop(CameraMenu(), camera), T("ypeCameraTip", "Look from…"));

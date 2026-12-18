@@ -81,12 +81,18 @@ namespace YanK.PoseEditor
 
         // ── While editing ──
 
+        /// <summary>
+        /// Whether there is a pose to lose: one that is unsaved, or kept for Bring Back. One that was only reset to is made again
+        /// with a click: by itself it isn't written, so it never takes the place of what a crash left.
+        /// </summary>
+        private bool HasWork => _doc.actors.Exists(d => d.edited && !d.reset || d.lost.on);
+
         /// <summary>The poses changed, or were saved. For <see cref="PoseStage.Changed"/>.</summary>
         public void Touch() => Touch(EditorApplication.timeSinceStartup);
 
         internal void Touch(double now)
         {
-            if (!_doc.Edited)
+            if (!HasWork)
             {
                 // Saved, or undone to where it was: nothing is left to lose.
                 _waiting = false;
@@ -111,8 +117,8 @@ namespace YanK.PoseEditor
         {
             if (!_waiting) return;
             _waiting = false;
-            if (!_doc.Edited) Forget();
-            if (!On || !_doc.Edited) return;
+            if (!HasWork) Forget();
+            if (!On || !HasWork) return;
             string text = EditorJsonUtility.ToJson(Describe(_doc));
             if (text == _written && File.Exists(PathOf(kNow))) return;
             try
@@ -183,7 +189,8 @@ namespace YanK.PoseEditor
                 var data = content.actors[i];
                 data.animator = Find(content.places[i]);
                 data.eyeObject = ObjectOf(content.places[i].eyeObject) as Transform;
-                data.mix.on = data.lost.on = false;
+                data.mix.on = false;
+                if (!data.edited) data.saved.CopyFrom(data.pose);
                 data.edited = true;
             }
             doc.Put(content.actors, content.active);

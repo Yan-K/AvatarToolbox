@@ -311,23 +311,70 @@ namespace YanK.PoseEditor
         /// <summary>Takes parts of a source over, mirrored if asked (the parts are this character's): an edit of its own.</summary>
         public void Take(PoseSource source, PoseMask parts, bool mirrored, string undo)
         {
+            var goal = GoalOf(source, mirrored);
+            Whole(undo, () => TakeOver(goal, parts));
+        }
+
+        /// <summary>
+        /// Puts parts back to how they were loaded, to the T-pose, the bind pose or the scene. The clip and the start stay. What
+        /// comes out as it was loaded or saved last isn't unsaved, nor is one without a clip that stands as in the scene. An
+        /// unsaved pose that all of it goes over stays at hand (<see cref="BringBack"/>), also through more resets.
+        /// </summary>
+        public void Reset(PoseMask parts, PoseOrigin to = PoseOrigin.Start, string undo = "Reset Pose")
+        {
+            var source = PoseSource.Of(this, to);
+            var goal = GoalOf(source, false);
+            bool whole = parts.IsWhole, lost = false;
+            Whole(undo, () =>
+            {
+                if (whole) Data.KeepLost();
+                lost = whole && HasLost;
+                return TakeOver(goal, parts);
+            }, () =>
+            {
+                var data = Data;
+                data.lost.on = lost && !IsIn(data.lost.pose);
+                data.reset = whole;
+                data.edited = !IsIn(data.saved) && !(to == PoseOrigin.Scene && data.clip == null && IsIn(source.Pose));
+            });
+        }
+
+        private PoseGoal GoalOf(PoseSource source, bool mirrored)
+        {
             var goal = new PoseGoal();
             MakeReady(goal, source);
             if (mirrored) Mirror(goal);
             Measure(goal);
-            Whole(undo, () =>
-            {
-                Rig.Set(Pose);
-                Vector3 hips = Rig.Hips.position;
-                Quaternion turn = Rig.Hips.rotation;
-                var (moved, touched) = Blend(_from, ref hips, ref turn, goal, parts, 1f);
-                LeaveStill(touched);
-                return moved;
-            });
+            return goal;
         }
 
-        /// <summary>Puts parts back to how they were loaded, to the T-pose, the bind pose or the scene.</summary>
-        public void Reset(PoseMask parts, PoseOrigin to = PoseOrigin.Start, string undo = "Reset Pose") => Take(PoseSource.Of(this, to), parts, false, undo);
+        /// <summary>Within an edit: parts of a goal, all of the way. Returns the limbs it changes, as bits.</summary>
+        private int TakeOver(PoseGoal goal, PoseMask parts)
+        {
+            Rig.Set(Pose);
+            Vector3 hips = Rig.Hips.position;
+            Quaternion turn = Rig.Hips.rotation;
+            var (moved, touched) = Blend(_from, ref hips, ref turn, goal, parts, 1f);
+            LeaveStill(touched);
+            return moved;
+        }
+
+        /// <summary>Whether the character is in a pose, but for rounding. An extra bone that a pose doesn't list is at rest in it.</summary>
+        private bool IsIn(PoseData pose)
+        {
+            return Pose.IsClose(pose) && Covers(Pose, pose) && Covers(pose, Pose);
+
+            bool Covers(PoseData a, PoseData b)
+            {
+                foreach (var extra in a.extras)
+                {
+                    if (!(Rig.Find(extra.path) is Link link) || link.IsHuman) continue;
+                    int at = b.IndexOf(extra.path);
+                    if (Quaternion.Angle(extra.rotation, at >= 0 ? b.extras[at].rotation : link.Rotation) >= 0.2f) return false;
+                }
+                return true;
+            }
+        }
 
         /// <summary>The selected bone as it was loaded.</summary>
         public void Reset(Link link)
@@ -383,7 +430,7 @@ namespace YanK.PoseEditor
 
         // ── The pose another one was loaded over ──
 
-        /// <summary>Whether an unsaved pose was loaded over and nothing was edited since: <see cref="BringBack"/> has it.</summary>
+        /// <summary>Whether another pose was loaded over an unsaved one, or all of it reset, and nothing was edited since: <see cref="BringBack"/> has it.</summary>
         public bool HasLost => Data.lost.on;
         /// <summary>The user doesn't want it back.</summary>
         public void ForgetLost() => Data.lost.on = false;
@@ -396,6 +443,8 @@ namespace YanK.PoseEditor
             var data = Data;
             data.mix.End();
             data.lost.GiveTo(data);
+            data.saved.CopyFrom(data.lostSaved);
+            data.reset = false;
             Stage.Refresh(this);
         }
 
