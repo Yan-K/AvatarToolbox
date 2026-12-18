@@ -60,6 +60,7 @@ namespace YanK.PhysicsConverter
         public readonly List<Entry> Entries;
         /// <summary>Why nothing of it works, whatever the items are; null = nothing like that.</summary>
         public Issue Broken { get; private set; }
+        /// <summary>Also when it failed: those that could not be deleted again.</summary>
         public readonly List<string> NewFiles = new List<string>();
 
         public ApplyRun(ConversionPlan plan, int session, IApplyTarget target)
@@ -77,24 +78,23 @@ namespace YanK.PhysicsConverter
         {
             try
             {
-                _map = _target.Begin();
-                for (var phase = Phase.Objects; phase <= Phase.Finish; phase++)
-                    foreach (var entry in Entries) CarryOut(entry, phase);
-                ReadBack();
-                if (!AnyFailed)
+                try
                 {
-                    Retire();
-                    Save();
+                    _map = _target.Begin();
+                    for (var phase = Phase.Objects; phase <= Phase.Finish; phase++)
+                        foreach (var entry in Entries) CarryOut(entry, phase);
+                    ReadBack();
+                    if (!AnyFailed)
+                    {
+                        Retire();
+                        Save();
+                    }
+                    if (!AnyFailed) return true;
+                    SpreadFailures();
                 }
-                if (!AnyFailed) return true;
-                SpreadFailures();
-                _target.Revert();
-            }
-            catch (Exception e)
-            {
-                Broken = IssueOf(e);
-                try { _target.Revert(); }
-                catch (Exception revert) { Debug.LogException(revert); }
+                catch (Exception e) { Broken = IssueOf(e); }
+                Revert();
+                return false;
             }
             finally
             {
@@ -102,7 +102,19 @@ namespace YanK.PhysicsConverter
                 _open = null;
                 _target.End();
             }
-            return false;
+        }
+
+        private void Revert()
+        {
+            NewFiles.Clear();
+            try { _target.Revert(); }
+            catch (FilesLeftException e) { NewFiles.AddRange(e.Paths); }
+            catch (Exception e)
+            {
+                // Nothing else is tried on top of what is left now.
+                var issue = IssueOf(e);
+                Broken = Broken ?? issue;
+            }
         }
 
         private static Issue IssueOf(Exception e)
@@ -348,7 +360,12 @@ namespace YanK.PhysicsConverter
                     if (!(operation is RemoveElement) && !(operation is RemoveComponent) && !_kept.Contains(step) && !Try(() => ChangeOriginal(step, operation))) Keep(step);
             foreach (var step in _steps)
                 foreach (var operation in step.Operations.OfType<RemoveComponent>())
-                    if (!_kept.Contains(step) && !Try(() => Remove(step, (Component)Writable(operation.Component)))) Keep(step);
+                {
+                    if (!_kept.Contains(step) && Try(() => Remove(step, (Component)Writable(operation.Component)))) continue;
+                    Keep(step);
+                    // Another component may require it. It must not do its work along with the new one, though.
+                    Try(() => TurnOff(Writable(operation.Component)));
+                }
         }
 
         private static bool Try(Func<bool> action)
@@ -455,6 +472,16 @@ namespace YanK.PhysicsConverter
             // References are to other objects once the file has been loaded again.
             if (value.Kind != ValueKind.Reference) _retired.Add((step, on, IsDone));
             return IsDone(on);
+        }
+
+        private bool TurnOff(UnityEngine.Object on)
+        {
+            using (var changed = new SerializedObject(on))
+            {
+                if (!FieldIO.Write(changed.FindProperty(Enabled), FieldValue.Of(false), null)) return false;
+                _target.Commit(changed);
+                return true;
+            }
         }
 
         private bool Remove(RetireStep step, Component component)

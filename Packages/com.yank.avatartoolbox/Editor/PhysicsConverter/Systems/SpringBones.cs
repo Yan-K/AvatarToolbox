@@ -98,7 +98,15 @@ namespace YanK.PhysicsConverter
 
         /// <summary>An end that this tool added in an earlier conversion. In VRM 1.0 it has a joint, like every bone of a spring.</summary>
         public static bool IsAddedEnd(Transform t) =>
-            t.childCount == 0 && t.name.StartsWith(ChainWalk.EndName, StringComparison.Ordinal) && t.GetComponents<Component>().All(c => c is Transform || c && c.GetType().FullName == JointType);
+            t.name.StartsWith(ChainWalk.EndName, StringComparison.Ordinal) && IsBare(t);
+        /// <summary>Nothing is on it or under it, joints aside.</summary>
+        public static bool IsBare(Transform t) => t.childCount == 0 && t.GetComponents<Component>().All(c => c is Transform || c && c.GetType().FullName == JointType);
+
+        public static bool HasNoScale(Transform t)
+        {
+            var scale = t.lossyScale;
+            return Mathf.Min(Mathf.Abs(scale.x), Mathf.Abs(scale.y), Mathf.Abs(scale.z)) < 1e-5f;
+        }
 
         public static IEnumerable<MonoBehaviour> Components(Transform on, string fullName) => on.GetComponents<MonoBehaviour>().Where(c => c && c.GetType().FullName == fullName);
 
@@ -170,8 +178,7 @@ namespace YanK.PhysicsConverter
                 context.Report(About(new Issue(IssueLevel.Lost, "ypcColliderOutside", "The collider on {0} is outside the converted object", bone), bone.gameObject));
                 return false;
             }
-            var scale = bone.lossyScale;
-            if (Mathf.Min(Mathf.Abs(scale.x), Mathf.Abs(scale.y), Mathf.Abs(scale.z)) >= 1e-5f) return true;
+            if (!HasNoScale(bone)) return true;
             context.Report(About(new Issue(IssueLevel.Error, "ypcNoScale", "{0} has a scale of 0", bone), bone.gameObject));
             return false;
         }

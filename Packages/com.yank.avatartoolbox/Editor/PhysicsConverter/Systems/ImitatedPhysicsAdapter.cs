@@ -230,6 +230,14 @@ namespace YanK.PhysicsConverter
             bool IsFiltered(string permission) => sheet.Set.Mirror.Values.TryGetValue(permission, out var value) && value.Int == 2;
         }
 
+        /// <summary>Branches that are fixed to a bone do not take over how far it has turned here, so what moves further down hangs differently.</summary>
+        protected override IEnumerable<Transform> ForksThatDiffer(Chain chain, ForkMode fork)
+        {
+            if (fork != ForkMode.First) return base.ForksThatDiffer(chain, fork);
+            var bones = chain.Bones;
+            return bones.Where(b => !b.Anchored && bones[b.Parent].Anchored && bones[b.Parent].Parent >= 0).Select(b => bones[bones[b.Parent].Parent].Bone).Distinct();
+        }
+
         // Only the first one on a root runs, whatever the others are set to.
         protected override bool CanAdd(SourceItem item, Chain chain, PlanContext context)
         {

@@ -22,10 +22,17 @@ namespace YanK.PhysicsConverter
 
         /// <summary>Saves a file and loads it again. Given the objects in use, returns the same ones as loaded, null for those that are gone. In a scene they stay as they are.</summary>
         IReadOnlyList<UnityEngine.Object> Save(IReadOnlyList<UnityEngine.Object> used);
-        /// <summary>Puts everything back, and deletes the copy and the new assets.</summary>
+        /// <summary>Puts everything back, and deletes the copy and the new assets. Throws at the end when some of it could not be done.</summary>
         void Revert();
         /// <summary>Always called at the end, and never throws.</summary>
         void End();
+    }
+
+    /// <summary>Everything is as it was before, except that Unity could not delete these new files.</summary>
+    internal sealed class FilesLeftException : Exception
+    {
+        public readonly IReadOnlyList<string> Paths;
+        public FilesLeftException(IReadOnlyList<string> paths) : base("Could not delete " + string.Join(", ", paths)) { Paths = paths; }
     }
 
     public sealed class SceneTarget : IApplyTarget
@@ -83,7 +90,7 @@ namespace YanK.PhysicsConverter
         public void Revert()
         {
             Undo.RevertAllDownToGroup(_group);
-            _assets.Delete();
+            _assets.Delete(null);
         }
 
         public void End()
@@ -179,9 +186,9 @@ namespace YanK.PhysicsConverter
         public void Revert()
         {
             Unload();
-            if (_path != null) AssetDatabase.DeleteAsset(_path);
+            string copy = _path;
             _path = null;
-            _assets.Delete();
+            _assets.Delete(copy);
         }
 
         public void End() => Unload();
@@ -221,12 +228,16 @@ namespace YanK.PhysicsConverter
             foreach (var asset in _assets) AssetDatabase.SaveAssetIfDirty(asset);
         }
 
-        public void Delete()
+        /// <param name="copy">One more file to delete; null = none.</param>
+        public void Delete(string copy)
         {
-            foreach (string file in _files) AssetDatabase.DeleteAsset(file);
+            if (copy != null) _files.Insert(0, copy);
+            // Another program may have it open.
+            var left = _files.Where(file => !AssetDatabase.DeleteAsset(file) && File.Exists(file)).ToArray();
             for (int i = _folders.Count - 1; i >= 0; i--)
                 if (Directory.Exists(_folders[i]) && Directory.GetFileSystemEntries(_folders[i]).Length == 0) AssetDatabase.DeleteAsset(_folders[i]);
             Forget();
+            if (left.Length > 0) throw new FilesLeftException(left);
         }
 
         public void Forget()

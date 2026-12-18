@@ -239,7 +239,7 @@ namespace YanK.PhysicsConverter
         {
             float most = values.Max(), spread = most - values.Min();
             if (spread > 0.05f * most && spread > unseen)
-                context.Report(new Issue(IssueLevel.Approximate, "ypcOneValue", "{0} has one value for the whole chain. Uses the average of {1}", Id, feature) { Feature = feature });
+                context.Report(new Issue(IssueLevel.Approximate, "ypcOneValue", "{0} has only one value of {1} for the whole chain", Id, feature) { Feature = feature });
         }
 
         private static bool AreSame(Tree a, Tree b) =>

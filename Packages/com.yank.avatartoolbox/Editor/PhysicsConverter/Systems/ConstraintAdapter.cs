@@ -263,7 +263,7 @@ namespace YanK.PhysicsConverter
             ConstraintMath.SetPasses(spec, 1);
         }
 
-        protected static Issue AsAim() => new Issue(IssueLevel.Note, "ypcLookAtAsAim", "Added as an Aim Constraint, to keep the limited axes");
+        protected static Issue AsAim() => new Issue(IssueLevel.Note, "ypcLookAtAsAim", "Added as an Aim Constraint, which gives the same result");
 
         /// <summary>Says that the offsets of one that is not locked will change. A lock that does nothing is not worth a word.</summary>
         protected void ReportUnlocked(ConstraintSpec model, PlanContext context)

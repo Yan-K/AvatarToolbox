@@ -24,6 +24,8 @@ namespace YanK.PhysicsConverter
         protected abstract bool CanAdd(SourceItem item, Chain chain, PlanContext context);
         /// <summary>Whether grabbing, posing and collisions are to be turned on for a source that has nothing of the kind.</summary>
         protected virtual bool AddsInteraction(SystemId source, ConvertOptions options) => false;
+        /// <summary>The bones with several children where the result does not move as the source does.</summary>
+        protected virtual IEnumerable<Transform> ForksThatDiffer(Chain chain, ForkMode fork) => fork == ForkMode.Shift ? Forks(chain) : Enumerable.Empty<Transform>();
 
         #endregion
 
@@ -71,10 +73,19 @@ namespace YanK.PhysicsConverter
             public CurveParam Take(ParamId id, CurveAxis axis, Func<BoneSample, float> value, float scale = float.NaN)
             {
                 if (Set.Chains.Count == 1) return Curves.For(Set, id, axis, value, scale);
-                // The places in the model are those in the whole source, while this component has a single chain of it.
-                var bones = id == ParamId.Radius ? (IEnumerable<BoneSample>)Chain.Bones : Segments;
-                return Curves.Fit(bones.Select(b => (PlaceOf(b, axis), value(b))).ToList(), axis);
+                return Curves.Fit(Samples(id == ParamId.Radius ? Chain.Bones : Segments, axis, value), axis);
             }
+
+            /// <summary>The same for angles that only say something together, where small differences add up.</summary>
+            public CurveParam TakeDegrees(CurveAxis axis, Func<BoneSample, float> value)
+            {
+                var samples = Samples(Segments, axis, value);
+                return Curves.Fit(samples, axis, Mathf.Min(0.01f / Mathf.Max(samples.Max(s => Mathf.Abs(s.value)), 1e-3f), 1e-3f));
+            }
+
+            // The places in the model are those in the whole source, while this component has a single chain of it.
+            private List<(float t, float value)> Samples(IReadOnlyList<BoneSample> bones, CurveAxis axis, Func<BoneSample, float> value) =>
+                bones.Select(b => (PlaceOf(b, axis), value(b))).ToList();
 
             private float PlaceOf(BoneSample bone, CurveAxis axis)
             {
@@ -157,8 +168,12 @@ namespace YanK.PhysicsConverter
         {
             var fork = sheet.Set.Fork;
             sheet.Write("multiChildType", FieldValue.OfEnum(fork == ForkMode.First ? 1 : fork == ForkMode.Average ? 2 : 0));
-            if (fork == ForkMode.Shift)
-                foreach (var bone in Forks(sheet.Chain)) sheet.Report(IssueLevel.Approximate, "ypcFork", "{1} turns differently in {0}, because it has several children", Feature.MultiChild, Id, bone);
+            foreach (var bone in ForksThatDiffer(sheet.Chain, fork))
+            {
+                var issue = new Issue(IssueLevel.Approximate, "ypcFork", "{1} turns differently in {0}, because it has several children", Id, bone) { Feature = Feature.MultiChild };
+                issue.Objects.Add(bone.gameObject);
+                sheet.Context.Report(issue);
+            }
 
             sheet.Write("endpointPosition", FieldValue.Of(EndOf(sheet)));
         }
@@ -351,7 +366,7 @@ namespace YanK.PhysicsConverter
             for (int i = 0; i < 3; i++)
             {
                 int axis = i;
-                var param = sheet.Take(ParamId.LimitRotationX + i, SegmentAxis, b => rotations[b][axis]);
+                var param = sheet.TakeDegrees(SegmentAxis, b => rotations[b][axis]);
                 most[i] = param.Value;
                 sheet.Write("limitRotation" + kAxes[i] + CurveSuffix, FieldValue.Of(param.Curve));
             }

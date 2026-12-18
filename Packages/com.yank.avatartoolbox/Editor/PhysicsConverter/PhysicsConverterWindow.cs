@@ -32,6 +32,11 @@ namespace YanK.PhysicsConverter
                     return _root;
                 }
             }
+
+            /// <summary>The file may have another name or be in another folder by now.</summary>
+            public bool IsMoved => _root != null && _root.Kind == SourceKind.PrefabAsset && _root.AssetPath != AssetDatabase.GetAssetPath(Object);
+
+            public void Renew() => _root = null;
         }
 
         [SerializeField] private List<Source> _sources = new List<Source>();
@@ -131,6 +136,7 @@ namespace YanK.PhysicsConverter
         {
             if (!IsShown) return;
             _scan = null;
+            foreach (var source in _sources) source.Renew();
             var roots = Alive.Select(s => s.Root).ToList();
             if (roots.Count > 0) Try(() => _scan = new Scanner(Registry.Adapters, s_types, ComponentDefaults.Shared).Scan(roots, ReadOptions().IncludeInactive));
             if (_scan != null)
@@ -188,9 +194,17 @@ namespace YanK.PhysicsConverter
         private void Convert()
         {
             Say(null);
+            var shown = new ItemSet();
+            shown.Set(_choice.Items.Where(_choice.IsTicked), true);
             // The scene may have changed since the preview.
             Rescan();
-            if (_scan == null || CountTicked() == 0) return;
+            // Stopped by the user while reading the animations: then the list says so, and nothing is converted.
+            if (_scan == null || _scan.Animations?.IsComplete == false || CountTicked() == 0) return;
+            if (_choice.Items.Any(i => _choice.IsTicked(i) && !shown.Contains(i)))
+            {
+                Say(L("ypcListChanged", "The list has changed. Check it and convert again"), true);
+                return;
+            }
 
             var scan = _scan;
             var request = _choice.Request(NewRequest(ReadOptions()));
@@ -199,6 +213,7 @@ namespace YanK.PhysicsConverter
             {
                 var planner = NewPlanner();
                 report = new Applier().Apply(planner.Build(scan, request), left => planner.Build(scan, left));
+                foreach (var issue in scan.Issues) Issue.Add(report.Issues, issue);
             });
             if (report != null) _made = report.Items.SelectMany(i => i.Created).ToList();
             Rescan();
@@ -222,12 +237,12 @@ namespace YanK.PhysicsConverter
 
         /// <summary>
         /// Something changed outside the window. Scanning reads every animation, so it is done again only when components are
-        /// gone or back, as after an Undo.
+        /// gone or back, as after an Undo, or when a file was moved.
         /// </summary>
         private void RefreshOutside()
         {
             if (!IsShown) return;
-            if (_alive != CountAlive()) Rescan();
+            if (_alive != CountAlive() || Alive.Any(s => s.IsMoved)) Rescan();
             else RefreshNames();
         }
 

@@ -57,6 +57,9 @@ namespace YanK.PhysicsConverter
                     differs |= rotations.Exists(r => Quaternion.Angle(rest, r) > 60f);
                 }
             }
+            else if (spec.RotationAxes != Axes.None && (spec.Kind == ConstraintKind.Aim || spec.Kind == ConstraintKind.LookAt))
+                // How far it turns from rest is not known here, so any weight in between counts.
+                differs = sources.Count > 0 && spec.Weight != 0f && spec.Weight != 1f;
             return differs ? new Issue(IssueLevel.Approximate, "ypcMixing", "{0} mixes rotations and scales differently", target) : null;
         }
 

@@ -110,6 +110,13 @@ namespace YanK.PhysicsConverter
             var root = session.Roots[0];
             void Block(Issue issue) { foreach (var draft in session.Drafts) draft.Tell(issue); }
 
+            // Others have an object in them as well, but it is made by their importer, so it can't be saved with changes.
+            if (!root.AssetPath.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
+            {
+                Block(new Issue(IssueLevel.Error, "ypcModelFile", "This is a model file. Drag a prefab or an object in a scene"));
+                return;
+            }
+
             string folder = session.Roots.Select(r => r.OutputFolder).FirstOrDefault(f => !string.IsNullOrEmpty(f));
             if (folder == null) Block(new Issue(IssueLevel.Error, "ypcNeedFolder", "Choose a folder for the copy"));
             else session.Plan.OutputPath = FreePath(folder.TrimEnd('/') + "/" + Path.GetFileNameWithoutExtension(root.AssetPath) + " (Converted)");
@@ -352,6 +359,7 @@ namespace YanK.PhysicsConverter
                 session.Decided.Clear();
 
                 Exclude(session, converted);
+                KeepTouchedRoots(session, converted);
                 Retire(session, converted);
                 foreach (var draft in converted) draft.Absorb();
                 var blocked = converted.FindAll(d => d.Blocked);
@@ -459,6 +467,9 @@ namespace YanK.PhysicsConverter
         public void RetireShared(SessionDraft session, Component component, SystemId? system, Func<SourceItem, bool> usedBy, Action<OpWriter> write)
         {
             if (!component || !session.Decided.Add(component) || !session.CanWrite(component.transform)) return;
+            // There is no copy to take it from.
+            if (session.Plan.Copies && !session.IsCopied(component.transform)) return;
+            if (IsUsedElsewhere(session, component)) return;
             var users = new List<Draft>();
             foreach (var item in session.Items)
             {
@@ -478,13 +489,21 @@ namespace YanK.PhysicsConverter
             write(new OpWriter(step.Operations, Ids, Phase.Retire));
         }
 
+        /// <summary>
+        /// Whether something that stays as it is refers to it: a chain outside of what was dropped, or another tool. When only a
+        /// copy is changed, what is not part of it goes on using the original.
+        /// </summary>
+        private bool IsUsedElsewhere(SessionDraft session, Component component) =>
+            _scan.ReferencedBy.TryGetValue(component, out var others) && others.Exists(other =>
+                other && (!session.Plan.Copies || session.IsCopied(other.transform))
+                && !session.Steps.Exists(s => s.step.Component == other && s.step.Element == -1 && s.step.Operations.Count > 0));
+
         // ── Telling what it comes to ──
 
         private void Describe(SessionDraft session)
         {
             var converted = session.Converted;
             var drafts = Draft.WithNeeds(converted);
-            KeepTouchedRoots(session, converted.Count > 0 ? drafts : session.Drafts);
 
             foreach (var draft in converted)
             {
@@ -501,10 +520,10 @@ namespace YanK.PhysicsConverter
         }
 
         /// <summary>Only those that something is written to are copied.</summary>
-        private void KeepTouchedRoots(SessionDraft session, List<Draft> drafts)
+        private void KeepTouchedRoots(SessionDraft session, List<Draft> converted)
         {
             var touched = new HashSet<SourceRoot>();
-            foreach (var draft in drafts)
+            foreach (var draft in converted.Count > 0 ? Draft.WithNeeds(converted) : session.Drafts)
             {
                 if (draft.Source != null) touched.Add(draft.Root);
                 foreach (var operation in draft.Item.Operations)
@@ -514,6 +533,7 @@ namespace YanK.PhysicsConverter
                     if (root != null) touched.Add(root);
                 }
             }
+            session.Plan.Roots.Clear();
             session.Plan.Roots.AddRange(session.Roots.Where(touched.Contains));
         }
 
@@ -580,12 +600,14 @@ namespace YanK.PhysicsConverter
                     && Animations.Has(component.gameObject, component.GetType(), "m_Enabled");
                 foreach (var user in users)
                 {
+                    // What the item adds takes the place of its own component, not of one that it shares with others.
+                    var movedTo = user.Source.Component == component ? ObjectRef.Null : ObjectRef.To(component.gameObject);
                     if (turnedOn)
                     {
                         user.Tell(About(new Issue(IssueLevel.Warning, "ypcReEnables", "An animation turns the original component back on"), component));
-                        user.Item.Bindings.Add(new BrokenBinding { Object = component.gameObject, Type = component.GetType(), Property = "m_Enabled", Reason = BindingReason.ReEnablesOriginal });
+                        user.Item.Bindings.Add(new BrokenBinding { Object = component.gameObject, Type = component.GetType(), Property = "m_Enabled", Reason = BindingReason.ReEnablesOriginal, MovedTo = movedTo });
                     }
-                    user.Item.Bindings.Add(new BrokenBinding { Object = component.gameObject, Type = component.GetType(), Reason = BindingReason.ComponentReplaced });
+                    user.Item.Bindings.Add(new BrokenBinding { Object = component.gameObject, Type = component.GetType(), Reason = BindingReason.ComponentReplaced, MovedTo = movedTo });
                 }
             }
         }

@@ -290,7 +290,7 @@ namespace YanK.PhysicsConverter
 
         #region What to tell
 
-        private Issue OneValue(Feature feature) => new Issue(IssueLevel.Approximate, "ypcOneValue", "{0} has one value for the whole chain. Uses the average of {1}", Id, feature);
+        private Issue OneValue(Feature feature) => new Issue(IssueLevel.Approximate, "ypcOneValue", "{0} has only one value of {1} for the whole chain", Id, feature);
 
         private void ReportDifferences(ChainSet set, List<Group> groups, bool springs, PlanContext context)
         {

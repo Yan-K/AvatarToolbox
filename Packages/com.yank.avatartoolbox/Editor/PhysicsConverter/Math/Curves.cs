@@ -12,7 +12,8 @@ namespace YanK.PhysicsConverter
         /// The field is the largest of the values, sign aside, so the curve stays between −1 and 1. No curve when they are all the
         /// same, and no keys where a straight line does it.
         /// </summary>
-        public static CurveParam Fit(IReadOnlyList<(float t, float value)> samples, CurveAxis axis)
+        /// <param name="within">How far a line may be off, as a share of the field.</param>
+        public static CurveParam Fit(IReadOnlyList<(float t, float value)> samples, CurveAxis axis, float within = 1e-3f)
         {
             var points = Merge(samples);
             float value = 0f;
@@ -21,7 +22,7 @@ namespace YanK.PhysicsConverter
             if (points.TrueForAll(p => Mathf.Abs(p.value - value) <= 1e-4f * Mathf.Abs(value))) return new CurveParam { Value = value };
 
             for (int i = 0; i < points.Count; i++) points[i] = (points[i].t, points[i].value / value);
-            return new CurveParam { Value = value, Curve = Lines(Thin(points)), Axis = axis };
+            return new CurveParam { Value = value, Curve = Lines(Thin(points, within)), Axis = axis };
         }
 
         // Branches of the same depth are in the same place.
@@ -43,25 +44,25 @@ namespace YanK.PhysicsConverter
             return points;
         }
 
-        private static List<(float t, float value)> Thin(List<(float t, float value)> points)
+        private static List<(float t, float value)> Thin(List<(float t, float value)> points, float within)
         {
             var kept = new List<(float t, float value)> { points[0] };
             for (int from = 0; from < points.Count - 1;)
             {
                 int to = points.Count - 1;
-                while (to > from + 1 && !IsStraight(points, from, to)) to--;
+                while (to > from + 1 && !IsStraight(points, from, to, within)) to--;
                 kept.Add(points[to]);
                 from = to;
             }
             return kept;
         }
 
-        private static bool IsStraight(List<(float t, float value)> points, int from, int to)
+        private static bool IsStraight(List<(float t, float value)> points, int from, int to, float within)
         {
             for (int i = from + 1; i < to; i++)
             {
                 float line = Mathf.Lerp(points[from].value, points[to].value, (points[i].t - points[from].t) / (points[to].t - points[from].t));
-                if (Mathf.Abs(line - points[i].value) > 1e-3f) return false;
+                if (Mathf.Abs(line - points[i].value) > within) return false;
             }
             return true;
         }

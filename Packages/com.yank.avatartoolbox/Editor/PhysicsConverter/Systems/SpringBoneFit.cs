@@ -167,6 +167,12 @@ namespace YanK.PhysicsConverter
 
         #endregion
 
+        /// <summary>
+        /// For a bone that is only to follow the one before it. It keeps all of its speed: that way it lags least behind a parent that
+        /// moves (less than 0.2° on average, where a drag of 1 gives 0.6°), and the stiffness alone calms it down within a few steps.
+        /// </summary>
+        public static SpringForce Hold(float length) => new SpringForce { Stiffness = 60f * length * kMostStrength, Direction = Vector3.down };
+
         /// <summary>The fields for the segment that ends at <paramref name="tip"/>.</summary>
         /// <param name="length">As the target measures it.</param>
         public SpringForce ForceOf(BoneSample tip, float length)

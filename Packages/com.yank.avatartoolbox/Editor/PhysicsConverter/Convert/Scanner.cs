@@ -228,6 +228,7 @@ namespace YanK.PhysicsConverter
                 foreach (var (item, adapter) in _found) Read(item, adapter);
                 NumberConstraints();
                 _result.Animations = AnimationIndex.Build(_result.Roots);
+                if (!_result.Animations.IsComplete) _result.Issues.Add(new Issue(IssueLevel.Warning, "ypcReportNoAnimations", "Animations were not checked"));
                 FindReferences();
                 return _result;
             }

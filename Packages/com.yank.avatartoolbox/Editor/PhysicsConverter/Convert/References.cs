@@ -45,14 +45,14 @@ namespace YanK.PhysicsConverter
             || type == SerializedPropertyType.ManagedReference || type == SerializedPropertyType.ExposedReference;
 
         /// <summary>
-        /// The object whose components may have to do with what is under a root: the one with the nearest Animator above it, so
-        /// that nothing of an avatar is missed when only a part of it is converted; otherwise the root itself.
+        /// The object whose components may have to do with what is under a root, so that nothing is missed when only a part of an
+        /// avatar is converted. That is the topmost one with an Animator, because an outfit often still has its own; without any,
+        /// everything that the root is part of.
         /// </summary>
         public static GameObject AvatarOf(SourceRoot root)
         {
-            var above = root.Root.transform.parent;
-            var animator = above ? above.GetComponentInParent<Animator>(true) : null;
-            return animator ? animator.gameObject : root.Root;
+            var animators = root.Root.GetComponentsInParent<Animator>(true);
+            return animators.Length > 0 ? animators[animators.Length - 1].gameObject : root.Root.transform.root.gameObject;
         }
     }
 }

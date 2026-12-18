@@ -105,6 +105,9 @@ namespace YanK.PhysicsConverter
         public static Vector3 WithRoll(Vector3 rotationOffset, float roll) =>
             roll == 0f ? rotationOffset : (Quaternion.Euler(0f, 0f, -roll) * Quaternion.Euler(rotationOffset)).eulerAngles;
 
+        // Set to use an object for up but without one, no system rolls.
+        private static float RollOf(ConstraintSpec spec) => spec.UseUpObject && !spec.UpObject ? 0f : spec.Roll;
+
         /// <summary>A Look At as the Aim that gives the same, for axes of its own and other directions for up.</summary>
         public static void LookAtToAim(ConstraintSpec spec)
         {
@@ -112,7 +115,7 @@ namespace YanK.PhysicsConverter
             spec.WorldUpVector = Vector3.up;
             spec.AimAxis = Vector3.forward;
             spec.UpAxis = Vector3.up;
-            spec.RotationOffset = WithRoll(spec.RotationOffset, spec.Roll);
+            spec.RotationOffset = WithRoll(spec.RotationOffset, RollOf(spec));
             if (spec.WorldUp == WorldUp.SceneUp) spec.UpObject = null;
             spec.UseUpObject = false;
             spec.Roll = 0f;
@@ -235,16 +238,11 @@ namespace YanK.PhysicsConverter
             }
             if (spec.Kind == ConstraintKind.LookAt)
             {
-                if (LooksAtUpObject(spec))
-                {
-                    spec.RotationOffset = WithRoll(spec.RotationOffset, spec.Roll);
-                    spec.Roll = 0f;
-                }
-                else
-                {
-                    spec.UseUpObject = false;
-                    spec.Roll = -spec.Roll;
-                }
+                // With an object for up it does not roll, so the offset has to.
+                bool byObject = LooksAtUpObject(spec);
+                if (byObject) spec.RotationOffset = WithRoll(spec.RotationOffset, spec.Roll);
+                spec.Roll = byObject ? 0f : -RollOf(spec);
+                spec.UseUpObject = byObject;
             }
             SetPasses(spec, passes);
             spec.Locked = true;

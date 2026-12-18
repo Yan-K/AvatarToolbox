@@ -62,7 +62,7 @@ namespace YanK.PhysicsConverter
 
         /// <summary>The reverse. Only up to 89.9°: from there on the angle says nothing about the force.</summary>
         public float Step(float sagDegrees, float length) =>
-            (float)(Math.Tan(Mathf.Clamp(sagDegrees, 0f, 89.9f) * (Math.PI / 180.0)) * Return * length / Math.Max(1.0 - Return, 1e-4));
+            (float)(Math.Tan(Math.Min(Math.Max(sagDegrees, 0.0), 89.9) * (Math.PI / 180.0)) * Return * length / Math.Max(1.0 - Return, 1e-4));
 
         // Not a number counts as 0.
         private static float Share(float value) => value > 0f ? Mathf.Min(value, 1f) : 0f;

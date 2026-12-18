@@ -66,16 +66,17 @@ namespace YanK.PhysicsConverter
                 var items = plan.Items.FindAll(i => i.Session == session && i.Source != null && !i.Blocked);
                 if (items.Count == 0) return;
                 var run = new ApplyRun(plan, session, _targets(plan.Sessions[session]));
-                if (run.Go())
+                bool done = run.Go();
+                report.NewAssets.AddRange(run.NewFiles);
+                if (done)
                 {
-                    foreach (var done in run.Entries.Where(e => e.Item.Source != null))
+                    foreach (var converted in run.Entries.Where(e => e.Item.Source != null))
                     {
-                        var entry = EntryOf(done.Item.Source);
-                        Finish(entry, done.Item, ItemResult.Converted, done.Issues);
-                        entry.Created.AddRange(run.CreatedFor(done));
-                        entry.Animations.AddRange(done.Item.Animations);
+                        var entry = EntryOf(converted.Item.Source);
+                        Finish(entry, converted.Item, ItemResult.Converted, converted.Issues);
+                        entry.Created.AddRange(run.CreatedFor(converted));
+                        entry.Animations.AddRange(converted.Item.Animations);
                     }
-                    report.NewAssets.AddRange(run.NewFiles);
                     return;
                 }
 

@@ -371,7 +371,7 @@ namespace YanK.PhysicsConverter
 
             float length = segments.Sum(b => b.Length), average = length > 0f ? segments.Select((b, i) => (1f - left[i]) * b.Length).Sum() / length : 1f - left[0];
             if (left.Max() - left.Min() > 0.05f)
-                context.Report(new Issue(IssueLevel.Approximate, "ypcOneValue", "{0} has one value for the whole chain. Uses the average of {1}", Id, set.Used.InUse.ContainsKey(Feature.Inertia) ? Feature.Inertia : Feature.Stiffness));
+                context.Report(new Issue(IssueLevel.Approximate, "ypcOneValue", "{0} has only one value of {1} for the whole chain", Id, set.Used.InUse.ContainsKey(Feature.Inertia) ? Feature.Inertia : Feature.Stiffness));
             return average;
         }
 

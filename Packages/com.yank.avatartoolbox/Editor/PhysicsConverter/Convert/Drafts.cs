@@ -161,7 +161,8 @@ namespace YanK.PhysicsConverter
             foreach (var group in Converted.GroupBy(d => d.Item.Target)) _live.Add(group.Key, group.Select(d => d.Source).ToList());
         }
 
-        public bool CanWrite(Transform t) => t && (t.gameObject.hideFlags & HideFlags.NotEditable) == 0 && Roots.Exists(r => r.Covers(t));
+        // What is read-only, as in an installed package, can still be copied, and the copy is not.
+        public bool CanWrite(Transform t) => t && (Plan.Copies || (t.gameObject.hideFlags & HideFlags.NotEditable) == 0) && Roots.Exists(r => r.Covers(t));
 
         /// <summary>The set that a chain is from.</summary>
         public ChainSet SetOf(IReadOnlyList<Chain> chains) =>

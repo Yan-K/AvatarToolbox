@@ -53,6 +53,9 @@ namespace YanK.PhysicsConverter
         private readonly Dictionary<GameObject, List<Curve>> _curves = new Dictionary<GameObject, List<Curve>>();
         private readonly HashSet<(GameObject, AnimationClip, string, string, Type)> _known = new HashSet<(GameObject, AnimationClip, string, string, Type)>();
 
+        /// <summary>False when the user stopped the reading, so that nothing is known of the animations.</summary>
+        public bool IsComplete { get; private set; } = true;
+
         private AnimationIndex() { }
 
         /// <summary>
@@ -65,8 +68,9 @@ namespace YanK.PhysicsConverter
             var clips = new Dictionary<RuntimeAnimatorController, AnimationClip[]>();
             var bindings = new Dictionary<AnimationClip, EditorCurveBinding[]>();
             var objects = new Dictionary<(Transform, string), GameObject>();
-            var done = new HashSet<(Transform, Transform, AnimationClip)>();
+            var done = new HashSet<(Transform, bool, AnimationClip)>();
             var seen = new HashSet<Component>();
+            var progress = new Progress();
 
             foreach (var root in roots)
                 foreach (var component in References.AvatarOf(root).GetComponentsInChildren<Component>(true))
@@ -75,24 +79,44 @@ namespace YanK.PhysicsConverter
                     var used = ClipsOf(component, clips);
                     if (used.Count == 0) continue;
 
-                    // Only these two go by their own object for sure. With others it depends on their settings.
+                    // Only these two go by their own object for sure. With others it depends on their settings, so every Animator
+                    // above is tried, the nearest first.
                     var own = component.transform;
-                    var animator = component is Animator || component is Animation ? null : component.GetComponentInParent<Animator>(true);
-                    var first = animator ? animator.transform : own;
+                    bool alone = component is Animator || component is Animation;
+                    var places = alone ? new List<Transform>() : component.GetComponentsInParent<Animator>(true).Select(a => a.transform).ToList();
+                    if (!places.Contains(own)) places.Add(own);
                     foreach (var clip in used)
                     {
-                        if (!done.Add((first, own, clip))) continue;
+                        if (!done.Add((own, alone, clip))) continue;
                         if (!bindings.TryGetValue(clip, out var all))
+                        {
+                            if (progress.IsCancelled(clip, bindings.Count, clips)) return new AnimationIndex { IsComplete = false };
                             bindings.Add(clip, all = AnimationUtility.GetCurveBindings(clip).Concat(AnimationUtility.GetObjectReferenceCurveBindings(clip)).Where(b => b.type != null).ToArray());
+                        }
                         foreach (var binding in all)
                         {
-                            var target = ObjectAt(first, binding.path, objects);
-                            if (!target && first != own) target = ObjectAt(own, binding.path, objects);
+                            var target = places.Select(p => ObjectAt(p, binding.path, objects)).FirstOrDefault(o => o);
                             if (target) index.Add(target, new Curve(clip, binding));
                         }
                     }
                 }
             return index;
+        }
+
+        /// <summary>A bar for avatars with hundreds of clips. It is not worth a flash for the others.</summary>
+        private sealed class Progress
+        {
+            private const double kPatience = 1, kStep = .1;
+            private double _next = EditorApplication.timeSinceStartup + kPatience;
+
+            public bool IsCancelled(AnimationClip clip, int done, Dictionary<RuntimeAnimatorController, AnimationClip[]> found)
+            {
+                double now = EditorApplication.timeSinceStartup;
+                if (now < _next) return false;
+                _next = now + kStep;
+                int all = found.Values.Sum(clips => clips.Length);
+                return EditorUtility.DisplayCancelableProgressBar(YanKLocalization.L("ypcReading", "Reading animations"), clip.name, all > 0 ? Mathf.Clamp01((float)done / all) : 0f);
+            }
         }
 
         private static HashSet<AnimationClip> ClipsOf(Component component, Dictionary<RuntimeAnimatorController, AnimationClip[]> known)
