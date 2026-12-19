@@ -645,6 +645,16 @@ namespace YanK.PoseEditor
         /// <summary>Whether the target is a free point, that <see cref="MoveEyeTarget"/> can move; not a camera, an object or another character.</summary>
         public bool CanMoveEyePoint => Data.aimEyes && Data.eyeAim == EyeAim.Point;
 
+        /// <summary>The camera of the Scene view used last, or null.</summary>
+        internal static Camera SceneCamera
+        {
+            get
+            {
+                var view = SceneView.lastActiveSceneView;
+                return view != null ? view.camera : null;
+            }
+        }
+
         /// <summary>A target that moves by itself, in the avatar's space. False for a free point, and for one that is gone: the eyes stay on where it was.</summary>
         private bool LookTarget(out Vector3 point)
         {
@@ -653,8 +663,8 @@ namespace YanK.PoseEditor
             switch (data.eyeAim)
             {
                 case EyeAim.Camera:
-                    var view = SceneView.lastActiveSceneView;
-                    var camera = data.eyeObject != null ? data.eyeObject : view != null && view.camera != null ? view.camera.transform : null;
+                    var view = SceneCamera;
+                    var camera = data.eyeObject != null ? data.eyeObject : view != null ? view.transform : null;
                     if (camera == null) return false;
                     point = ToAvatar(camera.position);
                     return true;
@@ -693,6 +703,33 @@ namespace YanK.PoseEditor
             Data.aimEyes = false;
             Data.gazed = true;
             Finish(-1, 0);
+        }
+
+        /// <summary>
+        /// Turns both eyes to a point once, as if they had been dragged there: they don't keep looking at it. The head goes along if it
+        /// follows them, and then the eyes are on the point too. One Undo step; none, and false, when they look there already.
+        /// </summary>
+        public bool LookAt(Vector3 point)
+        {
+            Stage.End();
+            var to = Pose.Clone();
+            Rig.Set(to);
+            Solver.AimFree(to, point, Stage.HeadFollows);
+            float off = 0f;
+            for (int m = 0; m < Humanoid.MuscleCount; m++) off = Mathf.Max(off, Mathf.Abs(to.muscles[m] - Pose.muscles[m]));
+            if (off < 1e-3f && !Data.aimEyes)
+            {
+                Rig.Set(Pose);
+                return false;
+            }
+            Begin("look", 0, "Eyes to Camera");
+            Pose.CopyFrom(to);
+            Rig.Set(Pose);
+            Data.aimEyes = false;
+            Data.gazed = true;
+            Finish(-1, 0);
+            Stage.End();
+            return true;
         }
 
         /// <summary>A point in front of the eyes that they keep looking at, starting where they look now; false lets go of any target.</summary>

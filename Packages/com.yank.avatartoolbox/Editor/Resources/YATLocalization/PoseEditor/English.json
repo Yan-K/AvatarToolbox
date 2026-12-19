@@ -154,6 +154,8 @@
     "ypeGazeFreeTip": "The eyes stay as they are in the head",
     "ypeGazeTarget": "Target",
     "ypeGazeTargetTip": "The eyes look at a point in the Scene view, an object or another character",
+    "ypeGazeToGame": "Move to Game Camera",
+    "ypeGazeToScene": "Move to Scene Camera",
     "ypeGiveMirrored": "Give Mirrored To",
     "ypeGiveTo": "Give To",
     "ypeGround": "Ground",

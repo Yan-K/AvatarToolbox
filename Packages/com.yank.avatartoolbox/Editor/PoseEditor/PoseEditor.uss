@@ -163,6 +163,17 @@
     margin-left: 4px;
 }
 
+/* Buttons that share a line, or stand one below the other where it is too narrow for their words. Each has the gap above it. */
+.pe-line--wrap {
+    flex-wrap: wrap;
+    margin-top: 0;
+}
+
+.pe-line--wrap > .pe-button {
+    flex-grow: 1;
+    margin-top: 4px;
+}
+
 .pe-field {
     flex-grow: 1;
     flex-shrink: 1;

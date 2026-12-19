@@ -154,6 +154,8 @@
     "ypeGazeFreeTip": "眼睛相對於頭部保持不動",
     "ypeGazeTarget": "目標",
     "ypeGazeTargetTip": "眼睛看向 Scene 視窗中的定點、物件或其他角色",
+    "ypeGazeToGame": "移到遊戲相機",
+    "ypeGazeToScene": "移到場景相機",
     "ypeGiveMirrored": "鏡像複製給",
     "ypeGiveTo": "複製給",
     "ypeGround": "貼地",

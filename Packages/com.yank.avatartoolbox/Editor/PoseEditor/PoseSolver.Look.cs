@@ -55,6 +55,35 @@ namespace YanK.PoseEditor
             TurnHead(pose, head, WayOf(pose, head) * new Vector3(-eyes.y, eyes.x, 0f).normalized, eyes.magnitude * Mathf.Clamp01(strength));
         }
 
+        /// <summary>
+        /// Turns both eyes to a point as <see cref="Aim"/> does, for a head that goes along as <see cref="LeadFree"/> has it: with both
+        /// turned they end on the point. Worked out from how the head was posed, so the same comes out however often it is done.
+        /// </summary>
+        public void AimFree(PoseData pose, Vector3 target, float strength)
+        {
+            if (!_rig.HasEyes) return;
+            Unlead(pose);
+            foreach (int m in s_eyes) pose.muscles[m] = 0f;
+            strength = Mathf.Clamp01(strength);
+            var was = new float[s_eyes.Length];
+            // Each time the eyes take their share of what is left and the head the rest. That is all of it at once, but for the limits
+            // and for a head that takes the eyes nearer or farther as it turns.
+            for (int round = 0; round < 40; round++)
+            {
+                for (int i = 0; i < was.Length; i++) was[i] = pose.muscles[s_eyes[i]];
+                Aim(pose, target);
+                float more = 0f;
+                for (int i = 0; i < was.Length; i++)
+                {
+                    float by = (pose.muscles[s_eyes[i]] - was[i]) / (1f + strength);
+                    pose.muscles[s_eyes[i]] = was[i] + by;
+                    more = Mathf.Max(more, Mathf.Abs(by));
+                }
+                LeadFree(pose, strength);
+                if (more < 1e-5f) break;
+            }
+        }
+
         /// <summary>The head as it was posed, without what the eyes turn it.</summary>
         public void Unlead(PoseData pose)
         {

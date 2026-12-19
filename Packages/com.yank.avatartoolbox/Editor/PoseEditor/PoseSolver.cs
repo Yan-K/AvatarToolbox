@@ -511,10 +511,19 @@ namespace YanK.PoseEditor
             if (!_rig.HasEyes) return;
             foreach (int m in s_eyes) pose.muscles[m] = 0f;
             _rig.Settle(pose, _rig.Hips.position, _rig.Hips.rotation);
+            // What is behind them they look for at their side, as high up as it is: each by itself the two could go opposite ways.
+            Quaternion face = WayOf(pose, _rig[HumanBodyBones.Head]);
+            Vector3 way = Quaternion.Inverse(face) * (target - Look().origin);
+            bool behind = way.z < 0f;
+            if (behind)
+            {
+                float aside = Mathf.Sqrt(way.x * way.x + way.z * way.z);
+                way = face * new Vector3(way.x < 0f ? -aside : aside, way.y, 0f);
+            }
             for (int side = 0; side < 2; side++)
             {
-                var eye = _rig[side == 0 ? HumanBodyBones.LeftEye : HumanBodyBones.RightEye];
-                if (eye != null) eye.rotation = Quaternion.FromToRotation(_rig.EyeForward(side), target - eye.position) * eye.rotation;
+                var eye = _rig[EyeOf(side)];
+                if (eye != null) eye.rotation = Quaternion.FromToRotation(_rig.EyeForward(side), behind ? way : target - eye.position) * eye.rotation;
             }
             _withinEyes = _withinEyes ?? WithinEyes;
             _rig.Commit(pose, s_eyes, _withinEyes);

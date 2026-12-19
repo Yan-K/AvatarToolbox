@@ -154,6 +154,8 @@
     "ypeGazeFreeTip": "頭に対する目の向きをそのまま保ちます",
     "ypeGazeTarget": "ターゲット",
     "ypeGazeTargetTip": "目がシーンビュー内のポイント、オブジェクト、または他のキャラクターを見ます",
+    "ypeGazeToGame": "ゲームカメラの位置に移動",
+    "ypeGazeToScene": "シーンカメラの位置に移動",
     "ypeGiveMirrored": "反転して渡す",
     "ypeGiveTo": "ポーズを渡す",
     "ypeGround": "接地",

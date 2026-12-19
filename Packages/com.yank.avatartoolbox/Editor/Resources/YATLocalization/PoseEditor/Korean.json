@@ -154,6 +154,8 @@
     "ypeGazeFreeTip": "머리에 대한 눈의 방향을 그대로 유지합니다",
     "ypeGazeTarget": "대상",
     "ypeGazeTargetTip": "눈이 씬 뷰의 지점, 오브젝트 또는 다른 캐릭터를 바라봅니다",
+    "ypeGazeToGame": "게임 카메라 위치로 이동",
+    "ypeGazeToScene": "씬 카메라 위치로 이동",
     "ypeGiveMirrored": "반전하여 전달",
     "ypeGiveTo": "포즈 전달",
     "ypeGround": "바닥 맞춤",

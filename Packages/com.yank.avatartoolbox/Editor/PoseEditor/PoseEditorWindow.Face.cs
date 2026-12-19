@@ -20,7 +20,7 @@ namespace YanK.PoseEditor
         [NonSerialized] private Button[] _gazeButtons;
         [NonSerialized] private VisualElement _eyesBlock, _neckBlock, _jawBlock;
         [NonSerialized] private PoseField _cameraField, _objectField;
-        [NonSerialized] private Button _cameraApply, _targetButton, _headFollows;
+        [NonSerialized] private Button _cameraApply, _targetButton, _headFollows, _toSceneCamera, _toGameCamera;
         [NonSerialized] private PoseRow _headFollowsBy;
         [NonSerialized] private Action _refreshFace;
 
@@ -49,6 +49,14 @@ namespace YanK.PoseEditor
             var modes = Segment(_gazeButtons);
             modes.AddToClassList("pe-segment--wide");
 
+            // Looks at where a camera is now, and stays free.
+            _toSceneCamera = MakeButton("camera", T("ypeGazeToScene", "Move to Scene Camera"), () => LookAt(PoseActor.SceneCamera));
+            _toGameCamera = MakeButton("camera", T("ypeGazeToGame", "Move to Game Camera"), () => LookAt(GameCamera));
+            var cameras = Box("pe-line", _toSceneCamera, _toGameCamera);
+            cameras.AddToClassList("pe-line--wrap");
+            // Cameras come and go without a word.
+            cameras.schedule.Execute(RefreshCameras).Every(300);
+
             // Whose camera, which target: only where there is something to choose.
             _cameraField = new PoseField(typeof(Camera), true, T("ypeSceneCamera", "Scene View Camera"));
             _cameraField.AddToClassList("pe-takes-drops");
@@ -76,7 +84,9 @@ namespace YanK.PoseEditor
             _headFollowsBy.Changed += value => by.Value = Mathf.Round(value);
             _headFollowsBy.ResetRequested += by.Reset;
 
-            _eyesBlock = Block(Title(null, T("ypeEyes", "Eyes"), () => Actor?.Reset(PoseMask.Of(BodyPart.Eyes))), _board, Box("pe-line", _eyesLink, modes), Box("pe-line", _cameraField, _cameraApply, _targetButton, _objectField), Box("pe-line", _headFollows, _headFollowsBy));
+            _eyesBlock = Block(Title(null, T("ypeEyes", "Eyes"), () => Actor?.Reset(PoseMask.Of(BodyPart.Eyes))), _board, Box("pe-line", _eyesLink, modes), cameras, Box("pe-line", _cameraField, _cameraApply, _targetButton, _objectField), Box("pe-line", _headFollows, _headFollowsBy));
+            // Free, until there is a character to tell.
+            Show(_cameraField.parent, false);
             _eyesBlock.AddToClassList("pe-block--eyes");
             _eyesBlock.AddToClassList("pe-block--first");
 
@@ -131,6 +141,27 @@ namespace YanK.PoseEditor
             else Actor.SetAim(mode == GazeMode.Target);
         }
 
+        private void LookAt(Camera camera)
+        {
+            if (Actor != null && camera != null) Actor.LookAt(Actor.ToAvatar(camera.transform.position));
+        }
+
+        /// <summary>The main camera, or without one the first that draws on the screen; null without any.</summary>
+        private static Camera GameCamera
+        {
+            get
+            {
+                var main = Camera.main;
+                return main != null ? main : Array.Find(Camera.allCameras, c => c.targetTexture == null && c.cameraType == CameraType.Game);
+            }
+        }
+
+        private void RefreshCameras()
+        {
+            _toSceneCamera.SetEnabled(PoseActor.SceneCamera != null);
+            _toGameCamera.SetEnabled(GameCamera != null);
+        }
+
         private string TargetName()
         {
             if (Data.eyeAim == EyeAim.Object) return T("ypeTargetObject", "Object");
@@ -162,6 +193,10 @@ namespace YanK.PoseEditor
             var mode = Mode;
             for (int i = 0; i < 3; i++) SetOn(_gazeButtons[i], i == (int)mode);
             bool changed = _cameraField.ClassListContains("pe-hidden") == (mode == GazeMode.Camera) || _targetButton.ClassListContains("pe-hidden") == (mode == GazeMode.Target);
+            // In one another's place.
+            Show(_toSceneCamera.parent, mode == GazeMode.Free);
+            Show(_cameraField.parent, mode != GazeMode.Free);
+            RefreshCameras();
             Show(_cameraField, mode == GazeMode.Camera);
             Show(_cameraApply, mode == GazeMode.Camera);
             Show(_targetButton, mode == GazeMode.Target);
