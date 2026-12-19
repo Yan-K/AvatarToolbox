@@ -22,7 +22,6 @@ namespace YanK
 			"SceneController",
 			"SmartPackage",
 			"MaterialConverter",
-			"NonToonConverter",
 			"PoseEditor"
 		};
 
