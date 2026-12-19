@@ -21,6 +21,7 @@ namespace YanK
 			"BlendshapeEditor",
 			"SceneController",
 			"SmartPackage",
+			"MaterialConverter",
 			"NonToonConverter",
 			"PoseEditor"
 		};
