@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 
 namespace YanK.MaterialConverter.Bake
@@ -65,10 +64,10 @@ namespace YanK.MaterialConverter.Bake
             foreach (var input in BakeInput.All(job))
             {
                 var tex = input.tex.Tex;
-                if (tex is RenderTexture) return $"{tex.name} changes while it is used, so it can't be copied.";
-                if (!(tex is Texture2D) && !(tex is Texture2DArray)) return $"{tex.name} is a {tex.GetType().Name}, only flat textures can be used.";
+                if (tex is RenderTexture) return Texts.T("ymcBake_live", tex.name);
+                if (!(tex is Texture2D) && !(tex is Texture2DArray)) return Texts.T("ymcBake_notFlat", tex.name);
                 if (input.role == BakeRole.Table) continue;
-                if (set != null && set != input.tex.Set) return $"{tex.name} is on another UV set than the rest.";
+                if (set != null && set != input.tex.Set) return Texts.T("ymcBake_uvSets", tex.name);
                 set = input.tex.Set;
             }
             return null;
@@ -309,7 +308,14 @@ namespace YanK.MaterialConverter.Bake
                 for (int i = 0; i < 4; i++) if (_constant[i] == null && high[i] - low[i] < 1e-4f) _constant[i] = low[i];
             }
 
-            public static Look At(Texture texture) => new Look(TextureStats.Small(texture), GraphicsFormatUtility.HasAlphaChannel(texture.graphicsFormat));
+            public static Look At(Texture texture)
+            {
+                bool alpha = ImportedAs.HasAlpha(texture);
+                var look = new Look(TextureStats.Small(texture), alpha);
+                // Only the platform the editor is set to now has no room for it.
+                if (alpha && !ImportedAs.HasRoomForAlpha(texture.graphicsFormat)) look._constant[3] = null;
+                return look;
+            }
         }
     }
 }

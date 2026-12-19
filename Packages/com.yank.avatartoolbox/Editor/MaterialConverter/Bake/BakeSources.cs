@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
@@ -32,6 +33,99 @@ namespace YanK.MaterialConverter.Bake
             RenderTexture.active = _active;
             GL.sRGBWrite = _srgbWrite;
             ShaderUtil.allowAsyncCompilation = _async;
+        }
+    }
+
+    /// <summary>Render textures that really exist. Without memory for one Unity only logs an error, and what is drawn into it is lost.</summary>
+    internal static class GpuMemory
+    {
+        /// <summary>Give it back with RenderTexture.ReleaseTemporary.</summary>
+        public static RenderTexture Temporary(int width, int height, GraphicsFormat format, bool mips = false)
+        {
+            var rt = Fits(width, height, format, mips, SystemInfo.graphicsMemorySize) ? RenderTexture.GetTemporary(new RenderTextureDescriptor(width, height, format, 0) { useMipMap = mips, autoGenerateMips = false }) : null;
+            try { Check(rt, width, height); }
+            catch { if (rt != null) RenderTexture.ReleaseTemporary(rt); throw; }
+            return rt;
+        }
+
+        public static void Check(RenderTexture rt, int width, int height)
+        {
+            if (rt == null || !rt.IsCreated() && !rt.Create()) throw new InvalidOperationException(Texts.T("ymcBake_gpuMemory", width, height));
+        }
+
+        /// <summary>Above 4096 a single one takes half a gigabyte, and what is read is there at the same time (q12 §2.5).</summary>
+        internal static bool Fits(int width, int height, GraphicsFormat format, bool mips, int megabytes)
+        {
+            if (Mathf.Max(width, height) <= 4096 || megabytes <= 0) return true;
+            long bytes = (long)width * height * GraphicsFormatUtility.GetBlockSize(format);
+            if (mips) bytes += bytes / 3;
+            return 2 * bytes <= (long)megabytes << 20;
+        }
+    }
+
+    /// <summary>What the importer makes of a texture on a computer, taken from its settings. The one that is loaded is for the platform the editor is set to now, and what is made from it must not depend on that (q12 §6.3).</summary>
+    internal static class ImportedAs
+    {
+        const string Desktop = "Standalone";
+
+        static TextureImporter Of(Texture texture) => AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(texture)) as TextureImporter;
+
+        /// <summary>What a platform uses: its own settings, or those for all. Null = those for all.</summary>
+        static TextureImporterPlatformSettings On(TextureImporter ti, string platform)
+        {
+            var own = platform == null ? null : ti.GetPlatformTextureSettings(platform);
+            return own != null && own.overridden ? own : ti.GetDefaultPlatformTextureSettings();
+        }
+
+        /// <summary>How large it is in its file, and imported for a platform. Where that can't be told, as it is loaded.</summary>
+        public static (Vector2Int file, Vector2Int imported) Size(Texture texture, string platform = Desktop)
+        {
+            var loaded = new Vector2Int(texture.width, texture.height);
+            var ti = Of(texture);
+            if (ti == null || ti.textureShape != TextureImporterShape.Texture2D) return (loaded, loaded);
+            ti.GetSourceTextureWidthAndHeight(out int width, out int height);
+            if (width <= 0 || height <= 0) return (loaded, loaded);
+            var imported = Limited(Side(width, ti.npotScale), Side(height, ti.npotScale), On(ti, platform).maxTextureSize);
+            return (Vector2Int.Max(imported, new Vector2Int(width, height)), imported);
+        }
+
+        static int Side(int pixels, TextureImporterNPOTScale scale) =>
+            scale == TextureImporterNPOTScale.ToNearest ? Mathf.ClosestPowerOfTwo(pixels) : scale == TextureImporterNPOTScale.ToLarger ? Mathf.NextPowerOfTwo(pixels)
+                : scale == TextureImporterNPOTScale.ToSmaller ? Mathf.NextPowerOfTwo(pixels + 1) / 2 : pixels;
+
+        internal static Vector2Int Limited(int width, int height, int most)
+        {
+            int longest = Mathf.Max(width, height);
+            return most <= 0 || longest <= most ? new Vector2Int(width, height)
+                : new Vector2Int(Mathf.Max(1, Mathf.RoundToInt((float)width * most / longest)), Mathf.Max(1, Mathf.RoundToInt((float)height * most / longest)));
+        }
+
+        static bool IsPicture(TextureImporter ti) => ti.textureType == TextureImporterType.Default || ti.textureType == TextureImporterType.Sprite || ti.textureType == TextureImporterType.GUI;
+
+        /// <summary>The channels the chosen format has no room for, 1 for each: a shader gets 0 there, and 1 as alpha. None where Unity chooses the format, as it then keeps what is in the file.</summary>
+        public static Vector4 Lacks(TextureImporter ti) => IsPicture(ti) ? Lacks(On(ti, Desktop).format) : Vector4.zero;
+
+        internal static Vector4 Lacks(TextureImporterFormat format)
+        {
+            if ((int)format <= 0 || format == TextureImporterFormat.Alpha8) return Vector4.zero;
+            var held = GraphicsFormatUtility.GetGraphicsFormat((TextureFormat)(int)format, false);
+            if (held == GraphicsFormat.None || HasRoomForAlpha(held)) return Vector4.zero;
+            uint channels = GraphicsFormatUtility.GetComponentCount(held);
+            return new Vector4(0f, channels < 2 ? 1f : 0f, channels < 3 ? 1f : 0f, 1f);
+        }
+
+        /// <summary>DXT1 could have one bit of it, but the importer never uses that.</summary>
+        public static bool HasRoomForAlpha(GraphicsFormat format) => format != GraphicsFormat.RGBA_DXT1_SRGB && format != GraphicsFormat.RGBA_DXT1_UNorm && GraphicsFormatUtility.HasAlphaChannel(format);
+
+        /// <summary>Whether there is any alpha for a shader to read.</summary>
+        public static bool HasAlpha(Texture texture)
+        {
+            bool loaded = HasRoomForAlpha(texture.graphicsFormat);
+            var ti = Of(texture);
+            if (ti == null || !IsPicture(ti) || ti.textureShape != TextureImporterShape.Texture2D || ti.swizzleA != TextureImporterSwizzle.A) return loaded;
+            if (ti.alphaSource == TextureImporterAlphaSource.None || ti.alphaSource == TextureImporterAlphaSource.FromInput && !ti.DoesSourceTextureHaveAlpha() || Lacks(ti).w > 0f) return false;
+            // When Unity chooses the format it looks at the pixels, so one without alpha means that the file has nothing in it.
+            return loaded || (int)On(ti, NamedBuildTarget.FromBuildTargetGroup(BuildPipeline.GetBuildTargetGroup(EditorUserBuildSettings.activeBuildTarget)).TargetName).format > 0;
         }
     }
 
@@ -86,16 +180,46 @@ namespace YanK.MaterialConverter.Bake
     {
         const string Parent = "Assets", Name = "YanK_MaterialConverterTemp";
         public const string Folder = Parent + "/" + Name;
+        static readonly Regex s_made = new Regex(@"^\d+\.(?!meta$)[^.]+$", RegexOptions.IgnoreCase);
         static int s_next;
 
         public static string NewPath(string extension)
         {
             if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder(Parent, Name);
-            return $"{Folder}/{++s_next}{extension}";
+            string path;
+            do path = $"{Folder}/{++s_next}{extension}"; while (File.Exists(FileUtil.GetPhysicalPath(path)));
+            return path;
         }
 
-        /// <summary>Also after a crash: worth calling when the window opens.</summary>
-        public static void Clear() { if (AssetDatabase.IsValidFolder(Folder)) AssetDatabase.DeleteAsset(Folder); }
+        /// <summary>Removes the files named by <see cref="NewPath"/>, also those left by a crash, and the folder once it is empty. Anything else in it belongs to the user.</summary>
+        public static void Clear()
+        {
+            string on = FileUtil.GetPhysicalPath(Folder);
+            if (!Directory.Exists(on)) return;
+            foreach (string file in Directory.GetFiles(on))
+            {
+                string name = Path.GetFileName(file);
+                if (!s_made.IsMatch(name) || AssetDatabase.DeleteAsset(Folder + "/" + name)) continue;
+                // Unity has not seen it yet.
+                try { File.Delete(file); File.Delete(file + ".meta"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+            if (Directory.GetFileSystemEntries(on).Length == 0) AssetDatabase.DeleteAsset(Folder);
+        }
+
+        /// <summary>For pictures that are done and wait for the others, so that they take no memory. In the Temp folder of the project, which Unity does not import and empties itself.</summary>
+        public const string Waiting = "Temp/YanK.MaterialConverter";
+
+        public static string NewWaiting()
+        {
+            Directory.CreateDirectory(Waiting);
+            return $"{Waiting}/{Guid.NewGuid():N}.png";
+        }
+
+        public static void Drop(string waiting)
+        {
+            if (waiting == null) return;
+            try { File.Delete(waiting); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>One texture, ready to be sampled.</summary>
@@ -105,6 +229,7 @@ namespace YanK.MaterialConverter.Bake
         public NormalDecode decode;      // when it is read as a normal map
         public bool flipG;
         public float lod;                // mip levels it has on top of the imported texture
+        public Vector4 lacks;            // channels that are in the file, but that its shader does not get (ImportedAs.Lacks)
         public bool imported;            // the original file could not be read
         internal Object own;             // destroyed with it
         internal RenderTexture copy;
@@ -173,12 +298,14 @@ namespace YanK.MaterialConverter.Bake
             string path = AssetDatabase.GetAssetPath(asset);
             var importer = _original && t.Slice < 0 && asset is Texture2D ? AssetImporter.GetAtPath(path) as TextureImporter : null;
             bool isNormalMap = (AssetImporter.GetAtPath(path) as TextureImporter)?.textureType == TextureImporterType.NormalMap, fromFile = false;
+            if (importer != null) source.lacks = ImportedAs.Lacks(importer);
             Texture found = asset;
             // A normal map that something else reads: the shader gets the channels the way Unity stores them, the file has them in other places.
             if (importer != null && importer.textureShape == TextureImporterShape.Texture2D && (normal || !isNormalMap))
             {
                 importer.GetSourceTextureWidthAndHeight(out int width, out int height);
-                if (asset.width < width || asset.height < height || GraphicsFormatUtility.IsCompressedFormat(asset.graphicsFormat) || ((Texture2D)asset).streamingMipmaps && QualitySettings.streamingMipmapsActive)
+                if (asset.width < width || asset.height < height || GraphicsFormatUtility.IsCompressedFormat(asset.graphicsFormat) || ((Texture2D)asset).streamingMipmaps && QualitySettings.streamingMipmapsActive
+                    || !ImportedAs.HasRoomForAlpha(asset.graphicsFormat) && ImportedAs.HasAlpha(asset))
                 {
                     Texture2D whole = null;
                     if (CanDecode(path, importer, keepsAlpha))
@@ -199,7 +326,7 @@ namespace YanK.MaterialConverter.Bake
                 source.decode = !isNormalMap ? NormalDecode.RxA_G : fromFile ? NormalDecode.RGB : LayoutOf(TextureStats.Small(found));
                 source.flipG = isNormalMap && fromFile && importer.flipGreenChannel;
             }
-            source.lod = Mathf.Log((float)found.width / asset.width, 2f);
+            source.lod = Mathf.Log((float)found.width / ImportedAs.Size(asset).imported.x, 2f);
 
             var filter = t.Filter == FilterMode.Point ? FilterMode.Point : FilterMode.Trilinear;
             if (found != asset) { found.wrapModeU = t.WrapU; found.wrapModeV = t.WrapV; found.filterMode = filter; found.anisoLevel = 1; }
@@ -210,7 +337,7 @@ namespace YanK.MaterialConverter.Bake
 
         static RenderTexture Copy(Texture texture, int slice, TexIn t, FilterMode filter)
         {
-            var rt = RenderTexture.GetTemporary(new RenderTextureDescriptor(texture.width, texture.height, GraphicsFormat.R16G16B16A16_SFloat, 0) { useMipMap = true, autoGenerateMips = false });
+            var rt = GpuMemory.Temporary(texture.width, texture.height, GraphicsFormat.R16G16B16A16_SFloat, true);
             using (GpuState.Keep())
             {
                 if (texture is Texture2D) Graphics.Blit(texture, rt); else Graphics.Blit(texture, rt, slice, 0);

@@ -28,16 +28,17 @@ namespace YanK.MaterialConverter.Bake
 
         public static bool IsSrgb(BakeJob job) => job.Kind == OutKind.Color || job.Kind == OutKind.ColorAlpha || job.Kind == OutKind.Ramp && job.RampSrgb;
 
-        public static ImportInfo For(BakeJob job, int maxSize)
+        /// <param name="size">The largest side it may have on a platform; null = where a platform has no settings of its own.</param>
+        public static ImportInfo For(BakeJob job, Func<string, int> size)
         {
-            var info = new ImportInfo { _kind = job.Kind, _srgb = IsSrgb(job), _maxSize = Mathf.Max(32, maxSize), _wrapU = job.WrapU, _wrapV = job.WrapV };
+            var info = new ImportInfo { _kind = job.Kind, _srgb = IsSrgb(job), _maxSize = Mathf.Max(32, size(null)), _wrapU = job.WrapU, _wrapV = job.WrapV };
             if (job.Kind == OutKind.Ramp) { info._mips = false; info._compression = TextureImporterCompression.Uncompressed; info._wrapU = info._wrapV = TextureWrapMode.Clamp; return info; }
 
             var main = Main(job);
             var ti = main == null ? null : AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(main.Tex)) as TextureImporter;
             if (main != null) { info._filter = main.Filter; info._aniso = main.Tex.anisoLevel; }
-            // Where a mask or a layer makes things transparent, edges need the colors next to them as well.
-            info._spreadsColor = job.KeepsOpacity && (ti == null || ti.alphaIsTransparency || job.Steps.OfType<LayerStep>().Any(s => s.AlphaMode > 0));
+            // Where a mask or a layer makes things transparent, edges need the colors next to them as well. Divided by an alpha of 0 there is no color left at all.
+            info._spreadsColor = job.KeepsOpacity && (ti == null || ti.alphaIsTransparency || job.Steps.OfType<LayerStep>().Any(s => s.AlphaMode > 0 || s.Blend == LayerBlend.Divide));
             if (ti != null)
             {
                 info._mips = ti.mipmapEnabled;
@@ -47,7 +48,7 @@ namespace YanK.MaterialConverter.Bake
                 foreach (string platform in Platforms)
                 {
                     var p = ti.GetPlatformTextureSettings(platform);
-                    if (p.overridden) info._platforms.Add((platform, Mathf.Min(p.maxTextureSize, info._maxSize), same && Holds(p.format, job.Kind) ? p.format : TextureImporterFormat.Automatic, p.textureCompression));
+                    if (p.overridden) info._platforms.Add((platform, Mathf.Max(32, size(platform)), same && Holds(p.format, job.Kind) ? p.format : TextureImporterFormat.Automatic, p.textureCompression));
                 }
             }
             // Channels that have nothing to do with each other come out bad in BC1.
@@ -122,17 +123,18 @@ namespace YanK.MaterialConverter.Bake
     /// <summary>Turns a job into text, so that the same input gets the same name and the same file again (q12 §6.3).</summary>
     internal static class BakeKey
     {
-        const int Version = 1;   // one more whenever the math changes, so that no old texture is taken for a new one
-        static readonly Dictionary<string, (long time, long size, string hash)> s_files = new Dictionary<string, (long, long, string)>();
+        const int Version = 2;   // one more whenever the math changes, so that no old texture is taken for a new one
+        const string FileHash = "YanK.MaterialConverter.Hash ";
 
         public static string Md5(string text) => Hex(Encoding.UTF8.GetBytes(text));
+        public static string Hex(byte[] bytes) => Hex(md5 => md5.ComputeHash(bytes));
 
-        public static string Hex(byte[] bytes)
+        static string Hex(Func<MD5, byte[]> compute)
         {
             using (var md5 = MD5.Create())
             {
                 var text = new StringBuilder(32);
-                foreach (byte b in md5.ComputeHash(bytes)) text.Append(b.ToString("x2"));
+                foreach (byte b in compute(md5)) text.Append(b.ToString("x2"));
                 return text.ToString();
             }
         }
@@ -193,18 +195,19 @@ namespace YanK.MaterialConverter.Bake
             if (string.IsNullOrEmpty(path)) return Pixels(texture);
             var ti = AssetImporter.GetAtPath(path) as TextureImporter;
             if (ti == null || imported) return AssetDatabase.AssetPathToGUID(path) + (AssetDatabase.IsMainAsset(texture) ? "" : texture.name) + texture.imageContentsHash;
-            return $"{Of(FileUtil.GetPhysicalPath(path))} {ti.textureType} {ti.textureShape} {ti.sRGBTexture} {ti.alphaSource} {ti.alphaIsTransparency} {ti.flipGreenChannel} {ti.convertToNormalmap} {ti.heightmapScale.ToString("G6", CultureInfo.InvariantCulture)} {ti.normalmapFilter} {ti.ignorePngGamma} {ti.npotScale} {ti.swizzleR}{ti.swizzleG}{ti.swizzleB}{ti.swizzleA}";
+            var lacks = ImportedAs.Lacks(ti);
+            return $"{Of(FileUtil.GetPhysicalPath(path))} {lacks.x}{lacks.y}{lacks.z}{lacks.w} {ti.textureType} {ti.textureShape} {ti.sRGBTexture} {ti.alphaSource} {ti.alphaIsTransparency} {ti.flipGreenChannel} {ti.convertToNormalmap} {ti.heightmapScale.ToString("G6", CultureInfo.InvariantCulture)} {ti.normalmapFilter} {ti.ignorePngGamma} {ti.npotScale} {ti.swizzleR}{ti.swizzleG}{ti.swizzleB}{ti.swizzleA}";
         }
 
-        /// <summary>MD5 of a file. Only read again when it has changed.</summary>
+        /// <summary>MD5 of a file. Only read again when it has changed, or after Unity was closed.</summary>
         public static string Of(string file)
         {
             var info = new FileInfo(file);
             if (!info.Exists) return "missing";
-            long time = info.LastWriteTimeUtc.Ticks;
-            if (s_files.TryGetValue(file, out var known) && known.time == time && known.size == info.Length) return known.hash;
-            string hash = Hex(File.ReadAllBytes(file));
-            s_files[file] = (time, info.Length, hash);
+            string state = $"{info.LastWriteTimeUtc.Ticks} {info.Length} ", known = SessionState.GetString(FileHash + file, string.Empty), hash;
+            if (known.StartsWith(state, StringComparison.Ordinal)) return known.Substring(state.Length);
+            using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan)) hash = Hex(md5 => md5.ComputeHash(stream));
+            SessionState.SetString(FileHash + file, state + hash);
             return hash;
         }
 
@@ -212,7 +215,7 @@ namespace YanK.MaterialConverter.Bake
         static string Pixels(Texture texture)
         {
             if (!TextureStats.HasGpu || !(texture is Texture2D)) return Guid.NewGuid().ToString("N");
-            var rt = RenderTexture.GetTemporary(new RenderTextureDescriptor(texture.width, texture.height, GraphicsFormat.R16G16B16A16_SFloat, 0));
+            var rt = GpuMemory.Temporary(texture.width, texture.height, GraphicsFormat.R16G16B16A16_SFloat);
             Texture2D read = null;
             try
             {
@@ -228,7 +231,7 @@ namespace YanK.MaterialConverter.Bake
     internal sealed class BakeFile
     {
         public string path, guid, note;
-        public byte[] png;
+        public string png;               // where it waits; it is moved from there
         public ImportInfo import;
         public string error;             // set when it did not work; then there is no file
     }
@@ -260,7 +263,7 @@ namespace YanK.MaterialConverter.Bake
                     try
                     {
                         File.WriteAllText(on + ".meta", Meta(templates[file.import.ToString()], file.guid, file.note));
-                        File.WriteAllBytes(on, file.png);
+                        File.Move(file.png, on);
                         AssetDatabase.ImportAsset(file.path, ImportAssetOptions.ForceSynchronousImport);
                     }
                     catch (Exception e)
@@ -276,7 +279,7 @@ namespace YanK.MaterialConverter.Bake
             foreach (var file in files)
             {
                 if (file.error != null) continue;
-                if (!(AssetImporter.GetAtPath(file.path) is TextureImporter ti)) { file.error = $"{file.path} could not be imported."; AssetDatabase.DeleteAsset(file.path); continue; }
+                if (!(AssetImporter.GetAtPath(file.path) is TextureImporter ti)) { file.error = Texts.T("ymcBake_notImported", file.path); AssetDatabase.DeleteAsset(file.path); continue; }
                 file.guid = AssetDatabase.AssetPathToGUID(file.path);
                 if (ti.userData == file.note && file.import.IsApplied(ti)) continue;
                 // Not expected: this version of Unity reads the .meta in another way. Then it is imported twice.
@@ -322,9 +325,9 @@ namespace YanK.MaterialConverter.Bake
         {
             if (AssetDatabase.IsValidFolder(folder)) return;
             int cut = folder.LastIndexOf('/');
-            if (cut <= 0) throw new IOException($"{folder} is not a folder inside Assets.");
+            if (cut <= 0) throw new IOException(Texts.T("ymcBake_notInAssets", folder));
             Ensure(folder.Substring(0, cut), made);
-            if (string.IsNullOrEmpty(AssetDatabase.CreateFolder(folder.Substring(0, cut), folder.Substring(cut + 1)))) throw new IOException($"{folder} could not be created.");
+            if (string.IsNullOrEmpty(AssetDatabase.CreateFolder(folder.Substring(0, cut), folder.Substring(cut + 1)))) throw new IOException(Texts.T("ymcBake_noFolder", folder));
             made.Add(folder);
         }
     }

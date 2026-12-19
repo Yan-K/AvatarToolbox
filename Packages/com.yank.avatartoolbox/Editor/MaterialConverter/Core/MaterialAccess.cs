@@ -86,6 +86,7 @@ namespace YanK.MaterialConverter
 
         public abstract bool Has(string property);
         public bool Keyword(string keyword) => State.keywords.Contains(keyword);
+        public void GetTiling(string property, out Vector2 tiling, out Vector2 offset) { if (!TryTexture(property, out _, out tiling, out offset)) { tiling = Vector2.one; offset = Vector2.zero; } }
         public string GetTag(string tag) => State.tags.TryGetValue(tag, out string value) ? value : null;
         public int RawQueue => State.queue;
         public int RenderQueue => LiveShader != null ? Material.renderQueue : RawQueue;
@@ -212,8 +213,35 @@ namespace YanK.MaterialConverter
         SavedMaterial _state;
         SavedMaterialAccess _saved;
 
-        /// <summary>A source's state is taken at once: reading a property can make Unity validate the material, and that drops keywords that don't fit the values.</summary>
         internal LiveMaterialAccess(Material material, bool writable) : base(material) { _writable = writable; if (!writable) _state = new SavedMaterial(material); }
+
+        // ── A source is read from a copy ──
+        // The first property anyone asks a loaded material for makes Unity validate it: what its inspector does not allow is changed, and the material is then one with unsaved changes. Only looking at somebody's materials must not do that.
+        // A copy in memory is never validated. There is one at a time, for the source that was read last.
+        static Material s_copy;
+        static LiveMaterialAccess s_copyOf;
+
+        static LiveMaterialAccess() => AssemblyReloadEvents.beforeAssemblyReload += DropCopy;
+
+        Material Values
+        {
+            get
+            {
+                if (_writable) return Material;
+                if (s_copyOf == this && s_copy != null) return s_copy;
+                DropCopy();
+                s_copy = new Material(Material) { hideFlags = HideFlags.HideAndDontSave };
+                s_copyOf = this;
+                return s_copy;
+            }
+        }
+
+        /// <summary>Frees the copy. Not needed for the next one, only when nothing is going to be read for a while.</summary>
+        internal static void DropCopy()
+        {
+            if (s_copy != null) UnityEngine.Object.DestroyImmediate(s_copy);
+            s_copy = null; s_copyOf = null;
+        }
 
         /// <summary>Properties that were written but that the shader does not have: another version of it, or a misspelt name. Nothing was stored for them.</summary>
         public readonly HashSet<string> Undeclared = new HashSet<string>();
@@ -228,9 +256,9 @@ namespace YanK.MaterialConverter
             value = 0f;
             switch (TypeOf(property))
             {
-                case ShaderPropertyType.Int: value = Material.GetInteger(property); return true;
+                case ShaderPropertyType.Int: value = Values.GetInteger(property); return true;
                 case ShaderPropertyType.Float:
-                case ShaderPropertyType.Range: value = Exact(Material.GetFloat(property), State.numbers.TryGetValue(property, out float saved) ? saved : (float?)null); return true;
+                case ShaderPropertyType.Range: value = Exact(Values.GetFloat(property), State.numbers.TryGetValue(property, out float saved) ? saved : (float?)null); return true;
                 default: return false;
             }
         }
@@ -239,7 +267,7 @@ namespace YanK.MaterialConverter
         {
             var type = TypeOf(property);
             bool ok = type == ShaderPropertyType.Color || type == ShaderPropertyType.Vector;
-            value = ok ? Material.GetVector(property) : default;
+            value = ok ? Values.GetVector(property) : default;
             if (ok && State.vectors.TryGetValue(property, out var saved)) for (int i = 0; i < 4; i++) value[i] = Exact(value[i], saved[i]);
             return ok;
         }
@@ -252,9 +280,9 @@ namespace YanK.MaterialConverter
         protected override bool TryTexture(string property, out Texture texture, out Vector2 tiling, out Vector2 offset)
         {
             bool ok = TypeOf(property) == ShaderPropertyType.Texture;
-            texture = ok ? Material.GetTexture(property) : null;
-            tiling = ok ? Material.GetTextureScale(property) : Vector2.one;
-            offset = ok ? Material.GetTextureOffset(property) : Vector2.zero;
+            texture = ok ? Values.GetTexture(property) : null;
+            tiling = ok ? Values.GetTextureScale(property) : Vector2.one;
+            offset = ok ? Values.GetTextureOffset(property) : Vector2.zero;
             return ok;
         }
 

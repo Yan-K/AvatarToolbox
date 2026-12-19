@@ -29,7 +29,7 @@ namespace YanK.MaterialConverter.Bake
             public string error;
             public ImportInfo import;
             public string guid, path, hash;
-            public byte[] png;
+            public string png;               // where the picture waits until it is saved
             public Item same;                // computed to the same picture as this one
         }
 
@@ -64,13 +64,13 @@ namespace YanK.MaterialConverter.Bake
                 handle.Texture = original.Tex; handle.Remaining = remaining; handle.St = st;
                 return;
             }
-            handle.Error = BakeDecision.Problem(job) ?? (TextureStats.HasGpu ? null : "Textures can't be made without a graphics device.");
+            handle.Error = BakeDecision.Problem(job) ?? (TextureStats.HasGpu ? null : Texts.T("ymcBake_noGpu"));
             if (handle.Error != null) return;
             if (!BakeDecision.MustBeTexture(job) && !BakeInput.All(job).Any() && IsPlain(job, out handle.Constant)) { handle.IsConstant = true; return; }
 
             var outUv = BakeDecision.Layout(job, slot, out handle.St);
-            BakeDecision.Size(job, outUv, Size, out int width, out int height, out int import, out bool reduced);
-            var item = Describe(job, outUv, width, height, import);
+            BakeDecision.Size(job, outUv, Size, out int width, out int height, out _, out bool reduced);
+            var item = Describe(job, outUv, width, height);
             handle.Key = item.key;
             var known = items.FirstOrDefault(i => i.key == item.key && i.state != State.Deleted);
             if (known != null) { known.handles.Add(handle); Fill(known); return; }
@@ -122,13 +122,14 @@ namespace YanK.MaterialConverter.Bake
             }
         }
 
-        protected static void Fail(Item item, string error) { item.state = State.Failed; item.error = error; item.png = null; }
+        protected static void Fail(Item item, string error) { item.state = State.Failed; item.error = error; Drop(item); }
+        protected static void Drop(Item item) { BakeTemp.Drop(item.png); item.png = null; }
 
         // ── What differs ──
 
         protected abstract (Vector2Int file, Vector2Int imported) Size(Texture texture);
         /// <summary>Fills in the key and what the saving needs.</summary>
-        protected abstract Item Describe(BakeJob job, Matrix4x4 outUv, int width, int height, int import);
+        protected abstract Item Describe(BakeJob job, Matrix4x4 outUv, int width, int height);
         /// <summary>Sets state to Found when there is a texture already.</summary>
         protected abstract void Find(Item item);
         protected abstract Texture Texture(Item item);
@@ -165,8 +166,8 @@ namespace YanK.MaterialConverter.Bake
         }
     }
 
-    /// <summary>Makes the textures of a conversion and saves them as PNG. The GUID of a file comes from what it was made of, so the same input finds the same file again, wherever the user has moved it.</summary>
-    internal sealed class BakePlan : BakePlanner
+    /// <summary>Makes the textures of a conversion and saves them as PNG. The GUID of a file comes from what it was made of, so the same input finds the same file again, wherever the user has moved it. Dispose removes what was computed and not saved.</summary>
+    internal sealed class BakePlan : BakePlanner, IDisposable
     {
         readonly string _folder, _fallback;
         readonly List<string> _madeFolders = new List<string>();
@@ -175,18 +176,13 @@ namespace YanK.MaterialConverter.Bake
         /// <param name="fallbackFolder">With outputFolder = null, for textures that have no source, or one in an installed package: they go into "Textures" in this folder, for example that of the first material.</param>
         public BakePlan(string outputFolder, string fallbackFolder = "Assets") { _folder = outputFolder?.TrimEnd('/'); _fallback = fallbackFolder.TrimEnd('/'); }
 
-        protected override (Vector2Int, Vector2Int) Size(Texture texture)
-        {
-            var imported = new Vector2Int(texture.width, texture.height);
-            if (!(AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(texture)) is TextureImporter ti)) return (imported, imported);
-            ti.GetSourceTextureWidthAndHeight(out int width, out int height);
-            return (Vector2Int.Max(imported, new Vector2Int(width, height)), imported);
-        }
+        protected override (Vector2Int, Vector2Int) Size(Texture texture) => ImportedAs.Size(texture);
 
-        protected override Item Describe(BakeJob job, Matrix4x4 outUv, int width, int height, int import)
+        protected override Item Describe(BakeJob job, Matrix4x4 outUv, int width, int height)
         {
-            var settings = ImportInfo.For(job, import);
-            return new Item { job = job, outUv = outUv, width = width, height = height, import = settings, key = BakeKey.Of(job, outUv, width, height, settings.ToString(), false) };
+            int Largest(string platform) { BakeDecision.Size(job, outUv, t => ImportedAs.Size(t, platform), out _, out _, out int import, out _); return import; }
+            var settings = ImportInfo.For(job, Largest);
+            return new Item { job = job, outUv = outUv, width = width, height = height, import = settings, key = BakeKey.Of(job, outUv, width, height, settings.ToString() + job.Asset?.Extension + job.Asset?.Content, false) };
         }
 
         protected override void Find(Item item)
@@ -197,7 +193,7 @@ namespace YanK.MaterialConverter.Bake
                 string path = AssetDatabase.GUIDToAssetPath(item.guid), file = string.IsNullOrEmpty(path) ? null : FileUtil.GetPhysicalPath(path);
                 if (file == null || !File.Exists(file) || AssetDatabase.AssetPathToGUID(path) != item.guid) return;
                 var note = BakeNote.Of(path);
-                if (note != null && note.key == item.key && note.hash == BakeKey.Of(file))
+                if (note != null && note.key == item.key && note.hash == (item.job.Asset == null ? BakeKey.Of(file) : BakeAsset.HashOf(path)))
                 {
                     item.state = State.Found; item.path = path; item.hash = note.hash; item.hdr = note.hdr;
                     return;
@@ -207,7 +203,7 @@ namespace YanK.MaterialConverter.Bake
             }
         }
 
-        protected override Texture Texture(Item item) => item.path != null && (item.state == State.Found || item.state == State.Done) ? AssetDatabase.LoadAssetAtPath<Texture2D>(item.path) : null;
+        protected override Texture Texture(Item item) => item.path != null && (item.state == State.Found || item.state == State.Done) ? AssetDatabase.LoadAssetAtPath<Texture>(item.path) : null;
 
         public override bool Compute(Func<float, bool> progress)
         {
@@ -217,12 +213,15 @@ namespace YanK.MaterialConverter.Bake
             foreach (var item in items.Where(i => i.state == State.Computed && i.same == null))
                 item.same = items.TakeWhile(i => i != item).Concat(items.Where(i => i.state == State.Found))
                     .FirstOrDefault(i => i != item && i.same == null && (i.state == State.Computed || i.state == State.Done || i.state == State.Found) && i.hash == item.hash && i.hdr == item.hdr && i.import.ToString() == item.import.ToString());
+            foreach (var item in items.Where(i => i.same != null)) Drop(item);
             foreach (var item in items) Fill(item);
             return true;
         }
 
         static void ComputeOne(BakeRunner runner, Item item)
         {
+            // Its importer does the work when it is saved.
+            if (item.job.Asset != null) { item.hash = item.key; item.state = State.Computed; return; }
             RenderTexture result = null, bytes = null;
             Texture2D picture = null;
             try
@@ -231,7 +230,7 @@ namespace YanK.MaterialConverter.Bake
                 if (item.job.SplitHdr)
                 {
                     item.hdr = Mathf.Max(1f, BakeRunner.Highest(result));
-                    if (float.IsInfinity(item.hdr)) throw new InvalidDataException("A color is too bright to be stored.");
+                    if (float.IsInfinity(item.hdr)) throw new InvalidDataException(Texts.T("ymcBake_tooBright"));
                 }
                 bytes = runner.Encode(result, ImportInfo.IsSrgb(item.job), item.hdr);
                 picture = BakeRunner.Read(bytes);
@@ -240,8 +239,10 @@ namespace YanK.MaterialConverter.Bake
                     if (!BakeDecision.MustBeTexture(item.job)) { item.constant = Clamped(item.job, BakeRunner.First(result)); item.hdr = 1f; item.state = State.Plain; return; }
                     if (picture.width > 4 || picture.height > 4) { Object.DestroyImmediate(picture); picture = BakeRunner.Read(bytes, 4, 4); }
                 }
-                item.png = picture.EncodeToPNG();
-                item.hash = BakeKey.Hex(item.png);
+                var png = picture.EncodeToPNG();
+                item.hash = BakeKey.Hex(png);
+                item.png = BakeTemp.NewWaiting();   // before it is written, so that half a file is removed as well
+                File.WriteAllBytes(item.png, png);
                 item.state = State.Computed;
             }
             finally
@@ -262,9 +263,10 @@ namespace YanK.MaterialConverter.Bake
                     var main = ImportInfo.Main(item.job);
                     string folder = Folder(main);
                     BakeStore.Ensure(folder, _madeFolders);
+                    var note = new BakeNote { key = item.key, hash = item.hash, hdr = item.hdr, src = Guids(item.job) };
+                    if (item.job.Asset != null) { item.path = item.job.Asset.Save(folder, Name(main, item), item.guid, note, item.width, item.height); item.guid = AssetDatabase.AssetPathToGUID(item.path); item.state = State.Done; continue; }
                     string path = BakeStore.FreePath(folder, Name(main, item), taken);
                     taken.Add(path);
-                    var note = new BakeNote { key = item.key, hash = item.hash, hdr = item.hdr, src = Guids(item.job) };
                     files.Add((item, new BakeFile { path = path, guid = item.guid, png = item.png, import = item.import, note = note.ToString() }));
                 }
                 catch (Exception e) { Fail(item, e.Message); }
@@ -276,10 +278,7 @@ namespace YanK.MaterialConverter.Bake
                 item.path = file.path; item.guid = file.guid; item.state = State.Done; item.png = null;
             }
             foreach (var item in items.Where(i => i.same != null))
-            {
-                item.png = null;
                 if (item.same.error != null) Fail(item, item.same.error); else item.state = State.Done;
-            }
             foreach (var item in items) Fill(item);
         }
 
@@ -307,7 +306,7 @@ namespace YanK.MaterialConverter.Bake
         {
             foreach (var item in items)
             {
-                item.png = null;
+                Drop(item);
                 if (item.state != State.Done || item.same != null) continue;
                 if (items.Any(i => (i == item || i.same == item) && i.handles.Any(used.Contains))) continue;
                 if (BakeNote.Of(item.path)?.key == item.key && AssetDatabase.AssetPathToGUID(item.path) == item.guid) AssetDatabase.DeleteAsset(item.path);
@@ -321,6 +320,8 @@ namespace YanK.MaterialConverter.Bake
             }
             _madeFolders.Clear();
         }
+
+        public void Dispose() { foreach (var item in items) Drop(item); }
     }
 
     /// <summary>The same textures for the preview: small, made from the imported sources, and only in memory. Writes nothing.
@@ -342,7 +343,7 @@ namespace YanK.MaterialConverter.Bake
             return (s, s);
         }
 
-        protected override Item Describe(BakeJob job, Matrix4x4 outUv, int width, int height, int import)
+        protected override Item Describe(BakeJob job, Matrix4x4 outUv, int width, int height)
         {
             while (job.FixedWidth == 0 && Mathf.Max(width, height) > size) { width = Mathf.Max(4, width / 2); height = Mathf.Max(4, height / 2); if (width == 4 && height == 4) break; }
             string settings = $"preview {job.WrapU} {job.WrapV}";
@@ -371,6 +372,7 @@ namespace YanK.MaterialConverter.Bake
 
         void ComputeOne(BakeRunner runner, Item item)
         {
+            if (item.job.Asset?.Preview() is Texture made) { _textures.Add((item.key, made)); item.state = State.Done; return; }
             RenderTexture result = null, cut = null, kept = null;
             try
             {
@@ -382,6 +384,7 @@ namespace YanK.MaterialConverter.Bake
                 {
                     name = item.job.Name, hideFlags = HideFlags.HideAndDontSave, wrapModeU = item.job.WrapU, wrapModeV = item.job.WrapV, filterMode = mips ? FilterMode.Trilinear : FilterMode.Bilinear
                 };
+                GpuMemory.Check(kept, item.width, item.height);
                 using (GpuState.Keep())
                 {
                     Graphics.Blit(cut != null ? cut : result, kept);

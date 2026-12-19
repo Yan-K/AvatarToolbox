@@ -146,7 +146,7 @@ namespace YanK.MaterialConverter
             tiling = Vector2.one; offset = Vector2.zero;
             var saved = model.native?.props.FirstOrDefault(p => p.name == property && p.type == NativeType.Texture);
             if (saved != null) { tiling = saved.tiling; offset = saved.offset; }
-            else if (source.ShaderName != null && source.Has(property)) { tiling = source.Material.GetTextureScale(property); offset = source.Material.GetTextureOffset(property); }
+            else if (source.ShaderName != null) source.GetTiling(property, out tiling, out offset);
         }
 
         public void Cutoff() => model.surface.cutoff = Number("_Cutoff", 0.5f, ModelField.SurfaceCutout, nameof(SurfaceBlock.cutoff));

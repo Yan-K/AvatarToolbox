@@ -60,6 +60,7 @@ namespace YanK.MaterialConverter.Bake
         public bool AlphaIsData;                                   // with Kind = ColorAlpha: A is a number and not how opaque it is, so colors are not spread into where it is 0
         public bool KeepsOpacity => Kind == OutKind.ColorAlpha && !AlphaIsData;
         public string Error;                                       // why this cannot be baked at all; the handle gets it
+        public BakeAsset Asset;                                    // saved as this file instead of a PNG; null = a PNG
     }
 
     /// <summary>What the texture slot of the target can do. The bake system uses it to decide whether the original texture can be used directly (q12 §7.1).</summary>

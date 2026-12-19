@@ -38,6 +38,10 @@ namespace YanK.MaterialConverter
 
             public Outcome Outcome;                                // of the last conversion
             public List<ReportLine> Lines = new List<ReportLine>();
+            public int Variants;                                   // that change with it when it is replaced
+            public bool AsCopy;                                    // it can't be replaced
+            public (int edits, long file) Looked, Seen;            // what the material was like when it was looked at, and a moment ago
+            public bool Edited;                                    // since then, so nothing that is known of it counts
             public Texture2D Thumb;
             public int ThumbTries;
 
@@ -57,14 +61,15 @@ namespace YanK.MaterialConverter
             }
         }
 
-        enum RowKind { Material, Line, End }
+        enum RowKind { Material, Pictures, Captions, Line, End }
 
         readonly struct ListRow
         {
             public readonly RowKind Kind;
             public readonly Entry Entry;
             public readonly ReportLine Line;
-            public ListRow(RowKind kind, Entry entry, ReportLine line = null) { Kind = kind; Entry = entry; Line = line; }
+            public readonly int Strip;                             // of the pictures
+            public ListRow(RowKind kind, Entry entry, ReportLine line = null, int strip = 0) { Kind = kind; Entry = entry; Line = line; Strip = strip; }
         }
 
         /// <summary>One row on screen, with the parts of all kinds. It is used for one item after another.</summary>
@@ -75,6 +80,9 @@ namespace YanK.MaterialConverter
             public Button Opener, Convert;
             public VisualElement Main, End;
             public ReportView Report;
+            public PreviewView Pictures;                           // made when they are first needed
+            public CaptionView Captions;
+            public PreviewButtons Preview;
             public readonly VisualElement Thumb = new VisualElement { pickingMode = PickingMode.Ignore };
             public readonly Label Name = YanKUI.Text(null, "yk-name"), From = YanKUI.Text(null, "ymc-from"), Count = YanKUI.Text(null, "ymc-count");
             public readonly Mark State = new Mark(10f);
@@ -91,9 +99,13 @@ namespace YanK.MaterialConverter
         [NonSerialized] bool _picked;                              // the user chose the shown one
         [NonSerialized] bool _lookMore, _thumbsMissing, _narrow;  // narrow: the list itself, beside the details or not
         [NonSerialized] int _loads;
-        [NonSerialized] HashSet<object> _unticked = new HashSet<object>();
-        [NonSerialized] double _nextThumbs;
-        [NonSerialized] EventModifiers _tickKeys;
+        [SerializeField] List<string> _untickedFiles = new List<string>();
+        [SerializeField] List<Material> _untickedLoose = new List<Material>();   // those in no file
+        [NonSerialized] HashSet<object> _unticked;                 // both, for the scan
+        [NonSerialized] ScanMemory _learned;
+        [NonSerialized] bool _scanDue;                             // as soon as somebody can see the window
+        [NonSerialized] double _nextThumbs, _nextEdits;
+        [NonSerialized] VariantIndex _index;                       // only for replacing; null = look again
 
         readonly List<ListRow> _rows = new List<ListRow>();
         readonly List<RowView> _views = new List<RowView>();
@@ -148,7 +160,14 @@ namespace YanK.MaterialConverter
             view.AddToClassList("yk-item");
             view.AddToClassList("ymc-item");
             view.Check = YanKUI.Check(null, false, on => TickRow(view.Index, on));
-            view.Check.RegisterCallback<PointerDownEvent>(e => _tickKeys = e.modifiers, TrickleDown.TrickleDown);
+            // A toggle takes no click with a key held down.
+            view.Check.RegisterCallback<PointerDownEvent>(e =>
+            {
+                var keys = e.modifiers & (EventModifiers.Shift | EventModifiers.Alt);
+                if (e.button != 0 || keys == EventModifiers.None || !view.Check.enabledInHierarchy) return;
+                e.StopImmediatePropagation();
+                TickRow(view.Index, !view.Check.value, keys);
+            }, TrickleDown.TrickleDown);
             view.Thumb.AddToClassList("ymc-thumb");
             view.State.AddToClassList("ymc-state");
             view.Opener = YanKUI.Flat("right", () => Open(view.Index), null, 8f);
@@ -156,7 +175,7 @@ namespace YanK.MaterialConverter
             view.Main = YanKUI.Box("ymc-main", view.Check, view.Thumb, view.Name, view.From, view.State, view.Count, view.Opener);
             view.Report = new ReportView();
             view.Convert = YanKUI.Button(null, T("ymcConvertThis"), () => ConvertThis(EntryAt(view.Index)));
-            view.End = YanKUI.Box("ymc-end", YanKUI.Space(), view.Convert);
+            view.End = YanKUI.Box("ymc-end", view.Preview = NewPreviewButtons(), YanKUI.Space(), view.Convert);
             view.Add(view.Main);
             view.Add(view.Report);
             view.Add(view.End);
@@ -177,13 +196,39 @@ namespace YanK.MaterialConverter
 
         // ── Scanning ──
 
-        internal void Rescan()
+        internal void Rescan() => Scan(null);
+
+        /// <summary>After a script reload. Behind another tab nobody waits for it.</summary>
+        void ScanIfDue()
+        {
+            if (!_scanDue || IsBusy || _root.panel == null) return;
+            Scan(_memory);
+        }
+
+        /// <summary>What was not to be converted, or is converted already, stays unticked, also over a script reload.</summary>
+        void RememberTicks()
+        {
+            if (Entries.Count == 0) return;
+            var files = new HashSet<string>(_untickedFiles);
+            var loose = new HashSet<Material>(_untickedLoose.Where(m => m != null));
+            foreach (var entry in Entries)
+            {
+                if (entry.Found.Key is string key) { if (entry.Ticked) files.Remove(key); else files.Add(key); }
+                else if (entry.Found.Key is Material material && material != null) { if (entry.Ticked) loose.Remove(material); else loose.Add(material); }
+            }
+            _untickedFiles = files.ToList();
+            _untickedLoose = loose.ToList();
+        }
+
+        void Scan(ScanMemory memory)
         {
             if (IsConverting) return;
-            // What was not to be converted, or is converted already, stays unticked.
-            foreach (var entry in Entries) if (!entry.Ticked) _unticked.Add(entry.Found.Key); else _unticked.Remove(entry.Found.Key);
+            RememberTicks();
+            _unticked = new HashSet<object>(_untickedFiles.Concat<object>(_untickedLoose));
+            _scanDue = false;
+            _memory = null;
             _entries = new List<Entry>();
-            _finder = _sources.Count > 0 ? new MaterialFinder(_sources) : null;
+            _finder = _sources.Count > 0 ? new MaterialFinder(_sources, memory) : null;
             _taken = 0;
             _shown = _lastTicked = null;
             _picked = false;
@@ -209,18 +254,35 @@ namespace YanK.MaterialConverter
             bool more = _finder != null;
             while (more && EditorApplication.timeSinceStartup < end)
             {
+                int before = _finder.Loaded;
                 try { more = _finder.Step(); }
                 catch (Exception e) { Debug.LogException(e); more = false; }
+                CountLoads(_finder.Loaded - before);
             }
             if (_finder == null) return;
             for (; _taken < _finder.Found.Count; _taken++) _entries.Add(new Entry(_finder.Found[_taken]) { Ticked = !_unticked.Contains(_finder.Found[_taken].Key) });
             if (!more) EndScan();
         }
 
+        /// <summary>For tests: how often the memory was cleaned.</summary>
+        internal static int Cleanings;
+
+        /// <summary>Materials come with their textures, so after every so many the memory is cleaned.</summary>
+        void CountLoads(int more)
+        {
+            if (more <= 0 || (_loads += more) <= kLoads) return;
+            _loads = 0;
+            Cleanings++;
+            // In a scan it is of a row that is no longer there, and it comes back with the new ones.
+            if (_finder != null) DropPreview();
+            Resources.UnloadUnusedAssets();
+        }
+
         /// <summary>All is found, or the user has seen enough.</summary>
         void EndScan()
         {
-            if (_finder.Loaded > kLoads) Resources.UnloadUnusedAssets();
+            if (_finder.Loaded > kLoads && _loads > 0) CountLoads(kLoads + 1);
+            _learned = _finder.Memory();
             _finder = null;
             _entries.Sort((a, b) => EditorUtility.NaturalCompare(a.Found.Name, b.Found.Name));
             _lookMore = true;
@@ -232,12 +294,16 @@ namespace YanK.MaterialConverter
         {
             if (_lookMore)
             {
+                // What replacing means for a material depends on its variants.
+                if (_settings.Replace.Value && (_index ??= new VariantIndex()).Step(kTickTime)) return;
                 double end = EditorApplication.timeSinceStartup + kTickTime;
                 Entry next;
                 while ((next = NextUnknown()) != null)
                 {
+                    bool edited = next.Edited;
                     LookAt(next);
-                    ShowAgain(next);
+                    // It can be broken now or no longer, or of another shader, and the bar above the list counts those.
+                    if (edited) RefreshRows(); else ShowAgain(next);
                     if (EditorApplication.timeSinceStartup > end) break;
                 }
                 if (next == null)
@@ -249,6 +315,38 @@ namespace YanK.MaterialConverter
                 RefreshTicks();
             }
             else if (_thumbsMissing && EditorApplication.timeSinceStartup > _nextThumbs) LoadThumbs();
+            if (!_lookMore && EditorApplication.timeSinceStartup > _nextEdits) LookForEdits();
+        }
+
+        /// <summary>Materials can be edited while they are in the list. Only those on screen are asked, and what is worked out anew waits until a slider rests.</summary>
+        void LookForEdits()
+        {
+            _nextEdits = EditorApplication.timeSinceStartup + 0.3;
+            if (_page != Page.Materials || _root.panel == null) return;
+            foreach (var entry in _views.Where(v => v.panel != null).Select(v => EntryAt(v.Index)).Append(_shown).Where(e => e != null).Distinct().ToList())
+            {
+                if (!entry.Known || entry.Outcome != Outcome.None) continue;
+                var now = VersionOf(entry.Found, entry.Looked.edits);
+                bool rests = now == entry.Seen;
+                entry.Seen = now;
+                if (rests && now != entry.Looked) Outdate(entry);
+            }
+        }
+
+        /// <param name="edits">What to say of one that is not in memory: nobody can have edited it there.</param>
+        static (int edits, long file) VersionOf(FoundMaterial found, int edits)
+        {
+            var material = found.InMemory;
+            return (material == null ? edits : EditorUtility.GetDirtyCount(material), MaterialFinder.StampOf(found.Path));
+        }
+
+        /// <summary>The report has to fit the material again.</summary>
+        void Outdate(Entry entry)
+        {
+            if (entry.Outcome != Outcome.None) return;
+            entry.Known = false;
+            entry.Edited = true;
+            _lookMore = true;
         }
 
         /// <summary>What is on screen comes first.</summary>
@@ -310,7 +408,7 @@ namespace YanK.MaterialConverter
             return Target != null && from.variant != null && from.familyId == Target.Family.Id && e.Found.Broken == BrokenKind.None && from.variant == (e.Known ? e.Variant : Target.Variant.id);
         }
 
-        internal bool CanTick(Entry e) => IsSupported(e) && !IsKeptShadow(e) && !(e.Outcome == Outcome.None && IsSame(e));
+        internal bool CanTick(Entry e) => IsSupported(e) && !IsKeptShadow(e) && !IsSame(e);
         internal bool IsTicked(Entry e) => e.Ticked && CanTick(e);
 
         internal RowState StateOf(Entry e)
@@ -348,7 +446,7 @@ namespace YanK.MaterialConverter
 
         string FromText(Entry e)
         {
-            if (IsKeptShadow(e)) return T("ymcFakeShadow") + " · " + T(_settings.RemovesFakeShadow ? "ymcRemoved" : "ymcKept");
+            if (IsKeptShadow(e)) return T("ymcFakeShadow") + " · " + T(_settings.RemovesFakeShadow && !MaterialAssigner.IsOnAPart(e.Found.Load(), e.Found.Users) ? "ymcRemoved" : "ymcKept");
             string name = e.Source;
             if (!IsSupported(e)) return string.IsNullOrEmpty(name) || _narrow ? T("ymcNotSupported") : name + " · " + T("ymcNotSupported");
             string other = OtherTarget(e);
@@ -379,10 +477,16 @@ namespace YanK.MaterialConverter
             YanKUI.Show(view.Main, row.Kind == RowKind.Material);
             YanKUI.Show(view.Report, row.Kind == RowKind.Line);
             YanKUI.Show(view.End, row.Kind == RowKind.End);
+            if (row.Kind == RowKind.Pictures && view.Pictures == null) view.Add(view.Pictures = NewPictures(kStrips));
+            if (row.Kind == RowKind.Captions && view.Captions == null) view.Add(view.Captions = new CaptionView());
+            if (view.Pictures != null) YanKUI.Show(view.Pictures, row.Kind == RowKind.Pictures);
+            if (view.Captions != null) YanKUI.Show(view.Captions, row.Kind == RowKind.Captions);
             view.EnableInClassList("ymc-item--child", row.Kind != RowKind.Material);
             view.EnableInClassList("ymc-item--shown", row.Kind == RowKind.Material && e == _shown && (_wide || _picked));
             if (row.Kind == RowKind.Line) { view.Report.Show(row.Line); return; }
-            if (row.Kind == RowKind.End) { view.Convert.SetEnabled(CanConvertThis(e)); return; }
+            if (row.Kind == RowKind.End) { view.Convert.SetEnabled(CanConvertThis(e)); view.Convert.tooltip = WhyNot; view.Preview?.Show(ShowsPreview); return; }
+            if (row.Kind == RowKind.Pictures) { if (_previewed == e) FillPictures(view.Pictures, row.Strip); else view.Pictures.Show(null, null, null, null, true, row.Strip); return; }
+            if (row.Kind == RowKind.Captions) { FillCaptions(view.Captions, e); return; }
 
             var state = StateOf(e);
             if (!e.Known && CanEstimate) _lookMore = true;
@@ -408,7 +512,7 @@ namespace YanK.MaterialConverter
             view.Count.text = e.Lines.Count == 0 ? string.Empty : e.Lines.Count.ToString();
             view.Count.tooltip = e.Lines.Count == 0 ? null : string.Join("\n", e.Lines.Select(l => l.Kind == null ? l.Text : l.Text + " · " + l.Kind));
             YanKUI.Show(view.Opener, !_wide);
-            view.Opener.EnableInClassList("ymc-opener--none", e.Lines.Count == 0);
+            view.Opener.EnableInClassList("ymc-opener--none", !HasDetails(e));
             view.Opener.EnableInClassList("ymc-opener--open", e.Open);
         }
 
@@ -438,14 +542,12 @@ namespace YanK.MaterialConverter
             {
                 if (!Passes(entry)) continue;
                 _rows.Add(new ListRow(RowKind.Material, entry));
-                if (_wide || !entry.Open || entry.Lines.Count == 0) continue;
-                foreach (var line in entry.Lines) _rows.Add(new ListRow(RowKind.Line, entry, line));
-                _rows.Add(new ListRow(RowKind.End, entry));
+                if (!_wide && entry.Open && HasDetails(entry)) _rows.AddRange(DetailRows(entry));
             }
 
             YanKUI.Show(_listSide, total > 0);
             YanKUI.Show(_empty, total == 0);
-            YanKUI.Show(_emptyText, _sources.Count > 0 && _finder == null);
+            YanKUI.Show(_emptyText, _sources.Count > 0 && _finder == null && !_scanDue);
             YanKUI.Show(_emptyButtons, _sources.Count == 0);
             YanKUI.Show(_list, _rows.Count > 0);
             YanKUI.Show(_noMatch, total > 0 && _rows.Count == 0);
@@ -478,10 +580,13 @@ namespace YanK.MaterialConverter
             _allCheck.showMixedValue = on > 0 && on < can.Count;
             _allCheck.SetEnabled(!IsBusy && can.Count > 0);
             YanKUI.SetText(_convert, all > 0 ? T("ymcConvertCount", all) : T("ymcConvert"));
-            _convert.SetEnabled(!IsBusy && all > 0 && CanEstimate);
+            _convert.SetEnabled(!IsBusy && !IsPlaying && all > 0 && CanEstimate);
             string hidden = all > on ? "\n" + Count("ymcHiddenTip", all - on) : string.Empty;
             string where = !_settings.CustomFolder.Value ? T("ymcCopyTipNext") : T("ymcCopyTip", OutputFolder.IsValid(_settings.OutputFolder.Value) ? OutputFolder.Normalize(_settings.OutputFolder.Value) : T("ymcCustomFolder"));
-            _convert.tooltip = Target != null && Target.Status != VariantStatus.Ready ? Target.Reason : where + hidden;
+            YanKUI.SetOn(_replace, _settings.Replace.Value);
+            YanKUI.SetOn(_copy, !_settings.Replace.Value);
+            _copy.tooltip = where;
+            _convert.tooltip = WhyNot ?? (all == 0 ? T("ymcNothingTicked") : (_settings.Replace.Value ? T("ymcReplaceTip") : where) + hidden);
         }
 
         // ── What the user does ──
@@ -519,12 +624,10 @@ namespace YanK.MaterialConverter
         }
 
         /// <summary>With Shift all rows from the last one that was ticked, with Alt only this one.</summary>
-        void TickRow(int index, bool on)
+        void TickRow(int index, bool on, EventModifiers keys = EventModifiers.None)
         {
             var entry = EntryAt(index);
             if (entry == null) return;
-            var keys = _tickKeys;
-            _tickKeys = EventModifiers.None;
             var shown = ShownRows().ToList();
             int from = shown.IndexOf(_lastTicked), to = shown.IndexOf(entry);
             if ((keys & EventModifiers.Alt) != 0) foreach (var e in Entries) e.Ticked = e == entry;
@@ -543,6 +646,7 @@ namespace YanK.MaterialConverter
 
         void AfterTicks()
         {
+            RememberTicks();
             _list.RefreshItems();
             RefreshTicks();
         }
@@ -571,7 +675,7 @@ namespace YanK.MaterialConverter
                     return true;
                 case KeyCode.LeftArrow: case KeyCode.RightArrow:
                     int row = _rows.FindIndex(r => r.Entry == _shown);
-                    if (_wide || row < 0 || _shown.Lines.Count == 0 || _shown.Open == (key == KeyCode.RightArrow)) return false;
+                    if (_wide || row < 0 || !HasDetails(_shown) || _shown.Open == (key == KeyCode.RightArrow)) return false;
                     Open(row);
                     return true;
                 case KeyCode.Space:
@@ -602,7 +706,8 @@ namespace YanK.MaterialConverter
             Item(T("ymcSelectUsers"), users.Length > 0, () => Selection.objects = users);
             menu.AddSeparator(string.Empty);
             Item(T("ymcShowInProject"), !string.IsNullOrEmpty(entry.Found.Path), () => EditorGUIUtility.PingObject(entry.Found.Load()));
-            Item(T("ymcRemove"), true, () => { _entries.Remove(entry); RefreshRows(); });
+            // The next scan finds it again, and then it must not be converted with the others.
+            Item(T("ymcRemove"), true, () => { entry.Ticked = false; RememberTicks(); _entries.Remove(entry); RefreshRows(); });
             return menu;
         }
     }

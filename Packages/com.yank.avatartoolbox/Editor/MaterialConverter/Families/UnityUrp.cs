@@ -24,6 +24,8 @@ namespace YanK.MaterialConverter
                 : blend == Blend.Premultiply ? SurfaceMode.PremultipliedTexture : blend == Blend.Additive ? SurfaceMode.Additive : blend == Blend.Multiply ? SurfaceMode.Multiply : SurfaceMode.Transparent;
             surface.srcColor = (BlendMode)s.GetInt("_SrcBlend", 1); surface.dstColor = (BlendMode)s.GetInt("_DstBlend", 0);
             surface.srcAlpha = (BlendMode)s.GetInt("_SrcBlendAlpha", 1); surface.dstAlpha = (BlendMode)s.GetInt("_DstBlendAlpha", 0);
+            // Additive and Multiply take alpha into the color in the shader, or the blend factor does.
+            Blending.Mark(surface, true);
             if (clips) r.Cutoff();
             if (transparent) r.Note(FieldOf(surface.mode), nameof(SurfaceBlock.mode), "_Surface");
             surface.alphaToMask = s.GetFloat("_AlphaToMask", 0f) != 0f;
@@ -63,16 +65,13 @@ namespace YanK.MaterialConverter
             if (s.queueOffset != 0) w.Kept(SurfaceQueue, nameof(SurfaceBlock.queueOffset), "_QueueOffset");
             if (!solid)
             {
-                // One · One ignores alpha, URP always takes it in.
-                bool close = mode == SurfaceMode.SoftAdditive || mode == SurfaceMode.Multiply2x || mode == SurfaceMode.Custom || mode == SurfaceMode.Additive && s.srcColor == BlendMode.One && !KeepsAlphaOut(w.model);
+                bool close = mode == SurfaceMode.SoftAdditive || mode == SurfaceMode.Multiply2x || mode == SurfaceMode.Custom || Blending.IgnoresAlpha(s) && Blending.AlphaVaries(w.model);
                 if (close) w.Near(FieldOf(mode), nameof(SurfaceBlock.mode), "_Surface", "blendClose"); else w.Kept(FieldOf(mode), nameof(SurfaceBlock.mode), "_Surface");
             }
             w.Surface("_Cull");
             if (lit) w.LostIf(s.cull != CullMode.Back && s.flipBackNormal, SurfaceFlipBackNormal);
             if ((s.zWrite ?? solid) != solid) w.Near(SurfaceTransparent, nameof(SurfaceBlock.zWrite), "_ZWrite", "urpResets");
         }
-
-        static bool KeepsAlphaOut(MaterialModel model) => model.baseColor.opacity == 1f && (model.baseColor.map == null || model.baseColor.ignoreMapAlpha);
 
         /// <summary>What URP derives from the properties above.</summary>
         public static void Derive(IMaterialAccess t)
@@ -214,6 +213,7 @@ namespace YanK.MaterialConverter
 
         public override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)
         {
+            Blending.Settle(model);
             var mode = UnityWriter.ModeOf(model);
             var w = new UnityWriter(model, target, mode, options, result);
             bool solid = mode == SurfaceMode.Opaque || mode == SurfaceMode.Cutout, simple = variant == SimpleLit, fades = UnityWriter.Fades(model);

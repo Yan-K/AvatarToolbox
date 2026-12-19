@@ -56,7 +56,7 @@ namespace YanK.MaterialConverter
         {
             string from = string.Join(", ", row.sources.Distinct()), to = string.Join(", ", row.targets.Distinct());
             string properties = from.Length > 0 && to.Length > 0 && from != to ? from + " → " + to : from.Length > 0 ? from : to;
-            return string.Join("\n", new[] { row.code == null ? null : Sentence(row), properties }.Where(s => !string.IsNullOrEmpty(s)));
+            return string.Join("\n", new[] { row.code == null ? null : Sentence(row), AnimationScan.IsCode(row.code) ? row.args[1] : properties }.Where(s => !string.IsNullOrEmpty(s)));
         }
 
         static string Sentence(ReportRow row)
@@ -121,20 +121,24 @@ namespace YanK.MaterialConverter
             YanKUI.Show(_detail, any);
             _detailBody.Clear();
             if (any) FillDetail(_detailBody, _shown);
+            RefreshPreview();
         }
 
-        /// <summary>From the top: the name, (the preview: ToolParts.Preview, its buttons go behind the name), the report, the button.</summary>
+        /// <summary>From the top: the name with the preview's buttons, the preview, the report, the button.</summary>
         void FillDetail(VisualElement into, Entry entry)
         {
             var title = YanKUI.Title(entry.Found.Name);
             title.tooltip = RowTip(entry);
+            if (NewPreviewButtons() is PreviewButtons buttons) { buttons.Show(ShowsPreview); title.Add(buttons); }
             into.Add(title);
+            AddPictures(into, entry);
             var report = YanKUI.Box("ymc-report");
             foreach (var line in entry.Lines) report.Add(new ReportView(line));
-            if (entry.Lines.Count == 0 && entry.Report != null) report.Add(new ReportView(new ReportLine { Icon = "tick", Look = "yk-dim", Text = T("ymcExact") }));
+            if (entry.Lines.Count == 0 && entry.Report != null) report.Add(new ReportView(Exact()));
             into.Add(report);
             var convert = YanKUI.Button(null, T("ymcConvertThis"), () => ConvertThis(entry));
             convert.SetEnabled(CanConvertThis(entry));
+            convert.tooltip = WhyNot;
             into.Add(YanKUI.Box("ymc-end", YanKUI.Space(), convert));
         }
     }

@@ -123,58 +123,90 @@ namespace YanK.MaterialConverter
     {
         /// <summary>One step of undo for everything. Returns how many components were changed.</summary>
         /// <param name="copies">Old → new.</param>
-        /// <param name="remove">Materials whose slots go away, in renderers that got a new material.</param>
-        public static int Assign(IReadOnlyDictionary<Material, Material> copies, IEnumerable<MaterialUser> users, ICollection<Material> remove, string undoName)
+        /// <param name="remove">Materials whose slots go away, in renderers that got a new material: only slots the mesh has no part for.</param>
+        /// <param name="log">Gets what was changed, for the history.</param>
+        /// <param name="kept">Gets the renderers that keep such a slot.</param>
+        public static int Assign(IReadOnlyDictionary<Material, Material> copies, IEnumerable<MaterialUser> users, ICollection<Material> remove, string undoName, List<SlotChange> log = null, ICollection<Renderer> kept = null)
         {
             Undo.IncrementCurrentGroup();
             Undo.SetCurrentGroupName(undoName);
             int group = Undo.GetCurrentGroup(), changed = 0;
-            foreach (var places in users.Where(u => u.owner != null && CanChange(u.owner)).GroupBy(u => u.owner))
+            try
             {
-                bool done = places.Key is Renderer renderer ? Slots(renderer, copies, remove, undoName) : Properties(places.Key, places.Select(u => u.path), copies);
-                if (!done) continue;
-                changed++;
-                if (EditorUtility.IsPersistent(places.Key)) AssetDatabase.SaveAssetIfDirty(places.Key);
+                foreach (var places in users.Where(u => u.owner != null && CanChange(u.owner)).GroupBy(u => u.owner))
+                {
+                    bool done = places.Key is Renderer renderer ? Slots(renderer, copies, remove, undoName, log, kept) : Properties(places.Key, places.Select(u => u.path), copies, log);
+                    if (!done) continue;
+                    changed++;
+                    if (EditorUtility.IsPersistent(places.Key)) AssetDatabase.SaveAssetIfDirty(places.Key);
+                }
             }
-            Undo.CollapseUndoOperations(group);
+            finally { Undo.CollapseUndoOperations(group); }
             return changed;
         }
 
         /// <summary>A model can't be changed, nor a prefab in an installed package.</summary>
-        static bool CanChange(Object owner)
+        static bool CanChange(Object owner) => !EditorUtility.IsPersistent(owner) || PrefabOf(owner) is string path && !FileLock.IsReadOnly(path);
+        static string PrefabOf(Object owner) { string path = AssetDatabase.GetAssetPath(owner); return path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase) && OutputFolder.CanWrite(path) ? path : null; }
+
+        /// <summary>The prefabs that would get new materials if their files were not read-only.</summary>
+        public static List<string> ReadOnlyPrefabs(IEnumerable<MaterialUser> users) =>
+            users.Where(u => u.owner != null && EditorUtility.IsPersistent(u.owner)).Select(u => PrefabOf(u.owner)).Where(p => p != null).Distinct().Where(p => FileLock.IsReadOnly(p)).ToList();
+
+        /// <summary>More slots than this draw the last part of the mesh once more. Without a mesh nobody knows, so every slot counts.</summary>
+        static int PartsOf(Renderer renderer)
         {
-            if (!EditorUtility.IsPersistent(owner)) return true;
-            string path = AssetDatabase.GetAssetPath(owner);
-            return path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase) && OutputFolder.CanWrite(path) && (File.GetAttributes(FileUtil.GetPhysicalPath(path)) & FileAttributes.ReadOnly) == 0;
+            var mesh = renderer is SkinnedMeshRenderer skinned ? skinned.sharedMesh : renderer.TryGetComponent(out MeshFilter filter) ? filter.sharedMesh : null;
+            return mesh != null ? mesh.subMeshCount : int.MaxValue;
         }
 
-        static bool Slots(Renderer renderer, IReadOnlyDictionary<Material, Material> copies, ICollection<Material> remove, string undoName)
+        /// <summary>Whether a part of some mesh is drawn with it, so that its slot can't go away.</summary>
+        public static bool IsOnAPart(Material material, IEnumerable<MaterialUser> users) =>
+            material != null && users.Any(u => u.owner is Renderer renderer && renderer != null && Array.IndexOf(renderer.sharedMaterials, material) is int at && at >= 0 && at < PartsOf(renderer));
+
+        static bool Slots(Renderer renderer, IReadOnlyDictionary<Material, Material> copies, ICollection<Material> remove, string undoName, List<SlotChange> log, ICollection<Renderer> kept)
         {
-            var slots = renderer.sharedMaterials.ToList();
+            var before = renderer.sharedMaterials;
+            var slots = before.ToList();
             bool any = false;
             for (int i = 0; i < slots.Count; i++)
                 if (slots[i] != null && copies.TryGetValue(slots[i], out var copy)) { slots[i] = copy; any = true; }
             if (!any) return false;
-            // From the back, so that the numbers of the others stay right.
-            for (int i = slots.Count - 1; i >= 0 && remove != null; i--) if (slots[i] != null && remove.Contains(slots[i])) slots.RemoveAt(i);
+            // From the back, so that the numbers of the others stay right. A slot that belongs to a part of the mesh stays: without it that part would get the material of the next one.
+            int parts = remove == null ? 0 : PartsOf(renderer);
+            for (int i = slots.Count - 1; i >= 0 && remove != null; i--)
+            {
+                if (slots[i] == null || !remove.Contains(slots[i])) continue;
+                if (i >= parts) slots.RemoveAt(i);
+                else if (kept != null && !kept.Contains(renderer)) kept.Add(renderer);
+            }
 
+            var own = log == null ? null : SlotFinder.OwnOf(renderer, null);
             Undo.RecordObject(renderer, undoName);
             renderer.sharedMaterials = slots.ToArray();
             EditorUtility.SetDirty(renderer);
             if (PrefabUtility.IsPartOfPrefabInstance(renderer)) PrefabUtility.RecordPrefabInstancePropertyModifications(renderer);
+            log?.Add(SlotFinder.Of(renderer, null, before, slots, own));
             return true;
         }
 
-        static bool Properties(Component owner, IEnumerable<string> paths, IReadOnlyDictionary<Material, Material> copies)
+        static bool Properties(Component owner, IEnumerable<string> paths, IReadOnlyDictionary<Material, Material> copies, List<SlotChange> log)
         {
             using (var saved = new SerializedObject(owner))
             {
+                var changes = new List<SlotChange>();
                 foreach (string path in paths)
                 {
                     var at = saved.FindProperty(path);
-                    if (at != null && at.propertyType == SerializedPropertyType.ObjectReference && at.objectReferenceValue is Material old && copies.TryGetValue(old, out var copy)) at.objectReferenceValue = copy;
+                    if (at != null && at.propertyType == SerializedPropertyType.ObjectReference && at.objectReferenceValue is Material old && copies.TryGetValue(old, out var copy))
+                    {
+                        changes.Add(SlotFinder.Of(owner, path, new[] { old }, new[] { copy }, SlotFinder.OwnOf(owner, path)));
+                        at.objectReferenceValue = copy;
+                    }
                 }
-                return saved.ApplyModifiedProperties();
+                if (!saved.ApplyModifiedProperties()) return false;
+                log?.AddRange(changes);
+                return true;
             }
         }
     }

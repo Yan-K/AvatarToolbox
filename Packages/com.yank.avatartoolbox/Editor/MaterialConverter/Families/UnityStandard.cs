@@ -91,6 +91,7 @@ namespace YanK.MaterialConverter
             bool solid = !fade && !premultiply && (src == BlendMode.One || src == BlendMode.SrcAlpha) && (dst == BlendMode.Zero || dst == BlendMode.OneMinusSrcAlpha);
             var mode = solid ? clips ? SurfaceMode.Cutout : SurfaceMode.Opaque : ModeOf(src, dst, clips, premultiply);
             ReadBlend(surface, mode, src, dst, src, dst);
+            Blending.Mark(surface, premultiply);
             surface.zWrite = s.GetFloat("_ZWrite", 1f) >= 0.5f;
             surface.castShadow = s.PassEnabled("ShadowCaster");
             if (clips) r.Cutoff();

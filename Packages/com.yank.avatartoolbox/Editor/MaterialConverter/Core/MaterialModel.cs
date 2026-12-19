@@ -237,7 +237,7 @@ namespace YanK.MaterialConverter
     internal sealed class SurfaceBlock
     {
         public SurfaceMode mode = SurfaceMode.Opaque;              // judged by the real render state, not by the menu value in the Inspector
-        public BlendMode srcColor = BlendMode.One, dstColor = BlendMode.Zero;   // the writer has to copy these only when mode = Custom; in other modes they are just for checking
+        public BlendMode srcColor = BlendMode.One, dstColor = BlendMode.Zero;   // mode = Custom: to be copied. Additive, SoftAdditive, Multiply: whether the color is multiplied by alpha, see Blending. Otherwise just for checking
         public BlendMode srcAlpha = BlendMode.One, dstAlpha = BlendMode.Zero;
         public BlendOp colorOp = BlendOp.Add, alphaOp = BlendOp.Add;
         public float? cutoff;                                      // clip(alpha − cutoff); 0–1; null = no clipping. Transparent can have a value too

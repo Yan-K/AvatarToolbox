@@ -11,11 +11,13 @@ sampler2D _Acc;                       // result so far (half float, in the color
 sampler2D _T0, _T1, _T2, _T3;         // inputs
 float4 _M0[2], _M1[2], _M2[2], _M3[2];// output uv -> input uv, 2x3
 float4 _Clip0;                        // 1 = outside 0-1 is empty, per input
+float4 _Lacks[4];                     // 1 = a channel of the file that the imported texture does not have, per input
 float _IsLinear;                      // 1 = linear project
 
 float2 Xf(float4 m[2], float2 uv) { return float2(dot(m[0].xyz, float3(uv, 1)), dot(m[1].xyz, float3(uv, 1))); }
 float Inside(float2 uv) { return all(uv >= 0) && all(uv <= 1) ? 1.0 : 0.0; }
-float4 Tap(sampler2D t, float4 m[2], float2 uv, float clipIt) { float2 p = Xf(m, uv); return tex2D(t, p) * lerp(1.0, Inside(p), clipIt); }
+float4 Seen(float4 c, float4 lacks) { return c * (1 - lacks) + float4(0, 0, 0, lacks.a); }
+float4 Tap(sampler2D t, float4 m[2], float2 uv, float clipIt, float4 lacks) { float2 p = Xf(m, uv); return Seen(tex2D(t, p), lacks) * lerp(1.0, Inside(p), clipIt); }
 
 float3 ToSRGB(float3 c) { c = max(c, 0); return lerp(c * 12.92, 1.055 * pow(c, 1.0 / 2.4) - 0.055, step(0.0031308, c)); }
 float3 ToLinear(float3 c) { c = max(c, 0); return lerp(c / 12.92, pow((c + 0.055) / 1.055, 2.4), step(0.04045, c)); }
@@ -40,8 +42,8 @@ float Curve(float x, float k)
 }
 float4 fragPack(v2f i) : SV_Target
 {
-    float4 raw = float4(dot(Tap(_T0, _M0, i.uv, _Clip0.x), _W[0]), dot(Tap(_T1, _M1, i.uv, _Clip0.y), _W[1]),
-                        dot(Tap(_T2, _M2, i.uv, _Clip0.z), _W[2]), dot(Tap(_T3, _M3, i.uv, _Clip0.w), _W[3])) + _WK;
+    float4 raw = float4(dot(Tap(_T0, _M0, i.uv, _Clip0.x, _Lacks[0]), _W[0]), dot(Tap(_T1, _M1, i.uv, _Clip0.y, _Lacks[1]), _W[1]),
+                        dot(Tap(_T2, _M2, i.uv, _Clip0.z, _Lacks[2]), _W[2]), dot(Tap(_T3, _M3, i.uv, _Clip0.w, _Lacks[3]), _W[3])) + _WK;
     raw = raw * _Scale + _Offset;
     raw = float4(Curve(raw.x, _Curve.x), Curve(raw.y, _Curve.y), Curve(raw.z, _Curve.z), Curve(raw.w, _Curve.w));
     return lerp(saturate(raw * _Scale2 + _Offset2), tex2D(_Acc, i.uv), _Keep);
@@ -71,7 +73,7 @@ float4 fragAdjust(v2f i) : SV_Target
         float3 g = float3(tex2Dlod(_T1, float4(s.r, .5, 0, 0)).r, tex2Dlod(_T1, float4(s.g, .5, 0, 0)).g, tex2Dlod(_T1, float4(s.b, .5, 0, 0)).b);
         c = lerp(c, _IsLinear > 0.5 ? ToLinear(g) : g, _GradStrength);
     }
-    return float4(lerp(a.rgb, c, dot(Tap(_T0, _M0, i.uv, 0), _MaskW)), a.a);
+    return float4(lerp(a.rgb, c, dot(Tap(_T0, _M0, i.uv, 0, _Lacks[0]), _MaskW)), a.a);
 }
 
 // ── layer (T0 = layer, T1 = mask) ──
@@ -99,12 +101,12 @@ float4 fragLayer(v2f i) : SV_Target
 {
     float4 a = tex2D(_Acc, i.uv);
     float2 p = Xf(_M0, i.uv);
-    float4 s = _Lod < 0 ? tex2D(_T0, p) : tex2Dlod(_T0, float4(p, 0, _Lod));
+    float4 s = Seen(_Lod < 0 ? tex2D(_T0, p) : tex2Dlod(_T0, float4(p, 0, _Lod)), _Lacks[0]);
     if (_SrcGray > 0.5) s = float4(dot(s, _SrcW).xxx, 1);
     if (_NoTexAlpha > 0.5) s.a = 1;
     s.a *= lerp(1.0, Inside(p), _Clip0.x);              // only the alpha: with an alpha mode the rgb shows everywhere
     s *= _Color;
-    float4 mt = Tap(_T1, _M1, i.uv, _Clip0.y);
+    float4 mt = Tap(_T1, _M1, i.uv, _Clip0.y, _Lacks[1]);
     float3 m = _MaskRemap.z > 0.5 ? mt.rgb : dot(mt, _MaskW).xxx;
     m = saturate(m * _MaskRemap.x + _MaskRemap.y) * _Strength;
     float la = s.a * m.x;
@@ -132,12 +134,12 @@ float3 Decode(float4 t, float mode, float scale, float flipG)
 }
 float4 fragNormal(v2f i) : SV_Target
 {
-    float m = saturate(dot(Tap(_T2, _M2, i.uv, _Clip0.z), _MaskW));
-    float3 a = Decode(tex2D(_T0, Xf(_M0, i.uv)), _Decode.x, _NScale.x, _NScale.z);
+    float m = saturate(dot(Tap(_T2, _M2, i.uv, _Clip0.z, _Lacks[2]), _MaskW));
+    float3 a = Decode(Tap(_T0, _M0, i.uv, 0, _Lacks[0]), _Decode.x, _NScale.x, _NScale.z);
     float3 n = a;
     if (_NBlend > -0.5)
     {
-        float3 b = Decode(tex2D(_T1, Xf(_M1, i.uv)), _Decode.y, _NMaskLerp > 0.5 ? _NScale.y : _NScale.y * m, _NScale.w);
+        float3 b = Decode(Tap(_T1, _M1, i.uv, 0, _Lacks[1]), _Decode.y, _NMaskLerp > 0.5 ? _NScale.y : _NScale.y * m, _NScale.w);
         if (_ZFirst > 0.5) b = normalize(b);
         if (_NBlend < 0.5) n = normalize(float3(a.xy + b.xy, a.z * b.z));
         else { float3 t = a + float3(0, 0, 1), u = b * float3(-1, -1, 1); n = t / max(t.z, 1e-4) * dot(t, u) - u; }
@@ -153,7 +155,7 @@ float _F0;                            // reflectance of non-metals
 float PLum(float3 c) { return sqrt(dot(c * c, float3(0.299, 0.587, 0.114))); }
 float4 fragFlow(v2f i) : SV_Target
 {
-    float4 d = tex2D(_T0, Xf(_M0, i.uv)), s = tex2D(_T1, Xf(_M1, i.uv));
+    float4 d = Tap(_T0, _M0, i.uv, 0, _Lacks[0]), s = Tap(_T1, _M1, i.uv, 0, _Lacks[1]);
     if (_Flow > 1.5)
     {
         float k = saturate(dot(s, _MaskW)); float3 f0 = lerp(_F0, d.rgb, k);
@@ -168,7 +170,7 @@ float4 fragFlow(v2f i) : SV_Target
 // ── lookup table, 256x16: sixteen slices for blue, red to the right, green downwards (T0 = base color, T1 = table) ──
 float4 fragLut(v2f i) : SV_Target
 {
-    float3 c = tex2D(_T0, Xf(_M0, i.uv)).rgb;
+    float3 c = Tap(_T0, _M0, i.uv, 0, _Lacks[0]).rgb;
     c = saturate(_IsLinear > 0.5 ? ToSRGB(c) : c);
     float slice = floor(min(c.b * 15, 14.999)), f = c.b * 15 - slice;
     float2 p = float2((c.r * 15 + 0.5) / 256 + slice / 16, 1 - (c.g * 15 + 0.5) / 16);

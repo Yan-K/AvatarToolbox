@@ -257,6 +257,118 @@
     padding: 2px 8px 34px 8px;
 }
 
+/* As high as they are wide; set by the code. */
+.ymc-views {
+    flex-direction: row;
+    flex-shrink: 0;
+    cursor: rotate-arrow;
+}
+
+.ymc-view {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    border-radius: 3px;
+    overflow: hidden;
+    background-color: rgb(64, 64, 64);
+}
+
+.yk-light .ymc-view {
+    background-color: rgb(140, 140, 140);
+}
+
+.ymc-view--right {
+    margin-left: 4px;
+}
+
+.ymc-view__picture {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+
+.ymc-view__note {
+    position: absolute;
+    left: 4px;
+    top: 4px;
+    margin: 0;
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-size: 11px;
+    color: rgb(235, 235, 235);
+    background-color: rgba(0, 0, 0, 0.5);
+}
+
+.ymc-view__text {
+    position: absolute;
+    left: 4px;
+    top: 0;
+    right: 4px;
+    bottom: 0;
+    margin: 0;
+    padding: 0;
+    color: rgb(235, 235, 235);
+    white-space: normal;
+    -unity-text-align: middle-center;
+}
+
+/* One of several rows that make up the pictures. */
+.ymc-views--strip {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    height: 22px;
+}
+
+.ymc-views--strip > .ymc-view {
+    border-radius: 0;
+}
+
+.ymc-captions {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 0;
+    flex-basis: auto;
+    align-items: center;
+    min-width: 0;
+    height: 20px;
+}
+
+.ymc-caption {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    margin: 0;
+    padding: 0 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    opacity: 0.75;
+    -unity-text-align: middle-center;
+}
+
+.ymc-preview {
+    flex-direction: row;
+    flex-shrink: 0;
+}
+
+.ymc-preview > .yk-button.ymc-shape {
+    margin-left: 4px;
+    padding: 0 4px;
+    border-width: 0;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.ymc-preview > .yk-button.ymc-shape:hover {
+    background-color: rgba(128, 128, 128, 0.35);
+}
+
 .ymc-report__line > .yk-name {
     margin-left: 6px;
 }
@@ -282,6 +394,62 @@
 
 .ymc-item .ymc-end > .yk-button {
     height: 19px;
+}
+
+/* ── History ── */
+
+.ymc-history {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-height: 0;
+}
+
+.ymc-history .ymc-main {
+    height: 26px;
+}
+
+.ymc-day {
+    flex-grow: 1;
+    margin: 0;
+    padding: 0;
+    font-size: 11px;
+    opacity: 0.6;
+    -unity-text-align: middle-left;
+}
+
+/* A day is no button. */
+.yk-item.ymc-item--day:hover {
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.ymc-time {
+    flex-shrink: 0;
+    width: 38px;
+    margin: 0 0 0 2px;
+    padding: 0;
+    opacity: 0.6;
+    -unity-text-align: middle-left;
+}
+
+.ymc-fact {
+    flex-shrink: 0;
+    width: 76px;
+    margin: 0 0 0 6px;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    opacity: 0.6;
+    -unity-text-align: middle-right;
+}
+
+.ymc-main > .yk-button.ymc-restore {
+    flex-shrink: 0;
+    width: 68px;
+    height: 19px;
+    margin: 0 2px 0 8px;
 }
 
 /* ── Settings ── */

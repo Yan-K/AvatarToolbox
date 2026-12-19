@@ -29,6 +29,9 @@ namespace YanK.MaterialConverter
         /// <summary>Not the 4 % every non-metal reflects in the Metallic workflow.</summary>
         static bool IsUnusual(float reflectance) => Mathf.Abs(reflectance - 0.04f) > 0.002f;
 
+        /// <summary>The number Unity's own shaders have for these 4 %: unity_ColorSpaceDielectricSpec. Colors are not converted in a Gamma project, so there it is the gamma value.</summary>
+        internal static float Dielectric => PropertyEncoding.IsGammaProject ? 0.2209163f : 0.04f;
+
         /// <summary>Only the Specular workflow can hold what is in the model.</summary>
         public static bool NeedsSpecular(MaterialModel model) => model.pbr == null ? model.blinnPhong != null
             : model.pbr.workflow == PbrWorkflow.Specular || IsUnusual(model.pbr.reflectance) && model.pbr.metallic.IsConstant && model.pbr.metallic.Constant == 0f;
@@ -83,20 +86,20 @@ namespace YanK.MaterialConverter
             Near(ModelField.BlinnPhong, null, null, "blinnPhong");
         }
 
-        /// <summary>f0 = lerp(reflectance, base, metallic); base' = base · (1 − metallic) · .96 / (1 − f0).</summary>
+        /// <summary>f0 = lerp(reflectance, base, metallic); base' = base · (1 − metallic) · (1 − .04) / (1 − f0).</summary>
         void ToSpecular(Shine s, BasePlan plan, float reflectance)
         {
             float m = s.metallic.IsConstant ? s.metallic.Constant : -1f;
             if (m == 0f || m > 0f && plan.map == null && !plan.Bakes)
             {
-                var f0 = ColorValue.Lerp(ColorValue.Gray(reflectance), plan.color, m);
+                var f0 = ColorValue.Lerp(ColorValue.Gray(IsUnusual(reflectance) ? reflectance : Dielectric), plan.color, m);
                 s.f0 = Constant(f0);
-                if (m > 0f || IsUnusual(reflectance)) plan.color *= (1f - m) * 0.96f / Mathf.Max(1f - f0.Max, 1e-4f);
+                if (m > 0f || IsUnusual(reflectance)) plan.color *= (1f - m) * (1f - Dielectric) / Mathf.Max(1f - f0.Max, 1e-4f);
                 Kept(ModelField.PbrMetallic, nameof(PbrBlock.metallic), "_SpecColor");
                 if (IsUnusual(reflectance)) Kept(ModelField.PbrReflectance, nameof(PbrBlock.reflectance), "_SpecColor");
             }
             else if (!plan.Bakes && _options.CanBake(BakeKinds.MainColor) && _options.CanBake(BakeKinds.Masks)) { plan.flow = FlowOut.Diffuse; s.flow = FlowOut.Specular; }
-            else { s.f0 = Constant(ColorValue.Gray(0.04f)); Lost(ModelField.PbrMetallic, nameof(PbrBlock.metallic), code: "workflow"); }
+            else { s.f0 = Constant(ColorValue.Gray(Dielectric)); Lost(ModelField.PbrMetallic, nameof(PbrBlock.metallic), code: "workflow"); }
         }
 
         void ToMetallic(Shine s, BasePlan plan, TexInput map, ColorValue f0)
@@ -108,16 +111,16 @@ namespace YanK.MaterialConverter
 
         static float Perceived(ColorValue c) => Mathf.Sqrt(0.299f * c.r * c.r + 0.587f * c.g * c.g + 0.114f * c.b * c.b);
 
-        /// <summary>How metallic a pair of diffuse and specular color is, and the base color that goes with it (q12 §1.7).</summary>
+        /// <summary>How metallic a pair of diffuse and specular color is, and the base color that goes with it. The formula Khronos published for glTF (specular-glossiness to metallic-roughness), written anew.</summary>
         internal static float MetallicOf(ref ColorValue diffuse, ColorValue f0)
         {
-            float o = 1f - f0.Max, s = Perceived(f0), m = 0f;
-            if (s >= 0.04f)
+            float o = 1f - f0.Max, s = Perceived(f0), m = 0f, d = Dielectric;
+            if (s >= d)
             {
-                float b = Perceived(diffuse) * o / 0.96f + s - 0.08f, c = 0.04f - s;
-                m = Mathf.Clamp01((-b + Mathf.Sqrt(Mathf.Max(b * b - 0.16f * c, 0f))) / 0.08f);
+                float b = Perceived(diffuse) * o / (1f - d) + s - 2f * d, c = d - s;
+                m = Mathf.Clamp01((-b + Mathf.Sqrt(Mathf.Max(b * b - 4f * d * c, 0f))) / (2f * d));
             }
-            float fromDiffuse = o / (0.96f * Mathf.Max(1f - m, 1e-4f)), dark = 0.04f * (1f - m), k = 1f / Mathf.Max(m, 1e-4f);
+            float fromDiffuse = o / ((1f - d) * Mathf.Max(1f - m, 1e-4f)), dark = d * (1f - m), k = 1f / Mathf.Max(m, 1e-4f);
             var fromF0 = new ColorValue(Mathf.Max(f0.r - dark, 0f) * k, Mathf.Max(f0.g - dark, 0f) * k, Mathf.Max(f0.b - dark, 0f) * k);
             diffuse = ColorValue.Lerp(diffuse * fromDiffuse, fromF0, m * m);
             return m;
@@ -222,7 +225,7 @@ namespace YanK.MaterialConverter
         {
             target.SetFloat(n.smoothness, Middle(s.smoothness));
             target.SetFloat("_SmoothnessTextureChannel", 0f);
-            if (s.specular) target.SetColor("_SpecColor", ColorValue.Gray(0.04f), 1f);
+            if (s.specular) target.SetColor("_SpecColor", ColorValue.Gray(Dielectric), 1f);
             Bake(BakeJobs.Workflow(plan.Block, model.pbr, flow, uv, _uvMatrix), slot, BakeKinds.Masks, field, (s.specular ? Rgb : Only(0)) | Only(3), (t, h) =>
             {
                 if (h.Error != null) return;

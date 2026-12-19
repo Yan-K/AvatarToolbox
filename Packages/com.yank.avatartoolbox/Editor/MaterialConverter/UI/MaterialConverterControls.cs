@@ -15,16 +15,19 @@ namespace YanK.MaterialConverter
             ["diamond"] = (Paths("M.5 .03L.97 .5L.5 .97L.03 .5Z"), Paths()),
             ["cross"] = (Paths(), Paths("M.12 .12L.88 .88", "M.88 .12L.12 .88")),
             ["tick"] = (Paths(), Paths("M.08 .54L.38 .84L.92 .2")),
+            ["history"] = (Paths(), Paths("A.5 .5 .3625 0 360", "M.5 .275L.5 .5L.6625 .6")),
             ["about"] = (Paths(), Paths("M.175 .4C.3 .25 .4 .3 .5 .38C.6 .46 .7 .5 .825 .36", "M.175 .66C.3 .51 .4 .56 .5 .64C.6 .72 .7 .76 .825 .62")),
         };
 
-        readonly float _size;
+        readonly float _size, _weight;
         readonly Dictionary<string, YanKIcon> _icons = new Dictionary<string, YanKIcon>();
         string _shape;
 
-        public Mark(float size)
+        /// <param name="weight">Of the lines, where the size is 1.</param>
+        public Mark(float size, float weight = 0.12f)
         {
             _size = size;
+            _weight = weight;
             AddToClassList("ymc-mark");
             style.width = style.height = size;
             generateVisualContent += Draw;
@@ -50,7 +53,7 @@ namespace YanK.MaterialConverter
             float size = Mathf.Min(contentRect.width, contentRect.height);
             var frame = new PoseFrame(contentRect.center - Vector2.one * (size / 2f), size);
             foreach (var path in shape.areas) context.painter2D.FillPath(path, frame, resolvedStyle.color);
-            foreach (var path in shape.lines) context.painter2D.StrokePath(path, frame, resolvedStyle.color, size * 0.12f);
+            foreach (var path in shape.lines) context.painter2D.StrokePath(path, frame, resolvedStyle.color, size * _weight);
         }
     }
 

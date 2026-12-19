@@ -130,6 +130,8 @@ namespace YanK.MaterialConverter
 
         public override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)
         {
+            // The others only have plain transparency, where alpha is better than none.
+            if (variant == Urp) Blending.Settle(model);
             var from = UnityWriter.ModeOf(model);
             var mode = variant == Urp || from == SurfaceMode.Opaque || from == SurfaceMode.Cutout ? from : SurfaceMode.Transparent;
             var w = new UnityWriter(model, target, mode, options, result);

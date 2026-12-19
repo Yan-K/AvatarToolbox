@@ -11,7 +11,7 @@ namespace YanK.MaterialConverter
     /// <summary>What is finished. The window leaves out everything that belongs to a part not listed here, so whoever finishes one adds it.</summary>
     internal static class Finished
     {
-        public static ToolParts Parts = ToolParts.None;
+        public static ToolParts Parts = ToolParts.Replace | ToolParts.History | ToolParts.Poiyomi | ToolParts.Preview | ToolParts.Animations | ToolParts.Imports;
         public static bool Has(ToolParts part) => (Parts & part) == part;
     }
 
@@ -74,8 +74,8 @@ namespace YanK.MaterialConverter
         static Setting<int> Int(string key, int fallback) => new Setting<int>(() => Store.Get(key, fallback), v => Store.Set(key, v));
         static Setting<string> Text(string key, string fallback) => new Setting<string>(() => Store.Get(key, fallback), v => Store.Set(key, v));
 
-        /// <summary>The slots only go from renderers that got a new material, so never without assigning.</summary>
-        public bool RemovesFakeShadow => RemoveFakeShadow.Value && AssignCopies.Value;
+        /// <summary>The slots only go from renderers that got a new material, so never without assigning, nor when the materials stay the same ones.</summary>
+        public bool RemovesFakeShadow => RemoveFakeShadow.Value && AssignCopies.Value && !Replace.Value;
 
         /// <summary>The only place where the settings become what a conversion goes by.</summary>
         /// <param name="variant">The shader picked in the menu.</param>

@@ -17,7 +17,7 @@ namespace YanK.MaterialConverter
     internal interface IMaterialAccess
     {
         // ── The material itself ──
-        Material Material { get; }                                 // the original asset, read-only when it is the source. Not null when the shader is gone either, but then GetFloat and HasProperty read nothing; always use the methods below
+        Material Material { get; }                                 // the original asset, read-only when it is the source. Never ask a source itself for a property: that can change it (LiveMaterialAccess). Always use the methods below
         string ShaderName { get; }                                 // null when the shader is gone (the file only stores the GUID)
         string ShaderGuid { get; }                                 // taken from the text of the .mat, also there when the shader is gone; null for a material in memory
         long ShaderFileId { get; }                                 // tells built-in shaders apart
@@ -33,6 +33,7 @@ namespace YanK.MaterialConverter
         Vector4 GetVector(string property, Vector4 fallback);
         ColorValue GetColor(string property, ColorValue fallback, out float alpha, ValueEncoding encoding = ValueEncoding.Auto);   // fallback is given as a linear value
         TexInput GetTexture(string property, TexRole role, UvBase uvBase, bool usesOwnTiling = true);  // returns null when there is no texture
+        void GetTiling(string property, out Vector2 tiling, out Vector2 offset);   // also of a slot without a texture; (1, 1) and (0, 0) when there is none of that name
         string GetTag(string tag);                                 // the material's own override tag; not set = null
         int RawQueue { get; }                                      // the saved value, −1 = the shader's
         int RenderQueue { get; }                                   // the effective value; returns −1 when the shader is gone and it is −1 (queueOffset counts as 0)
@@ -115,6 +116,7 @@ namespace YanK.MaterialConverter
         public string id;                                          // variant code, for example "lts_cutout_o"; unique in the family
         public string displayName;                                 // name on the second level of the menu; null = not listed (PickShader chooses it, or it is only for recognizing)
         public string menuName;                                    // another name for the first level of the menu, for example "lilToon Variants"; null = the family's
+        public string ownName;                                     // what a material with this shader is said to be, when it is not listed and is not simply the family; for example "lilSSAO"
         public string shaderGuid;
         public long shaderFileId;                                  // 0 = not compared; always has to be filled in for built-in shaders
         public string shaderName;                                  // for built-in shaders, or to find it by name when the GUID is not found

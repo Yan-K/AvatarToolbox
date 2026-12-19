@@ -12,6 +12,14 @@ namespace YanK.MaterialConverter
     /// <summary>Skipped = a Fake Shadow on its way to another family: that slot stays, or is removed (<see cref="WriteOptions.removeFakeShadowSlots"/>). Saved = its file is written.</summary>
     internal enum ConversionState { Waiting, Unsupported, Skipped, Ready, Saved, Failed, Cancelled }
 
+    /// <summary>Something the tool itself found wrong. Its text is always in the language of now; those of Unity and the system stay as they are.</summary>
+    internal sealed class ConversionException : Exception
+    {
+        readonly string _key;
+        public ConversionException(string key) { _key = key; }
+        public override string Message => Texts.T(_key);
+    }
+
     /// <summary>One material of a conversion, and what became of it.</summary>
     internal sealed class ConversionItem
     {
@@ -124,6 +132,7 @@ namespace YanK.MaterialConverter
         {
             if (Stage != ConversionStage.Done) End(true);
             foreach (var item in Items) DestroyResult(item);
+            LiveMaterialAccess.DropCopy();
         }
 
         // ── One material: read it and write the new one in memory ──
@@ -151,9 +160,11 @@ namespace YanK.MaterialConverter
             model = item.model;
 
             var shader = _family.PickShader(model, _options, out item.variant);
-            if (shader == null) throw new InvalidOperationException("The target shader was not found.");
+            if (shader == null) throw new ConversionException("ymcErrorNoShader");
             item.target = MaterialAccess.Create(shader, item.source.name);
             item.result = item.target.Material;
+            // A scene that is opened meanwhile would destroy it (v1 §12.4).
+            item.result.hideFlags = HideFlags.HideAndDontSave;
             item.result.enableInstancing = model.surface.instancing;
             item.result.doubleSidedGI = model.surface.doubleSidedGI;
 
@@ -188,7 +199,7 @@ namespace YanK.MaterialConverter
 
         BakeHandle Ask(BakeJob job, TargetSlot slot)
         {
-            if (_plan == null) return new BakeHandle { Error = "No texture can be created here." };
+            if (_plan == null) return new BakeHandle { Error = Texts.T("ymcErrorNoTexture") };
             if (_maxTextureSize > 0) job.MaxSize = Mathf.Min(job.MaxSize, _maxTextureSize);
             return _plan.Request(job, slot);
         }
@@ -253,12 +264,14 @@ namespace YanK.MaterialConverter
 
         void Finish(ConversionItem item)
         {
+            // From here on it belongs to whoever saves it.
+            item.result.hideFlags = HideFlags.None;
             item.write.finish?.Invoke(item.target);
             Report(item);
             if (_output == null) return;
             var made = item.result;
             var saved = _output.Save(item);
-            if (saved == null) throw new InvalidOperationException("The material was not saved.");
+            if (saved == null) throw new ConversionException("ymcErrorNotSaved");
             item.result = saved;
             item.state = ConversionState.Saved;
             if (saved != made && !EditorUtility.IsPersistent(made)) UnityEngine.Object.DestroyImmediate(made);

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.Experimental.Rendering;
 using YanK.MaterialConverter.Bake;
 
 namespace YanK.MaterialConverter
@@ -119,12 +118,13 @@ namespace YanK.MaterialConverter
         }
 
         /// <summary>Shadow color texture (q12 B20–B22). One step in steps = changes the format, several = combined into one color. to can only be Map (absolute color) or AlbedoTimesMap (multiplied into the base color).
-        /// strength is exactly what gets baked in, null = nothing: steps[0].strength is left to the target, those after it are baked.</summary>
+        /// strength is exactly what gets baked in, null = nothing: steps[0].strength is left to the target, those after it are baked. A factor can be above 1, so HdrScale has to be multiplied back.</summary>
         public static BakeJob ShadeColor(BaseBlock baseColor, IReadOnlyList<ShadeStep> steps, ScalarInput strength, float selfTint, ShadeSource to, UvTransform mainUv, Matrix4x4 outUv)
         {
             bool ratio = to == ShadeSource.AlbedoTimesMap;
             var job = Job(OutKind.Color, "Shade", outUv, steps.Select(s => s.map).FirstOrDefault(m => m != null) ?? baseColor?.map);
-            if (to != ShadeSource.Map && !ratio) job.Error = "A shadow color can only be written as a texture of its own or as one that multiplies the base color.";
+            job.SplitHdr = ratio;
+            if (to != ShadeSource.Map && !ratio) job.Error = Texts.T("ymcBake_shadeColor");
             List<Step> Albedo() => Base(baseColor, true, mainUv);
 
             var shade = ShadeOf(steps[0], Albedo, ratio, mainUv);
@@ -241,7 +241,7 @@ namespace YanK.MaterialConverter
             float s = detail.strength, t = toStrength;
             if (detail.mode == to && s == t && !(overlay && normal?.map != null)) { job.Steps.Add(new SampleStep { Src = src }); return job; }
             bool known = Factor(detail.mode, s, out float p, out float q) | fromOverlay, wanted = Factor(to, t, out float tp, out float tq) | overlay;
-            if (!known || !wanted || t == 0f) { job.Error = $"A detail texture of the kind {detail.mode} can't be turned into {to}."; return job; }
+            if (!known || !wanted || t == 0f) { job.Error = Texts.T("ymcBake_detail"); return job; }
 
             // Both formulas multiply the base color by m. HdrpOverlay: √m = 1 − k² when dark, 1 + k² (1/√b − 1) when bright, b = brightness of the base color.
             float b = Mathf.Clamp(averageAlbedo.Luma, 1e-3f, 1f), root = Mathf.Sqrt(b);
@@ -301,7 +301,8 @@ namespace YanK.MaterialConverter
 
         // ── Parts ──
 
-        static readonly Vector4 OnlyR = new Vector4(1f, 0f, 0f, 0f), LumaWeights = new Vector4(0.2126729f, 0.7151522f, 0.0721750f, 0f);
+        static readonly Vector4 OnlyR = new Vector4(1f, 0f, 0f, 0f);
+        internal static readonly Vector4 LumaWeights = new Vector4(0.2126729f, 0.7151522f, 0.0721750f, 0f);
 
         /// <summary>unity_ColorSpaceDouble.</summary>
         static float Double => PropertyEncoding.IsGammaProject ? 2f : 4.5947938f;
@@ -340,7 +341,7 @@ namespace YanK.MaterialConverter
         static ChannelJob Read(TexIn src, int channel) { var w = Vector4.zero; w[channel] = 1f; return new ChannelJob { Src = src, Weights = w }; }
         static ScalarInput Changed(ScalarInput v, float k, float offset) => new ScalarInput { tex = v.tex, mode = v.mode, weights = v.weights, scale = v.scale * k, offset = offset, times = v.times };
 
-        static bool HasAlpha(TexInput tex) => tex != null && tex.texture != null && GraphicsFormatUtility.HasAlphaChannel(tex.texture.graphicsFormat);
+        static bool HasAlpha(TexInput tex) => tex != null && tex.texture != null && ImportedAs.HasAlpha(tex.texture);
 
         static bool HasOpacity(BaseBlock color, bool includeColor) =>
             color != null && (includeColor && color.opacity != 1f || !color.ignoreMapAlpha && HasAlpha(color.map));
@@ -538,6 +539,8 @@ namespace YanK.MaterialConverter
 
         // ── Shadow color ──
 
+        const float MostRatio = 4f;
+
         /// <summary>The color of one step: as it is seen (model.md §2.2), or with ratio what the base color has to be multiplied by to get it.</summary>
         static List<Step> ShadeOf(ShadeStep step, Func<List<Step>> albedo, bool ratio, UvTransform mainUv)
         {
@@ -555,7 +558,10 @@ namespace YanK.MaterialConverter
             var steps = ratio && times ? new List<Step> { Plain(ColorValue.White) } : albedo();
             if (step.source != ShadeSource.Albedo && (map != null || !times)) steps.Add(new LayerStep { Src = map, Blend = times ? LayerBlend.Multiply : LayerBlend.Normal, IgnoreTexAlpha = !weighted });
             if (!step.color.Equals(ColorValue.White)) steps.Add(Times(step.color));
-            if (ratio && !times) steps.Add(new LayerStep { Src = In(albedo()), Blend = LayerBlend.Divide, IgnoreTexAlpha = true });
+            if (!ratio || times) return steps;
+            steps.Add(new LayerStep { Src = In(albedo()), Blend = LayerBlend.Divide, IgnoreTexAlpha = true });
+            // Where the base color is nearly black the factor gets huge and nobody sees it. All of the texture would be stored that much darker for it.
+            steps.Add(new LayerStep { Color = Vec(ColorValue.Gray(MostRatio)), Blend = LayerBlend.Darken });
             return steps;
         }
 

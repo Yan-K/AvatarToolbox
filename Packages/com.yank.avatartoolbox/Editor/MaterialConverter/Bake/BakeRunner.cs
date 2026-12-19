@@ -11,7 +11,7 @@ namespace YanK.MaterialConverter.Bake
     /// <summary>The toolbox itself is broken, so no texture can be made at all.</summary>
     internal sealed class BakeShaderException : InvalidOperationException
     {
-        public BakeShaderException() : base("The bake shader is missing or has errors. Import the toolbox again.") { }
+        public BakeShaderException() : base(Texts.T("ymcBake_shader")) { }
     }
 
     /// <summary>Computes jobs on the GPU with YkMaterialBake.shader, one pass per step. In between everything is half float, in the color space of the project.</summary>
@@ -111,6 +111,7 @@ namespace YanK.MaterialConverter.Bake
                 m.SetTexture("_Acc", before != null ? (Texture)before : Texture2D.blackTexture);
                 m.SetFloat("_IsLinear", linear ? 1f : 0f);
                 var clip = Vector4.zero;
+                var lacks = new Vector4[4];
                 Input Bind(int slot, TexIn t, Color empty)
                 {
                     var input = t != null && ready.TryGetValue(t, out var found) ? found : new Input { texture = Plain(t == null ? empty : t.Fallback), uv = Matrix4x4.identity };
@@ -118,6 +119,8 @@ namespace YanK.MaterialConverter.Bake
                     m.SetVectorArray("_M" + slot, new[] { Row(input.uv, 0), Row(input.uv, 1) });
                     clip[slot] = t != null && t.Clip ? 1f : 0f;
                     m.SetVector("_Clip0", clip);
+                    lacks[slot] = input.lacks;
+                    m.SetVectorArray("_Lacks", lacks);
                     return input;
                 }
 
@@ -215,7 +218,7 @@ namespace YanK.MaterialConverter.Bake
 
         // ── Inputs ──
 
-        struct Input { public Texture texture; public Matrix4x4 uv; public NormalDecode decode; public bool flipG; public float lod; }
+        struct Input { public Texture texture; public Matrix4x4 uv; public NormalDecode decode; public bool flipG; public float lod; public Vector4 lacks; }
 
         Input Prepare(TexIn t, bool normal)
         {
@@ -223,7 +226,7 @@ namespace YanK.MaterialConverter.Bake
             if (t.Tex == null) return new Input { texture = Plain(normal ? NoNormal : t.Fallback), uv = Matrix4x4.identity };
             var source = _sources.Get(t, normal, _keepsAlpha);
             UsedImported |= source.imported;
-            return new Input { texture = source.texture, uv = UvMath.Relative(t.Uv, _outUv, out var uv) ? uv : t.Uv, decode = source.decode, flipG = source.flipG, lod = source.lod };
+            return new Input { texture = source.texture, uv = UvMath.Relative(t.Uv, _outUv, out var uv) ? uv : t.Uv, decode = source.decode, flipG = source.flipG, lod = source.lod, lacks = source.lacks };
         }
 
         Texture Plain(Color color)
@@ -254,7 +257,7 @@ namespace YanK.MaterialConverter.Bake
 
         RenderTexture Draw(int pass, GraphicsFormat format)
         {
-            var rt = RenderTexture.GetTemporary(new RenderTextureDescriptor(_width, _height, format, 0));
+            var rt = GpuMemory.Temporary(_width, _height, format);
             rt.filterMode = FilterMode.Point; rt.wrapMode = TextureWrapMode.Clamp;
             _temporary.Add(rt);
             Graphics.Blit(null, rt, Mat, pass);

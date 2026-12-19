@@ -19,7 +19,7 @@ namespace YanK.MaterialConverter
         /// <summary>From kWide on the details stand beside the list; below kTight icons and small words go.</summary>
         const float kWide = 620f, kShortHint = 460f, kTight = 340f;
 
-        enum Page { Materials, Settings }
+        enum Page { Materials, History, Settings }
 
         protected override string ToolTitle => T("ymcTitle");
         protected override string TabIcon => "Material Icon";
@@ -28,13 +28,15 @@ namespace YanK.MaterialConverter
         static void ShowWindow() => GetWindow<MaterialConverterTool>();
 
         [SerializeField] List<MaterialSource> _sources = new List<MaterialSource>();
+        [SerializeField] ScanMemory _memory;                       // only over a script reload
         readonly ConverterSettings _settings = new ConverterSettings();
 
         [NonSerialized] Page _page;
         [NonSerialized] bool _wide, _tight;
         [NonSerialized] VisualElement _root, _head, _chips, _chipScroll, _hint, _settingsPage, _foot, _busyFoot;
         [NonSerialized] YanKTabs _tabs;
-        [NonSerialized] Button _add, _rescan, _clear, _target, _convert, _cancel;
+        [NonSerialized] Mark _clock;
+        [NonSerialized] Button _add, _rescan, _clear, _target, _replace, _copy, _convert, _cancel;
         [NonSerialized] Label _hintText;
         [NonSerialized] StageBar _progress;
         [NonSerialized] string _shownSources;
@@ -50,7 +52,9 @@ namespace YanK.MaterialConverter
             EditorApplication.projectChanged += OnProjectEdited;
             Undo.undoRedoPerformed += OnOutsideChange;
             RenderPipelineManager.activeRenderPipelineTypeChanged += OnProjectEdited;
-            AssemblyReloadEvents.beforeAssemblyReload += StopWork;
+            AssemblyReloadEvents.beforeAssemblyReload += BeforeReload;
+            BackupStore.Changed += RefreshHistory;
+            EditorApplication.playModeStateChanged += OnPlayMode;
         }
 
         protected override void OnDisable()
@@ -61,7 +65,9 @@ namespace YanK.MaterialConverter
             EditorApplication.projectChanged -= OnProjectEdited;
             Undo.undoRedoPerformed -= OnOutsideChange;
             RenderPipelineManager.activeRenderPipelineTypeChanged -= OnProjectEdited;
-            AssemblyReloadEvents.beforeAssemblyReload -= StopWork;
+            AssemblyReloadEvents.beforeAssemblyReload -= BeforeReload;
+            BackupStore.Changed -= RefreshHistory;
+            EditorApplication.playModeStateChanged -= OnPlayMode;
             StopWork();
         }
 
@@ -69,15 +75,47 @@ namespace YanK.MaterialConverter
         internal void Tick()
         {
             if (!IsBuilt) return;
+            ScanIfDue();
             if (IsConverting) TickJob();
             else if (_finder != null) TickScan();
-            else TickList();
+            else { TickList(); TickDetails(); TickHistory(); }
         }
 
         void StopWork()
         {
-            AbortJob();
-            _finder = null;
+            try { AbortJob(); }
+            finally
+            {
+                StopDetails();
+                RememberTicks();
+                LiveMaterialAccess.DropCopy();
+                if (_finder != null)
+                {
+                    // Only a part of them, so the next scan has to find the rest.
+                    _learned = _finder.Memory();
+                    _entries = null;
+                    _finder = null;
+                }
+            }
+        }
+
+        internal void BeforeReload()
+        {
+            StopWork();
+            // Nothing new when nobody saw the window since the last one: then what it was given still counts.
+            if (_learned != null) _memory = _learned;
+        }
+
+        static bool IsPlaying => PlayMode.IsOn;
+
+        /// <summary>A conversion ends before Play Mode, with what is saved by then.</summary>
+        void OnPlayMode(PlayModeStateChange change)
+        {
+            if (change == PlayModeStateChange.ExitingEditMode) AbortJob(true);
+            if (!IsShown) return;
+            RefreshTicks();
+            RefreshDetail();
+            RefreshHistory();
         }
 
         /// <summary>Nothing may be changed until this is over.</summary>
@@ -93,10 +131,14 @@ namespace YanK.MaterialConverter
             YanKUI.AddSheet(root, kSheet);
             root.Add(_head = BuildHead());
 
-            _tabs = new YanKTabs(("material", T("ymcMaterials")), ("options", T("ymcSettings")));
+            _tabs = new YanKTabs(("material", T("ymcMaterials")), ("history", T("ymcHistory")), ("options", T("ymcSettings")));
+            var history = _tabs.At((int)Page.History);
+            _clock = AddClock(history.Q<YanKIcon>(), 15f);
+            history.RegisterCallback<PointerEnterEvent>(_ => _clock.MarkDirtyRepaint());
+            history.RegisterCallback<PointerLeaveEvent>(_ => _clock.MarkDirtyRepaint());
             _tabs.Picked += page => ShowPage((Page)page);
             root.Add(_tabs);
-            root.Add(Pages(_materialsPage = BuildMaterials(), _settingsPage = BuildSettings()));
+            root.Add(Pages(_materialsPage = BuildMaterials(), _historyPage = BuildHistory(), _settingsPage = BuildSettings()));
 
             root.Add(_foot = BuildFoot());
             root.Add(_busyFoot = YanKUI.Foot(_progress = new StageBar(), _cancel = YanKUI.Button(null, T("ymcCancel"), CancelWork)));
@@ -108,11 +150,16 @@ namespace YanK.MaterialConverter
 
         protected override void Built()
         {
+            // Left over if Unity was closed in the middle of a conversion.
+            Bake.BakeTemp.Clear();
+            // In another language now.
+            foreach (var entry in Entries) entry.Lines = LinesOf(entry);
+            // The found materials don't outlive a script reload, the sources do.
+            _scanDue = _entries == null && _sources.Count > 0;
             SetWidth(position.width);
             ShowPage(_page);
             RefreshAll();
-            // The found materials don't outlive a script reload, the sources do.
-            if (_entries == null && _sources.Count > 0) Rescan();
+            ScanIfDue();
         }
 
         VisualElement BuildHead()
@@ -135,8 +182,10 @@ namespace YanK.MaterialConverter
             to.AddToClassList("ymc-to");
             _target = YanKUI.Opener(null, string.Empty, TargetMenu);
             _target.AddToClassList("ymc-target");
+            _replace = YanKUI.Button(null, T("ymcReplace"), () => PickReplace(true), T("ymcReplaceTip"));
+            _copy = YanKUI.Button(null, T("ymcCopy"), () => PickReplace(false));
             _convert = YanKUI.Primary(null, T("ymcConvert"), () => Convert(Entries.Where(IsTicked)));
-            return YanKUI.Foot(to, _target, YanKUI.Space(), _convert);
+            return YanKUI.Foot(to, _target, YanKUI.Space(), YanKUI.Segment(_replace, _copy), _convert);
         }
 
         void SetWidth(float width)
@@ -148,7 +197,7 @@ namespace YanK.MaterialConverter
             _root.EnableInClassList("ymc-tight", _tight);
             _hintText.text = T(width < kShortHint ? "ymcDropHintShort" : "ymcDropHint");
             // Opened rows only exist where the details have no place of their own.
-            if (changed && IsBuilt) _root.schedule.Execute(RefreshRows);
+            if (changed && IsBuilt) _root.schedule.Execute(() => { RefreshRows(); RefreshHistory(); });
         }
 
         void ShowPage(Page page)
@@ -156,7 +205,9 @@ namespace YanK.MaterialConverter
             _page = page;
             _tabs.Set((int)page);
             YanKUI.Show(_materialsPage, page == Page.Materials);
+            YanKUI.Show(_historyPage, page == Page.History);
             YanKUI.Show(_settingsPage, page == Page.Settings);
+            _clock.MarkDirtyRepaint();
         }
 
         // ── Sources ──
@@ -198,7 +249,10 @@ namespace YanK.MaterialConverter
             _sources.Clear();
             _finder = null;
             _entries = null;
-            _unticked.Clear();
+            _learned = _memory = null;
+            _scanDue = false;
+            _untickedFiles.Clear();
+            _untickedLoose.Clear();
             _filter = Filter.All;
             Say(null);
             RefreshAll();
@@ -238,6 +292,7 @@ namespace YanK.MaterialConverter
         {
             RefreshSources();
             RefreshRows();
+            RefreshHistory();
             RefreshSettings();
             RefreshTarget();
             RefreshBusy();
@@ -254,6 +309,7 @@ namespace YanK.MaterialConverter
         /// <summary>A shader can have come or gone, or another pipeline is in use.</summary>
         void OnProjectEdited()
         {
+            _index = null;
             if (!IsShown || IsConverting) return;
             _targets = null;
             RefreshTarget();
@@ -289,6 +345,7 @@ namespace YanK.MaterialConverter
             _clear.SetEnabled(!IsBusy && _sources.Count > 0);
             foreach (var close in _chips.Query<Button>().ToList()) close.SetEnabled(!IsBusy);
             _settingsPage.SetEnabled(!IsConverting);
+            _historyPage.SetEnabled(!IsBusy);
             RefreshTicks();
         }
 

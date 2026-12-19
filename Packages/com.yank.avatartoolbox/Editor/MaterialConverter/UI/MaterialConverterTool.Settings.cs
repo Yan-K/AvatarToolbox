@@ -39,7 +39,7 @@ namespace YanK.MaterialConverter
             var where = YanKUI.Line(_where);
             where.AddToClassList("ymc-first");
             yield return YanKUI.Block(YanKUI.Title(T("ymcOutputFolder")), where, BuildPath(),
-                Switch("ymcAssignCopies", _settings.AssignCopies, false, "ymcAssignCopiesTip"));
+                Switch("ymcAssignCopies", _settings.AssignCopies, true, "ymcAssignCopiesTip"));
 
             var create = Switch("ymcCreateTextures", _settings.CreateTextures, true);
             create.AddToClassList("yk-strong");
@@ -59,7 +59,7 @@ namespace YanK.MaterialConverter
             {
                 var poiyomi = new YanKFold("Poiyomi", null, _wide || Target?.Family.Id == "poiyomi");
                 poiyomi.Add(Switch("ymcPoiMarkAnimated", _settings.PoiMarkAnimated, true, "ymcPoiMarkAnimatedTip"));
-                poiyomi.Add(Switch("ymcPoiLock", _settings.PoiLock, false));
+                poiyomi.Add(Switch("ymcPoiLock", _settings.PoiLock, false, "ymcPoiLockTip"));
                 yield return poiyomi;
             }
 
@@ -156,7 +156,7 @@ namespace YanK.MaterialConverter
             YanKUI.Show(_sizeRow, _settings.CreateTextures.Value);
             foreach (var toggle in _ofMode) toggle.SetEnabled(_settings.RenderMode.Value == (int)RenderModeChoice.SameAsSource);
             _bakeKinds.SetEnabled(_settings.CreateTextures.Value);
-            _removeShadow.SetEnabled(_settings.AssignCopies.Value);
+            _removeShadow.SetEnabled(_settings.AssignCopies.Value && !_settings.Replace.Value);
             RefreshPath();
         }
     }
