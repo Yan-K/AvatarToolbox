@@ -9,8 +9,8 @@ namespace YanK.PhysicsConverter
 {
     /// <summary>
     /// Finds better values than <see cref="ChainFit"/> by simulating every chain in both systems. The formulas make a chain hang
-    /// as it should, but a long one still swings differently when bending adds up in one of the two systems only. When the user
-    /// stops it or something goes wrong the values of the formulas are used.
+    /// as it should, but a long one still swings differently when bending adds up in one of the two systems only. When something
+    /// goes wrong the values of the formulas are used. When the user stops it, nothing is converted.
     /// </summary>
     public static class ExactFit
     {
@@ -18,25 +18,15 @@ namespace YanK.PhysicsConverter
         private const int kMostKept = 1000;
         private static readonly Dictionary<float[], PathFit> s_done = new Dictionary<float[], PathFit>(new ExactFitPath.SameKey());
         private static readonly Stopwatch s_sinceShown = new Stopwatch();
-        private static Func<string, float, bool> s_progress = ShowProgress;
-        private static bool s_stopped;
 
         /// <summary>How many paths have been fitted since the scripts were loaded, without those that were known already.</summary>
         public static int Fitted { get; private set; }
 
-        /// <summary>Gets a name and a share of 0–1, and gives back true to stop. Tests replace it.</summary>
-        public static Func<string, float, bool> Progress
-        {
-            get => s_progress;
-            set
-            {
-                s_progress = value;
-                s_stopped = false;
-            }
-        }
+        /// <summary>Gets a name and a share of 0–1, and gives back true to stop with an <see cref="OperationCanceledException"/>. Tests replace it.</summary>
+        public static Func<string, float, bool> Progress { get; set; } = ShowProgress;
 
         /// <summary>For adapters, right after <see cref="ChainFit.Fit"/>. Only when the user wants it and bending adds up along the chain in one of the two systems only.</summary>
-        /// <returns>The start itself when nothing better was found, when the user stopped it and when it went wrong.</returns>
+        /// <returns>The start itself when nothing better was found and when it went wrong.</returns>
         public static FitResult Apply(ChainSet set, FitTarget target, FitResult start)
         {
             if (set.Accumulates == target.Accumulates) return start;
@@ -59,23 +49,17 @@ namespace YanK.PhysicsConverter
 
         private static Issue NotFor(SystemId system) => new Issue(IssueLevel.Warning, "ypcNoExactFit", "Exact Fit does not work for this {0}. Uses the normal conversion", system);
 
-        /// <summary>Converting goes on without it, whatever happens.</summary>
+        /// <summary>Converting goes on without it when it goes wrong. Only the user can stop the conversion, which has changed nothing yet.</summary>
         private static FitResult OrStart(FitResult start, Func<FitResult> fit, out bool failed)
         {
             failed = false;
             try { return fit(); }
-            catch (OperationCanceledException)
-            {
-                // Meant for all the chains that are still to come, not only for this one. A conversion runs without letting the Editor go on.
-                if (!s_stopped) EditorApplication.delayCall += () => s_stopped = false;
-                s_stopped = true;
-            }
-            catch (Exception e)
+            catch (Exception e) when (!(e is OperationCanceledException))
             {
                 failed = true;
                 UnityEngine.Debug.LogException(e);
+                return start;
             }
-            return start;
         }
 
         /// <summary>The same for a single path. The other segments stay as they are.</summary>
@@ -122,7 +106,6 @@ namespace YanK.PhysicsConverter
         {
             var key = path.Key();
             if (s_done.TryGetValue(key, out var known)) return known;
-            if (s_stopped) throw new OperationCanceledException();
             var fit = path.Find(progress);
             Fitted++;
             if (s_done.Count >= kMostKept) s_done.Clear();
