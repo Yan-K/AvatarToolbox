@@ -2,6 +2,66 @@
 
 /* ── Above the list ── */
 
+.yme-label {
+    flex-shrink: 0;
+    margin: 0 0 0 4px;
+    padding: 0;
+}
+
+/* Unity 2022.3 measures bold Japanese and Korean too narrow: they would run into the field. */
+.yme-label--root {
+    padding-right: 6px;
+    white-space: nowrap;
+    -unity-font-style: bold;
+}
+
+/* The controls behind them begin at one place. */
+.yme-label--column {
+    width: 92px;
+}
+
+.yk-line > .yme-rescan {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    height: 28px;
+    margin-right: 4px;
+}
+
+/* A line that wraps keeps its distance above each of its lines. */
+.yme-wrap {
+    margin-top: 0;
+}
+
+.yme-wrap > *,
+.yme-wrap.yk-line > .yk-check {
+    margin-top: 4px;
+}
+
+/* Beside the label while there is room for all the texts, else below it. Never give the only child that grows in such a line
+   a flex-shrink as well: Unity then takes its flex-basis for 0, and the line never wraps. */
+.yme-batch {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 0;
+    flex-basis: 272px;
+}
+
+/* Of fixed widths, so nothing moves while the number on Replace changes. */
+.yme-batch > .yk-button {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 60px;
+    min-width: 0;
+    height: 22px;
+    margin-left: 4px;
+    padding: 0 3px;
+}
+
+.yme-batch > .yme-replace {
+    flex-basis: 80px;
+}
+
 .yme-bar {
     flex-shrink: 0;
     padding: 1px 8px 5px 10px;
@@ -9,20 +69,50 @@
     border-bottom-color: var(--yk-border);
 }
 
-.yme-count {
+.yme-status {
+    flex-direction: row;
+    flex-grow: 1;
     flex-shrink: 0;
-    margin: 0;
-    padding: 0;
+    align-items: center;
+    justify-content: flex-end;
 }
 
-.yme-filter {
-    flex-shrink: 1;
-    min-width: 40px;
-    max-width: 45%;
-    margin: 0 0 0 4px;
+.yme-status__text {
+    flex-shrink: 0;
+    margin: 0 0 0 8px;
+    padding: 0;
+    white-space: nowrap;
 }
 
 /* ── Rows ── */
+
+/* A slot's rows stand close together, with a line below the last of them. The sizes of the second are also in IsTooNarrow. */
+.yme-item--name {
+    align-items: flex-end;
+    padding-bottom: 1px;
+}
+
+.yme-item--users {
+    align-items: flex-start;
+    padding-top: 1px;
+}
+
+.yme-item--end {
+    border-bottom-width: 1px;
+    border-bottom-color: var(--yk-border);
+}
+
+.yme-item--pointed {
+    background-color: rgba(128, 128, 128, 0.15);
+}
+
+.yme-item--pointed.yk-item--edited {
+    background-color: rgba(240, 196, 90, 0.18);
+}
+
+.yk-light .yme-item--pointed.yk-item--edited {
+    background-color: rgba(185, 131, 0, 0.22);
+}
 
 .yme-part {
     flex-direction: row;
@@ -31,7 +121,7 @@
     flex-basis: 0;
     align-items: center;
     min-width: 0;
-    height: 22px;
+    height: 18px;
 }
 
 .yme-part--line {
@@ -39,19 +129,20 @@
 }
 
 .yme-part > .yk-field {
-    flex-grow: 3;
+    flex-grow: 2;
+    flex-basis: 135px;
     min-width: 100px;
     height: 18px;
-    margin: 0 4px;
+    margin: 0 0 0 4px;
 }
 
 .yme-info {
-    flex-grow: 2;
+    flex-grow: 1;
     flex-shrink: 1;
-    flex-basis: 0;
+    flex-basis: 125px;
     min-width: 0;
     max-width: 220px;
-    margin: 0 4px 0 0;
+    margin: 0 0 0 6px;
     padding: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -62,26 +153,40 @@
 .yme-info--size {
     flex-grow: 0;
     flex-shrink: 0;
-    flex-basis: auto;
-    width: 72px;
+    flex-basis: 72px;
 }
 
-.yme-narrow .yme-info {
-    display: none;
-}
-
-/* As wide for one as for hundreds, so the buttons stand in columns. */
+/* The arrow stands below the box, the text below the field. */
 .yme-part > .yme-users {
-    width: 40px;
-    overflow: hidden;
+    justify-content: flex-start;
+    width: auto;
+    height: 18px;
+    padding: 0 4px 0 3px;
 }
 
+/* It always has room, but cut by less than a pixel it would end in dots. */
 .yme-users > .yk-button__text {
-    margin-left: 3px;
+    flex-shrink: 0;
+    margin-left: 6px;
+    overflow: visible;
+    text-overflow: clip;
 }
 
 .yme-users--open > .yk-icon {
     rotate: 90deg;
+}
+
+.yme-acts {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 0;
+    justify-content: flex-end;
+}
+
+.yme-acts > .yk-button {
+    height: 18px;
+    margin-left: 4px;
+    padding: 0 6px;
 }
 
 .yme-property {
@@ -96,17 +201,4 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     -unity-text-align: middle-right;
-}
-
-/* ── Below the list ── */
-
-.yme-narrow .yme-short > .yk-button__text {
-    display: none;
-}
-
-/* The space beside it gets only what it leaves. */
-.yk-line > .yme-with {
-    flex-grow: 100;
-    min-width: 80px;
-    max-width: 260px;
 }
