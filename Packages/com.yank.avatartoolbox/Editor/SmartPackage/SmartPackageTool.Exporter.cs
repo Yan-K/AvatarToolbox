@@ -23,15 +23,28 @@ namespace YanK
 		private readonly Dictionary<PackageAssetNode, List<PackageAssetNode>> sortedChildrenCache
 			= new Dictionary<PackageAssetNode, List<PackageAssetNode>>();
 
-		private string folderCollectionRootName;
-		private bool exportPreviewDirty = true;
-		private readonly List<ExportPreviewItem> exportPreviewItems = new List<ExportPreviewItem>();
+		private const string RootNameIfEmpty = "YSP_Export";
 
-		private sealed class ExportPreviewItem
+		// As typed; a script reload keeps it.
+		private string folderCollectionRootName;
+
+		/// <summary>Where a file comes to lie in the package.</summary>
+		private sealed class ExportTarget
 		{
-			public string SourcePath;
-			public string TargetPath;
+			public string Path;
+			public string Name;
+			// Another file has its name already.
+			public bool IsRenamed;
 		}
+
+		private readonly Dictionary<PackageAssetNode, ExportTarget> exportTargets = new Dictionary<PackageAssetNode, ExportTarget>();
+		// The folders of the package. The files in them are the nodes of the project's tree, so a tick is the same one in both. A
+		// folder is used again, by its name, so that it stays open or closed.
+		private readonly PackageAssetNode exportedRoot = new PackageAssetNode { IsFolder = true };
+		private readonly Dictionary<string, PackageAssetNode> exportedFolders = new Dictionary<string, PackageAssetNode>();
+		private readonly List<PackageAssetNode> exportedLeaves = new List<PackageAssetNode>();
+		// Other files or another layout; other names only.
+		[NonSerialized] private bool exportedFoldersDirty = true, exportedNamesDirty = true;
 
 		private sealed class ExportPlanItem
 		{
@@ -69,8 +82,14 @@ namespace YanK
 			settings = new ExporterSettings();
 			settings.Load();
 			RebuildMatchers();
-			folderCollectionRootName = "YSP_Export_" + DateTime.Now.ToString("yyyyMMdd_HHmmss");
+			// Also after a script reload, which keeps the name: it may be typed.
+			if (folderCollectionRootName == null)
+				folderCollectionRootName = "YSP_Export_" + DateTime.Now.ToString("yyyyMMdd_HHmmss");
 		}
+
+		private string EffectiveRootName => string.IsNullOrWhiteSpace(folderCollectionRootName) ? RootNameIfEmpty : folderCollectionRootName.Trim();
+
+		private bool ShowsExported => settings.CollectionMode != FolderCollectionMode.KeepStructure && !settings.ShowOriginal;
 
 		private void RebuildMatchers()
 		{
@@ -81,6 +100,7 @@ namespace YanK
 				assetTypeFilter.Rebuild(EnumerateIncludedLeaves(rootNode));
 			InvalidateVisibility();
 			MarkSelectionDirty();
+			exportedFoldersDirty = true;
 		}
 
 		private bool IsLeafExcluded(PackageAssetNode leaf)
@@ -109,7 +129,7 @@ namespace YanK
 		private void MarkSelectionDirty()
 		{
 			selectionStatsDirty = true;
-			exportPreviewDirty = true;
+			exportedNamesDirty = true;
 			exportStates.Clear();
 		}
 
@@ -183,6 +203,14 @@ namespace YanK
 		{
 			int dir = settings.Ascending ? 1 : -1;
 
+			// Files of the same name lie side by side only in a folder of the package. They are sorted by their own names and places,
+			// not by their new numbers: a tick can hand those on, and the rows would change places under the mouse.
+			int ByName(PackageAssetNode a, PackageAssetNode b)
+			{
+				int same = string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+				return dir * (same != 0 ? same : string.CompareOrdinal(a.FullPath, b.FullPath));
+			}
+
 			Comparison<PackageAssetNode> cmp;
 			switch (settings.Sort)
 			{
@@ -191,7 +219,8 @@ namespace YanK
 					{
 						int folderCmp = (b.IsFolder ? 1 : 0) - (a.IsFolder ? 1 : 0);
 						if (folderCmp != 0) return folderCmp;
-						return dir * a.FileSize.CompareTo(b.FileSize);
+						int sizeCmp = a.FileSize.CompareTo(b.FileSize);
+						return sizeCmp != 0 ? dir * sizeCmp : ByName(a, b);
 					};
 					break;
 				case ExporterSettings.SortMode.Type:
@@ -200,16 +229,14 @@ namespace YanK
 						int folderCmp = (b.IsFolder ? 1 : 0) - (a.IsFolder ? 1 : 0);
 						if (folderCmp != 0) return folderCmp;
 						int ec = string.Compare(a.Extension ?? string.Empty, b.Extension ?? string.Empty, StringComparison.OrdinalIgnoreCase);
-						if (ec != 0) return dir * ec;
-						return dir * string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+						return ec != 0 ? dir * ec : ByName(a, b);
 					};
 					break;
 				default:
 					cmp = (a, b) =>
 					{
 						int folderCmp = (b.IsFolder ? 1 : 0) - (a.IsFolder ? 1 : 0);
-						if (folderCmp != 0) return folderCmp;
-						return dir * string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+						return folderCmp != 0 ? folderCmp : ByName(a, b);
 					};
 					break;
 			}
@@ -243,6 +270,7 @@ namespace YanK
 			RebuildSortedCache();
 			InvalidateVisibility();
 			MarkSelectionDirty();
+			exportedFoldersDirty = true;
 			RefreshExport();
 		}
 
@@ -278,30 +306,82 @@ namespace YanK
 			node.RecomputeFromChildren();
 		}
 
-		private void EnsureExportPreview()
+		// --- The files as they come to lie in the package ---
+
+		private void EnsureExported()
 		{
-			if (!exportPreviewDirty)
+			if (exportedFoldersDirty)
+				RebuildExportedFolders();
+			if (!exportedNamesDirty)
 				return;
+			exportedNamesDirty = false;
 
-			exportPreviewDirty = false;
-			exportPreviewItems.Clear();
-			if (rootNode == null || settings.CollectionMode == FolderCollectionMode.KeepStructure)
-				return;
+			exportTargets.Clear();
+			exportedRoot.Name = EffectiveRootName;
+			exportedRoot.FullPath = "Assets/" + exportedRoot.Name;
+			foreach (PackageAssetNode folder in exportedFolders.Values)
+				folder.FullPath = exportedRoot.FullPath + "/" + folder.Name;
 
-			string effectiveRootName = string.IsNullOrWhiteSpace(folderCollectionRootName)
-				? "YSP_Export"
-				: folderCollectionRootName.Trim();
-			PathRemapper remapper = new PathRemapper(settings.CollectionMode, effectiveRootName);
-			foreach (PackageAssetNode leaf in rootNode.EnumerateCheckedLeaves())
+			// The ticked files are numbered as the export does it. The others come after them, so they never change a name in the package.
+			PathRemapper remapper = new PathRemapper(settings.CollectionMode, exportedRoot.Name);
+			foreach (bool ticked in new[] { true, false })
 			{
-				if (IsLeafExcluded(leaf))
-					continue;
-				exportPreviewItems.Add(new ExportPreviewItem
+				foreach (PackageAssetNode leaf in exportedLeaves)
 				{
-					SourcePath = leaf.FullPath,
-					TargetPath = remapper.Remap(leaf.FullPath)
-				});
+					if (leaf.IsChecked != ticked)
+						continue;
+					string path = remapper.Remap(leaf.FullPath);
+					string name = path.Substring(path.LastIndexOf('/') + 1);
+					exportTargets[leaf] = new ExportTarget { Path = path, Name = name, IsRenamed = name != leaf.Name };
+				}
 			}
+		}
+
+		private void RebuildExportedFolders()
+		{
+			exportedFoldersDirty = false;
+			exportedNamesDirty = true;
+			exportStates.Clear();
+			exportedLeaves.Clear();
+			// In the order in which the export takes them.
+			exportedLeaves.AddRange(EnumerateIncludedLeaves(rootNode));
+
+			foreach (PackageAssetNode folder in exportedFolders.Values.Append(exportedRoot))
+			{
+				folder.Children.Clear();
+				folder.FileSize = 0;
+				sortedChildrenCache.Remove(folder);
+			}
+			foreach (PackageAssetNode leaf in exportedLeaves)
+			{
+				PackageAssetNode folder = exportedRoot;
+				if (settings.CollectionMode == FolderCollectionMode.AutoOrganize)
+				{
+					string bucket = PathRemapper.BucketOf(leaf.FullPath);
+					if (!exportedFolders.TryGetValue(bucket, out folder))
+						exportedFolders[bucket] = folder = new PackageAssetNode { Name = bucket, IsFolder = true, Parent = exportedRoot };
+					if (folder.Children.Count == 0)
+						exportedRoot.Children.Add(folder);
+					folder.FileSize += leaf.FileSize;
+				}
+				folder.Children.Add(leaf);
+				exportedRoot.FileSize += leaf.FileSize;
+			}
+		}
+
+		// What keeps the typed name from being a folder's, or null.
+		private string RootNameProblem()
+		{
+			string name = EffectiveRootName;
+			foreach (char c in name)
+				if (c == '/' || c == '\\' || char.IsControl(c) || "<>:\"|?*".IndexOf(c) >= 0)
+					return string.Format(L("yspFolderNameCharacter", "A folder name can't contain {0}"), char.IsControl(c) ? "U+" + ((int)c).ToString("X4") : c.ToString());
+			if (name.EndsWith(".", StringComparison.Ordinal))
+				return L("yspFolderNamePeriod", "A folder name can't end with a period");
+			// What is left are the names Windows keeps for itself.
+			return ProjectPackagePath.TryNormalize("Assets/" + name + "/file", out _, out _)
+				? null
+				: string.Format(L("yspFolderNameReserved", "Windows doesn't allow a folder named {0}"), name);
 		}
 
 		// --- Export ---
@@ -371,21 +451,19 @@ namespace YanK
 			exportPlan = new List<ExportPlanItem>(checkedLeaves.Count);
 			error = null;
 
-			string effectiveRootName = string.IsNullOrWhiteSpace(folderCollectionRootName)
-				? "YSP_Export"
-				: folderCollectionRootName.Trim();
+			string effectiveRootName = EffectiveRootName;
 			if (settings.CollectionMode != FolderCollectionMode.KeepStructure
 				&& (effectiveRootName.IndexOf('/') >= 0 || effectiveRootName.IndexOf('\\') >= 0))
 			{
-				error = "The export root must be one folder name, not a nested path.";
+				error = L("yspExportRootNested", "The export root must be one folder name, not a nested path.");
 				return false;
 			}
 			if (settings.CollectionMode != FolderCollectionMode.KeepStructure)
 			{
-				string rootProbe = "Assets/" + effectiveRootName + "/__YSP_ROOT_VALIDATION__";
-				if (!ProjectPackagePath.TryNormalize(rootProbe, out _, out string rootError))
+				string rootProblem = RootNameProblem();
+				if (rootProblem != null)
 				{
-					error = "Invalid export root folder.\n\n" + rootError;
+					error = L("yspExportRootInvalid", "Invalid export root folder.") + "\n\n" + rootProblem;
 					return false;
 				}
 			}

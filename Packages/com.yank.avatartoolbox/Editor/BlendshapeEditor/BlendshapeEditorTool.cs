@@ -59,7 +59,7 @@ namespace YanK
 		[NonSerialized] private YanKField rendererField, rootField;
 		[NonSerialized] private Button autoButton, revertButton, keepButton, cancelButton, applyButton, exportButton;
 		[NonSerialized] private YanKTabs tabs;
-		[NonSerialized] private VisualElement work, empty;
+		[NonSerialized] private VisualElement work, empty, foot;
 		[NonSerialized] private VisualElement[] pageBlocks;
 		[NonSerialized] private bool shownEmpty;
 
@@ -154,10 +154,7 @@ namespace YanK
 
 			revertButton = YanKUI.Button(null, L("bseCancelValues", "Revert"), CancelAllToDefault, L("bseCancelValuesTip", "Gives every changed blendshape its original value back."));
 			keepButton = YanKUI.Primary(null, L("bseApplyValues", "Keep"), ApplyCurrentAsDefault, L("bseApplyValuesTip", "The values as they are now become the originals."));
-			cancelButton = YanKUI.Button(null, L("bseCancelPreview", "Cancel"), () => ChangeClip(null));
-			applyButton = YanKUI.Primary(null, L("bseApply", "Apply"), CommitImport);
-			exportButton = YanKUI.Primary(null, string.Empty, ExportAnimationClip);
-			root.Add(YanKUI.Foot(revertButton, cancelButton, YanKUI.Space(), keepButton, applyButton, exportButton));
+			root.Add(foot = YanKUI.Foot(revertButton, YanKUI.Space(), keepButton));
 		}
 
 		protected override void Built()
@@ -194,11 +191,8 @@ namespace YanK
 			empty.Q<Label>(className: "yk-empty__text").text = autoAssignRoot
 				? L("bseNoSMRAuto", "Assign a SkinnedMeshRenderer above to begin.")
 				: L("bseNoSMR", "Assign an Avatar Root and a SkinnedMeshRenderer above to begin.");
-			YanKUI.Show(revertButton, page == Page.Edit);
-			YanKUI.Show(keepButton, page == Page.Edit);
-			YanKUI.Show(cancelButton, page == Page.Import);
-			YanKUI.Show(applyButton, page == Page.Import);
-			YanKUI.Show(exportButton, page == Page.Export);
+			// Import and Export have their buttons in their own block.
+			YanKUI.Show(foot, page == Page.Edit);
 			exportModes.Set((int)exportMode);
 			RefreshImport();
 			RefreshGroups();
@@ -222,10 +216,10 @@ namespace YanK
 			foreach (var row in slotRows) row.Refresh();
 			foreach (var row in curveRows) row.Refresh();
 			RefreshCounts();
-			RefreshFoot();
+			RefreshButtons();
 		}
 
-		private void RefreshFoot()
+		private void RefreshButtons()
 		{
 			switch (page)
 			{

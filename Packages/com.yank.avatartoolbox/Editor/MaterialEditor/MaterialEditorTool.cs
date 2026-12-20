@@ -51,13 +51,12 @@ namespace YanK
 			RefreshUnsavedState();
 		}
 
+		// The list stays as it is until the user scans again.
 		private void SetIncludeInactive(bool value)
 		{
 			if (includeInactive == value) return;
 			includeInactive = value;
 			EditorPrefs.SetBool(IncludeInactivePrefKey, value);
-			Rescan();
-			RefreshUnsavedState();
 		}
 
 		private void ChangeRoot(UnityEngine.Object newRoot)

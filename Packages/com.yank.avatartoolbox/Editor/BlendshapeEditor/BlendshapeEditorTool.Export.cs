@@ -22,9 +22,10 @@ namespace YanK
 			{
 				exportMode = (ExportMode)index;
 				exportModes.Set(index);
-				RefreshFoot();
+				RefreshButtons();
 			};
-			return YanKUI.Line(exportModes);
+			exportButton = YanKUI.Primary(null, string.Empty, ExportAnimationClip);
+			return YanKUI.Box("bse-export", YanKUI.Line(exportModes), YanKUI.Line(YanKUI.Space(), exportButton));
 		}
 
 		private int CountForExport(ExportMode mode)

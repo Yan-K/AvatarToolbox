@@ -15,8 +15,8 @@ namespace YanK
 		/// <summary>MaterialEditor.uss.</summary>
 		private const string kSheet = "065270a3e0e44d14addf6b47ca34076a";
 		private const float kRow = 22f;
-		/// <summary>Below this width a row has no room for the shader or the size, nor the foot for the buttons' texts.</summary>
-		private const float kNarrow = 420f;
+		/// <summary>The lines of an entry that belong to the slot itself, from top to bottom. Those below count from 0: what uses it.</summary>
+		private const int kName = -3, kActs = -2, kUsers = -1;
 
 		/// <summary>What the list shows of a material or a texture in use.</summary>
 		private abstract class Slot
@@ -43,11 +43,10 @@ namespace YanK
 			public virtual bool CanClone => Current != null && !string.IsNullOrEmpty(AssetDatabase.GetAssetPath(Current));
 		}
 
-		/// <summary>One row: a slot, or below an open one a line for what uses it.</summary>
+		/// <summary>One row. A slot takes two of them, and below them one for each thing that uses it while it is open.</summary>
 		private readonly struct Entry
 		{
 			public readonly Slot Slot;
-			/// <summary>−1 = the slot itself.</summary>
 			public readonly int Line;
 
 			public Entry(Slot slot, int line)
@@ -63,14 +62,21 @@ namespace YanK
 
 		// Built anew by Build, so never kept over a script reload.
 		[NonSerialized] private YanKField _root, _withMaterial, _withTexture;
-		[NonSerialized] private Button _inactive, _rescan, _filter, _inspect, _clone, _reset, _replace;
+		[NonSerialized] private Button _clearRoot, _clearWith, _showAll, _rescan, _inspect, _clone, _reset, _replace;
 		[NonSerialized] private YanKTabs _tabs;
 		[NonSerialized] private VisualElement _bar, _noRoot, _noMaterials, _noTextures;
-		[NonSerialized] private Toggle _all;
+		[NonSerialized] private Toggle _inactive, _all;
 		[NonSerialized] private ToolbarSearchField _search;
-		[NonSerialized] private Label _count;
+		[NonSerialized] private Label _count, _inspecting;
 		[NonSerialized] private ListView _list;
 		[NonSerialized] private int _polls;
+		/// <summary>The one ticked last, where a range with Shift begins.</summary>
+		[NonSerialized] private Slot _lastTicked;
+		/// <summary>The row below the mouse.</summary>
+		[NonSerialized] private Row _pointed;
+		/// <summary>The window's width, and whether it is too narrow for the buttons beside "Used by …": they get a row of their own then.</summary>
+		[NonSerialized] private float _width;
+		[NonSerialized] private bool _stacked;
 
 		private IReadOnlyList<Slot> Slots => currentTab == 0 ? (IReadOnlyList<Slot>)materialSlots : textureSlots;
 		private IReadOnlyList<Slot> FilteredSlots => currentTab == 0 ? (IReadOnlyList<Slot>)GetFilteredMaterialSlots() : GetFilteredTextureSlots();
@@ -85,31 +91,32 @@ namespace YanK
 		{
 			KeepScroll();
 			YanKUI.AddSheet(root, kSheet);
-			root.RegisterCallback<GeometryChangedEvent>(e => root.EnableInClassList("yme-narrow", e.newRect.width < kNarrow));
-
-			_root = new YanKField(typeof(Object), true, L("rootObject", "GameObject or Material"), PickRoot);
-			_inactive = YanKUI.Button(null, L("includeInactive", "Inactive"), () => SetIncludeInactive(!includeInactive), L("includeInactiveTooltip", "Also what is on objects that are switched off"));
-			_rescan = YanKUI.Flat("refresh", () =>
+			root.RegisterCallback<GeometryChangedEvent>(e =>
 			{
-				// All of the textures again, not only those of the inspected materials.
-				if (currentTab == 1) inspectedMaterials.Clear();
-				Rescan();
-				RefreshUnsavedState();
-			}, L("forceScan", "Rescan"));
-			root.Add(YanKUI.Head(YanKUI.Line(_root, _inactive, _rescan)));
+				_width = e.newRect.width;
+				if (IsTooNarrow() != _stacked) RefreshList();
+			});
 
-			_tabs = new YanKTabs(("material", L("materialMode", "Materials")), ("texture", L("textureMode", "Textures")));
+			_root = new YanKField(typeof(Object), true, NoneOf(typeof(Object)), PickRoot);
+			_clearRoot = YanKUI.Flat("close", () => PickRoot(null), null, 11f);
+			var rootLabel = YanKUI.Text(L("rootObject", "Root Object"), "yme-label");
+			rootLabel.AddToClassList("yme-label--root");
+			root.Add(YanKUI.Head(YanKUI.Line(rootLabel, _root, _clearRoot)));
+
+			_tabs = new YanKTabs(("material", L("materialMode", "Material Mode")), ("texture", L("textureMode", "Texture Mode")));
 			_tabs.Picked += tab =>
 			{
 				if (tab != currentTab) OpenTab(tab);
 			};
 			root.Add(_tabs);
 
-			root.Add(Pages(BuildBar(), BuildList(), BuildNoRoot(),
-				_noMaterials = YanKUI.Empty("material", L("noMaterials", "No materials found")),
-				_noTextures = YanKUI.Empty("texture", L("noTextures", "No textures found"))));
-			root.Add(BuildFoot());
+			root.Add(Pages(BuildScan(), BuildBatch(), BuildBar(), BuildList(), BuildNoRoot(),
+				_noMaterials = YanKUI.Empty("material", L("noMaterials", "No materials found. Drop a GameObject in the Root Object field and scan again.")),
+				_noTextures = YanKUI.Empty("texture", L("noTextures", "No textures found. Drop a GameObject or Material in the Root Object field and scan again."))));
 		}
+
+		/// <summary>What Unity writes in an empty field: "None (Material)".</summary>
+		private static string NoneOf(Type type) => EditorGUIUtility.ObjectContent(null, type).text;
 
 		protected override void Built()
 		{
@@ -136,68 +143,98 @@ namespace YanK
 			list.RegisterCallback(placed);
 		}
 
+		private VisualElement BuildScan()
+		{
+			_rescan = YanKUI.Button(null, string.Empty, () =>
+			{
+				// All of the textures again, not only those of the inspected materials. The materials are scanned in both modes:
+				// else their list would still be the one from before.
+				if (currentTab == 1) inspectedMaterials.Clear();
+				Rescan();
+				RefreshUnsavedState();
+			});
+			_rescan.AddToClassList("yme-rescan");
+			_inactive = YanKUI.Check(L("includeInactive", "Include Inactive"), includeInactive, SetIncludeInactive,
+				L("includeInactiveTooltip", "Also scan what is on objects that are switched off, the next time you rescan"));
+			return YanKUI.Block(YanKUI.Line(_rescan, _inactive));
+		}
+
+		/// <summary>What is done to all that are ticked.</summary>
+		private VisualElement BuildBatch()
+		{
+			_inspect = YanKUI.Button(null, L("inspect", "Inspect"), InspectSelectedMaterials, L("inspectSelectedTooltip", "Switch to Texture Mode for selected materials"));
+			_clone = YanKUI.Button(null, L("clone", "Clone"), () =>
+			{
+				if (currentTab == 0) ConfirmBatchCloneMaterials();
+				else ConfirmBatchCloneTextures();
+			}, L("cloneSelectedTooltip", "Clone selected items as new assets"));
+			_replace = YanKUI.Button(null, L("replace", "Replace"), () =>
+			{
+				if (currentTab == 0) ConfirmBatchReplaceMaterials();
+				else ConfirmBatchReplaceTextures();
+			}, L("replaceSelectedTooltip", "Replace selected items with the batch target"));
+			_replace.AddToClassList("yme-replace");
+			_reset = YanKUI.Button(null, L("reset", "Reset"), () =>
+			{
+				if (currentTab == 0) ConfirmBatchResetMaterials();
+				else ConfirmBatchResetTextures();
+			}, L("resetSelectedTooltip", "Reset selected items to their originals"));
+
+			_withMaterial = new YanKField(typeof(Material), false, NoneOf(typeof(Material)), picked =>
+			{
+				batchReplaceMaterial = picked as Material;
+				RefreshFrame();
+			});
+			_withTexture = new YanKField(typeof(Texture), false, NoneOf(typeof(Texture)), picked =>
+			{
+				batchReplaceTexture = picked as Texture;
+				RefreshFrame();
+			});
+			_clearWith = YanKUI.Flat("close", () =>
+			{
+				if (currentTab == 0) batchReplaceMaterial = null;
+				else batchReplaceTexture = null;
+				RefreshFrame();
+			}, null, 11f);
+
+			var acts = YanKUI.Line(Named(L("batchActions", "Batch Actions")), YanKUI.Box("yme-batch", _inspect, _clone, _replace, _reset));
+			acts.AddToClassList("yk-line--wrap");
+			acts.AddToClassList("yme-wrap");
+			return YanKUI.Block(acts, YanKUI.Line(Named(L("batchReplace", "Batch Replace")), _withMaterial, _withTexture, _clearWith));
+		}
+
+		/// <summary>Before a control, all of one width.</summary>
+		private static Label Named(string text)
+		{
+			var label = YanKUI.Text(text, "yme-label");
+			label.AddToClassList("yme-label--column");
+			return label;
+		}
+
 		private VisualElement BuildBar()
 		{
-			_all = YanKUI.Check(null, false, TickAll, L("selectAll", "Select All"));
 			_search = YanKUI.Search(SearchFilter, Search);
-			_count = YanKUI.Text(null, "yme-count");
+			_all = YanKUI.Check(L("selectAll", "Select All"), false, TickAll);
+			_count = YanKUI.Text(null, "yme-status__text");
 			_count.AddToClassList("yk-dim");
-			_filter = YanKUI.Button(null, string.Empty, ShowAllTextures);
-			_filter.AddToClassList("yk-chip");
-			_filter.AddToClassList("yme-filter");
-			_filter.AddToClassList("yk-on");
-			var close = new YanKIcon("close", 9f);
-			close.AddToClassList("yk-button__arrow");
-			_filter.Add(close);
-			return _bar = YanKUI.Box("yme-bar", YanKUI.Line(_all, _search, _count, _filter));
+			_inspecting = YanKUI.Text(null, "yme-status__text");
+			_showAll = YanKUI.Flat("close", ShowAllTextures, null, 11f);
+			var status = YanKUI.Line(_all, YanKUI.Box("yme-status", _count, _inspecting, _showAll));
+			status.AddToClassList("yk-line--wrap");
+			status.AddToClassList("yme-wrap");
+			return _bar = YanKUI.Box("yme-bar", YanKUI.Line(_search), status);
 		}
 
 		private VisualElement BuildList() => _list = YanKUI.List(_entries, kRow, () => new Row(this), (row, i) => ((Row)row).Set(i));
 
 		private VisualElement BuildNoRoot()
 		{
-			_noRoot = YanKUI.Empty("material", L("noRootObject", "Drop a GameObject or Material here"));
+			_noRoot = YanKUI.Empty("material", L("noRootObject", "Drop a GameObject or Material in the Root Object field above to begin."));
 			YanKUI.OnDrop(_noRoot, () => Dragged() != null, () => ChangeRoot(Dragged()));
 			return _noRoot;
 		}
 
 		private static Object Dragged() => Array.Find(DragAndDrop.objectReferences, o => o is GameObject || o is Material);
-
-		private VisualElement BuildFoot()
-		{
-			_inspect = YanKUI.Button("search", L("inspect", "Inspect"), InspectSelectedMaterials, L("inspectSelectedTooltip", "Show only the textures of the selected materials"));
-			_clone = YanKUI.Button("copy", L("clone", "Clone"), () =>
-			{
-				if (currentTab == 0) ConfirmBatchCloneMaterials();
-				else ConfirmBatchCloneTextures();
-			}, L("cloneSelectedTooltip", "Clone selected items as new assets"));
-			_reset = YanKUI.Button("reset", L("reset", "Reset"), () =>
-			{
-				if (currentTab == 0) ConfirmBatchResetMaterials();
-				else ConfirmBatchResetTextures();
-			}, L("resetSelectedTooltip", "Reset selected items to their originals"));
-			foreach (var button in new[] { _inspect, _clone, _reset }) button.AddToClassList("yme-short");
-
-			string none = L("batchReplace", "Replace with…");
-			_withMaterial = new YanKField(typeof(Material), false, none, picked =>
-			{
-				batchReplaceMaterial = picked as Material;
-				RefreshFrame();
-			});
-			_withTexture = new YanKField(typeof(Texture), false, none, picked =>
-			{
-				batchReplaceTexture = picked as Texture;
-				RefreshFrame();
-			});
-			_withMaterial.AddToClassList("yme-with");
-			_withTexture.AddToClassList("yme-with");
-			_replace = YanKUI.Primary(null, L("replace", "Replace"), () =>
-			{
-				if (currentTab == 0) ConfirmBatchReplaceMaterials();
-				else ConfirmBatchReplaceTextures();
-			}, L("replaceSelectedTooltip", "Replace selected items with the chosen one"));
-			return YanKUI.Foot(_inspect, _clone, _reset, YanKUI.Space(), _withMaterial, _withTexture, _replace);
-		}
 
 		// ── What the user does ──
 
@@ -213,11 +250,7 @@ namespace YanK
 			KeepScroll();
 			currentTab = tab;
 			if (tab == 1) ScanTextures();
-			else if (inspectedMaterials.Count > 0)
-			{
-				inspectedMaterials.Clear();
-				texturesScanned = false;
-			}
+			else inspectedMaterials.Clear();
 			RefreshList();
 			ReturnScroll();
 		}
@@ -240,13 +273,19 @@ namespace YanK
 		private void TickAll(bool on)
 		{
 			foreach (var slot in Slots) slot.selected = on;
+			if (!on) _lastTicked = null;
 			Refresh();
 		}
 
-		private void Tick(Slot slot, bool on)
+		/// <param name="range">Also all that show between this one and the one ticked last.</param>
+		private void Tick(Slot slot, bool on, bool range)
 		{
+			int from = range && _lastTicked != null ? _entries.FindIndex(e => e.Slot == _lastTicked) : -1, to = _entries.FindIndex(e => e.Slot == slot);
 			slot.selected = on;
-			RefreshFrame();
+			if (from >= 0)
+				for (int i = Mathf.Min(from, to); i <= Mathf.Max(from, to); i++) _entries[i].Slot.selected = on;
+			_lastTicked = slot;
+			Refresh();
 		}
 
 		private void Open(Slot slot)
@@ -296,12 +335,15 @@ namespace YanK
 		private void RefreshList()
 		{
 			if (_list == null) return;
+			_stacked = IsTooNarrow();
 			_entries.Clear();
 			if (rootObject != null)
 			{
 				foreach (var slot in FilteredSlots)
 				{
-					_entries.Add(new Entry(slot, -1));
+					_entries.Add(new Entry(slot, kName));
+					if (_stacked) _entries.Add(new Entry(slot, kActs));
+					_entries.Add(new Entry(slot, kUsers));
 					if (!slot.foldout) continue;
 					for (int i = 0; i < slot.LineCount; i++) _entries.Add(new Entry(slot, i));
 				}
@@ -309,7 +351,35 @@ namespace YanK
 			// An empty list says so in English.
 			YanKUI.Show(_list, _entries.Count > 0);
 			_list.RefreshItems();
+			LightPointed();
 			RefreshFrame();
+		}
+
+		/// <summary>Whether "Used by …" and the buttons behind it are wider than the window, in this language.</summary>
+		private bool IsTooNarrow()
+		{
+			if (!(_width > 1f)) return _stacked;
+			float Wide(string text) => _count.MeasureTextSize(text, 0f, VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined).x;
+			// Around the texts: the row's edges, the arrow and a scroll bar; then of each button its frame and gap. As in the style sheet.
+			float wide = 62f, widest = 0f;
+			foreach (string act in currentTab == 0 ? new[] { L("inspect", "Inspect"), L("clone", "Clone"), L("reset", "Reset") } : new[] { L("clone", "Clone"), L("reset", "Reset") })
+				wide += Wide(act) + 18f;
+			foreach (string users in Slots.Select(s => s.UsedBy).Distinct()) widest = Mathf.Max(widest, Wide(users));
+			return wide + widest > _width;
+		}
+
+		/// <summary>A slot's rows light up together.</summary>
+		private void LightPointed()
+		{
+			var slot = _pointed?.Pointed;
+			_list.Query<Row>().ForEach(row => row.EnableInClassList("yme-item--pointed", slot != null && row.Pointed == slot));
+		}
+
+		private void Point(Row row, bool on)
+		{
+			if (on) _pointed = row;
+			else if (_pointed == row) _pointed = null;
+			LightPointed();
 		}
 
 		/// <summary>After a replace: with a search, other rows can match now.</summary>
@@ -336,12 +406,12 @@ namespace YanK
 			int all = has ? slots.Count : 0, ticked = has ? slots.Count(s => s.selected) : 0;
 
 			_root.SetValueWithoutNotify(has ? rootObject : null);
-			YanKUI.SetOn(_inactive, includeInactive);
-			_rescan.SetEnabled(has);
-			_tabs.SetEnabled(has);
+			YanKUI.Show(_clearRoot, has);
 			_tabs.Set(currentTab);
-			SetTab(0, L("materialMode", "Materials"), has ? materialSlots.Count : -1);
-			SetTab(1, L("textureMode", "Textures"), has && texturesScanned ? textureSlots.Count : -1);
+			YanKUI.SetText(_rescan, materials ? L("forceScan", "Rescan Materials") : L("rescanTextures", "Rescan Textures"));
+			_rescan.tooltip = materials ? L("forceScanTooltip", "Scan the root object hierarchy for materials") : L("rescanTexturesTooltip", "Scan the root object hierarchy for textures");
+			_rescan.SetEnabled(has);
+			_inactive.SetValueWithoutNotify(includeInactive);
 
 			bool searches = !string.IsNullOrEmpty(SearchFilter);
 			YanKUI.Show(_bar, has && (all > 0 || IsInspecting));
@@ -349,19 +419,18 @@ namespace YanK
 			_all.SetValueWithoutNotify(all > 0 && ticked == all);
 			_all.showMixedValue = ticked > 0 && ticked < all;
 			if (_search.value != SearchFilter) _search.SetValueWithoutNotify(SearchFilter);
-			YanKUI.Show(_count, searches);
-			if (searches)
-			{
-				int shown = _entries.Count(e => e.Line < 0);
-				_count.text = shown + "/" + all;
-				_count.tooltip = string.Format(L("filterStatus", "{0} of {1} shown"), shown, all);
-			}
-			YanKUI.Show(_filter, IsInspecting);
+			_count.text = searches ? string.Format(L("filterStatus", "{0} of {1} shown"), _entries.Count(e => e.Line == kName), all)
+				: string.Format(materials ? L("materialsInUse", "{0} Materials in Use") : L("texturesInUse", "{0} Textures in Use"), all);
+			// A search hides neither that only some materials are inspected nor the way back.
+			YanKUI.Show(_count, searches || !IsInspecting);
+			YanKUI.Show(_inspecting, IsInspecting);
+			YanKUI.Show(_showAll, IsInspecting);
 			if (IsInspecting)
 			{
 				var names = inspectedMaterials.Where(m => m != null).Select(m => m.name).ToArray();
-				YanKUI.SetText(_filter, names.Length == 1 ? names[0] : string.Format(L("inspecting", "{0} Materials"), names.Length));
-				_filter.tooltip = L("inspectingTooltip", "Only the textures of these materials. Click to show all.") + "\n" + string.Join("\n", names);
+				_inspecting.text = string.Format(L("inspecting", "Inspecting {0} material(s)"), names.Length);
+				_inspecting.tooltip = string.Join("\n", names);
+				_showAll.tooltip = L("inspectingTooltip", "Show all textures again");
 			}
 
 			YanKUI.Show(_noRoot, !has);
@@ -376,12 +445,11 @@ namespace YanK
 			YanKUI.Show(_withTexture, !materials);
 			_withMaterial.SetValueWithoutNotify(batchReplaceMaterial);
 			_withTexture.SetValueWithoutNotify(batchReplaceTexture);
-			_replace.SetEnabled(ticked > 0 && (materials ? batchReplaceMaterial != null : batchReplaceTexture != null));
+			bool with = materials ? batchReplaceMaterial != null : batchReplaceTexture != null;
+			YanKUI.Show(_clearWith, with);
+			_replace.SetEnabled(ticked > 0 && with);
 			YanKUI.SetText(_replace, L("replace", "Replace") + (ticked > 0 ? " " + ticked : string.Empty));
 		}
-
-		/// <param name="count">−1 = not known.</param>
-		private void SetTab(int index, string text, int count) => YanKUI.SetText(_tabs.At(index), count >= 0 ? text + " " + count : text);
 
 		private void KeepScroll()
 		{
@@ -400,7 +468,7 @@ namespace YanK
 		private sealed class Row : VisualElement
 		{
 			private readonly MaterialEditorTool _tool;
-			private readonly VisualElement _slotPart, _linePart;
+			private readonly VisualElement _namePart, _usersPart, _acts, _linePart;
 			private readonly Toggle _check;
 			private readonly YanKField _field;
 			private readonly Label _info, _property;
@@ -409,16 +477,23 @@ namespace YanK
 			private int _index = -1;
 			/// <summary>Whom the field was last used for. Unity's picker stays open while the list scrolls, and this row may show another by then.</summary>
 			private Slot _held;
+			/// <summary>Shift was held when the box was pressed.</summary>
+			private bool _shift;
 
 			public Row(MaterialEditorTool tool)
 			{
 				_tool = tool;
 				AddToClassList("yk-item");
 
+				RegisterCallback<PointerEnterEvent>(_ => _tool.Point(this, true));
+				RegisterCallback<PointerLeaveEvent>(_ => _tool.Point(this, false));
+
 				_check = YanKUI.Check(null, false, on =>
 				{
-					if (Shown is Slot slot) _tool.Tick(slot, on);
+					if (Shown is Slot slot) _tool.Tick(slot, on, _shift);
 				});
+				_check.RegisterCallback<PointerDownEvent>(e => _shift = e.shiftKey, TrickleDown.TrickleDown);
+				_check.RegisterCallback<KeyDownEvent>(_ => _shift = false, TrickleDown.TrickleDown);
 				_field = new YanKField(typeof(Material), false, L("ymeMissing", "Missing"), picked =>
 				{
 					var slot = _held ?? Shown;
@@ -431,16 +506,18 @@ namespace YanK
 				_field.RegisterCallback<DragPerformEvent>(_ => _held = Shown, TrickleDown.TrickleDown);
 				_info = YanKUI.Text(null, "yme-info");
 				_info.AddToClassList("yk-dim");
+				Add(_namePart = YanKUI.Box("yme-part", _check, _field, _info));
+
 				_users = YanKUI.Button("right", string.Empty, () =>
 				{
 					if (Shown is Slot slot) _tool.Open(slot);
 				}, null, 9f);
 				_users.AddToClassList("yk-button--flat");
 				_users.AddToClassList("yme-users");
-				_inspect = Act("search", _tool.InspectSlot, L("inspectTooltip", "Inspect: only this material's textures"));
-				_clone = Act("copy", _tool.CloneSlot, L("cloneTooltip", "Clone: a new asset that takes this one's place"));
-				_reset = Act("reset", _tool.ResetSlot, null);
-				Add(_slotPart = YanKUI.Box("yme-part", _check, _field, _info, _users, _inspect, _clone, _reset));
+				_inspect = Act(L("inspect", "Inspect"), _tool.InspectSlot, L("inspectTooltip", "Show only this material's textures"));
+				_clone = Act(L("clone", "Clone"), _tool.CloneSlot, L("cloneTooltip", "Make a new asset that takes this one's place"));
+				_reset = Act(L("reset", "Reset"), _tool.ResetSlot, null);
+				Add(_usersPart = YanKUI.Box("yme-part", _users, _acts = YanKUI.Box("yme-acts", _inspect, _clone, _reset)));
 
 				_user = new YanKObject();
 				_property = YanKUI.Text(null, "yme-property");
@@ -451,7 +528,10 @@ namespace YanK
 
 			private Slot Shown => _index >= 0 && _index < _tool._entries.Count && _tool._entries[_index].Line < 0 ? _tool._entries[_index].Slot : null;
 
-			private Button Act(string icon, Action<Slot> act, string tip) => YanKUI.Flat(icon, () =>
+			/// <summary>The slot that lights up with this row; not one the list keeps for later.</summary>
+			public Slot Pointed => resolvedStyle.display != DisplayStyle.None ? Shown : null;
+
+			private Button Act(string text, Action<Slot> act, string tip) => YanKUI.Button(null, text, () =>
 			{
 				if (Shown is Slot slot) act(slot);
 			}, tip);
@@ -469,8 +549,14 @@ namespace YanK
 				var entry = _tool._entries[_index];
 				var slot = entry.Slot;
 				bool isSlot = entry.Line < 0;
-				YanKUI.Show(_slotPart, isSlot);
+				YanKUI.Show(_namePart, entry.Line == kName);
+				YanKUI.Show(_usersPart, entry.Line == kActs || entry.Line == kUsers);
+				YanKUI.Show(_users, entry.Line == kUsers);
+				YanKUI.Show(_acts, entry.Line == (_tool._stacked ? kActs : kUsers));
 				YanKUI.Show(_linePart, !isSlot);
+				EnableInClassList("yme-item--name", entry.Line == kName);
+				EnableInClassList("yme-item--users", entry.Line == kUsers);
+				EnableInClassList("yme-item--end", _index + 1 == _tool._entries.Count || _tool._entries[_index + 1].Line == kName);
 				EnableInClassList("yk-item--edited", isSlot && slot.IsEdited);
 				if (!isSlot)
 				{
@@ -489,9 +575,8 @@ namespace YanK
 				_field.tooltip = NameOf(current);
 				_info.text = _info.tooltip = slot.Info;
 				_info.EnableInClassList("yme-info--size", !isMaterial);
-				YanKUI.SetText(_users, slot.UserCount.ToString());
+				YanKUI.SetText(_users, slot.UsedBy);
 				_users.EnableInClassList("yme-users--open", slot.foldout);
-				_users.tooltip = slot.UsedBy;
 				_users.SetEnabled(slot.LineCount > 0);
 				YanKUI.Show(_inspect, isMaterial);
 				_inspect.SetEnabled(current != null);
