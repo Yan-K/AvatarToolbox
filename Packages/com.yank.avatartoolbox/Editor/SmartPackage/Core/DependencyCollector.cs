@@ -9,6 +9,8 @@ namespace YanK
 		public struct CollectResult
 		{
 			public string[] AssetPaths;
+			/// <summary>The GUID of each of the asset paths.</summary>
+			public Dictionary<string, string> AssetGuids;
 			public string[] MissingDependencies;
 		}
 
@@ -47,7 +49,7 @@ namespace YanK
 				? AssetDatabase.GetDependencies(seedArray, true)
 				: seedArray;
 
-			HashSet<string> resolved = new HashSet<string>();
+			Dictionary<string, string> resolved = new Dictionary<string, string>();
 			List<string> missing = new List<string>();
 
 			foreach (string d in candidates)
@@ -67,15 +69,16 @@ namespace YanK
 					continue;
 				}
 
-				resolved.Add(dep);
+				resolved[dep] = guid;
 			}
 
-			string[] sortedPaths = resolved.ToArray();
+			string[] sortedPaths = resolved.Keys.ToArray();
 			System.Array.Sort(sortedPaths, System.StringComparer.Ordinal);
 
 			return new CollectResult
 			{
 				AssetPaths = sortedPaths,
+				AssetGuids = resolved,
 				MissingDependencies = missing.ToArray()
 			};
 		}
