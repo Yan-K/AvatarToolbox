@@ -1,19 +1,69 @@
 /* What only Scene Controller has; the rest is in YanKUI.uss, loaded before this. Never give var() a fallback, see there. */
 
-/* The switch that is a block's title. */
-.ysc-check {
+/* ── The four parts: a bar with the name, and blocks with a thin line above each ── */
+
+.ysc-fold {
+    padding: 0;
+}
+
+.ysc-fold > .yk-title {
+    height: 24px;
+    padding: 0 8px;
+    background-color: var(--yk-panel);
+}
+
+.ysc-fold .yk-fold__opener,
+.ysc-fold .yk-fold__opener:hover,
+.ysc-fold .yk-fold__opener:active {
+    border-radius: 0;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.ysc-fold > .yk-title:hover {
+    background-color: rgba(128, 128, 128, 0.35);
+}
+
+.ysc-fold .yk-block {
+    padding: 5px 8px 6px 8px;
+    border-bottom-width: 0;
+    border-top-width: 1px;
+    border-top-color: var(--yk-border);
+}
+
+/* ── Names ── */
+
+.ysc-head__name {
+    flex-shrink: 0;
+    width: 66px;
+    margin: 0;
+    padding: 0;
     -unity-font-style: bold;
 }
 
-/* Beside it, at the end of the title. */
-.ysc-mode {
-    flex-shrink: 0;
-    width: 132px;
-    height: 18px;
-    margin: 0;
+.yk-line > .ysc-head__name {
+    margin-left: 4px;
 }
 
-/* A button that takes the room in its line, with its text on the left: a camera, or what opens a list. */
+/* The names are longer here than in the other tools, and some languages need two lines. */
+.ysc .yk-row__label {
+    width: 146px;
+    white-space: normal;
+    overflow: visible;
+}
+
+/* ── Rows ── */
+
+.ysc-choice {
+    flex-wrap: wrap;
+    margin: 3px 0;
+}
+
+/* Six of them have to fit into 320 px. */
+.ysc-bones .yk-segment > .yk-button {
+    padding: 0 1px;
+}
+
+/* A button that takes the room in its line, with its text on the left: what opens a list. */
 .ysc-wide {
     flex-grow: 1;
     flex-shrink: 1;
@@ -29,35 +79,166 @@
     -unity-text-align: middle-left;
 }
 
+.yk-row > .yk-button {
+    margin-left: 4px;
+}
+
+.yk-row > .ysc-wide {
+    margin-left: 0;
+}
+
 .ysc-name {
+    height: 21px;
+}
+
+/* The buttons stand at the end of the line; on a line of their own it is the same end. */
+.ysc-wrap {
+    flex-direction: row;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.ysc-wrap > .yk-row {
+    flex-grow: 1000;
+    flex-shrink: 1;
+    flex-basis: 320px;
+    margin-top: 4px;
+}
+
+.ysc-wrap--name > .yk-row {
+    flex-basis: 240px;
+}
+
+/* In a narrow window the name goes above, so that the one in use can still be read. Not by a label that shrinks: 2022.3 leaves
+   it as wide as it is, or makes the row wider than the window. */
+.ysc-lists > .yk-row,
+.ysc-cubemap {
+    flex-wrap: wrap;
+}
+
+.ysc-lists .ysc-wide {
+    min-width: 160px;
+}
+
+.ysc-cubemap > .ysc-pair {
+    flex-direction: row;
+    min-width: 190px;
+}
+
+.ysc-pair > .yk-button {
+    margin-left: 4px;
+}
+
+.ysc-pair > .ysc-wide {
+    margin-left: 0;
+}
+
+.ysc-wrap__buttons {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 0;
+    justify-content: flex-end;
+    margin-top: 4px;
+}
+
+.ysc-wrap__buttons > .yk-button {
+    margin-left: 4px;
+}
+
+/* In the place of a name: a point light's number and colour. */
+.ysc-light {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    width: 146px;
+    margin-right: 4px;
+}
+
+.ysc-number {
+    flex-shrink: 0;
+    width: 28px;
+    margin: 0;
+    padding: 0;
+}
+
+.ysc-color {
     flex-grow: 1;
     flex-shrink: 1;
     flex-basis: 0;
     min-width: 0;
-    height: 21px;
-    margin: 0 0 0 4px;
+    height: 18px;
+    margin: 0;
 }
 
-/* As wide as the names of the rows below it. */
-.ysc-color {
+/* The switch that is a block's title. */
+.ysc-check {
+    -unity-font-style: bold;
+}
+
+/* Beside it, at the end of the title. */
+.ysc-mode {
     flex-shrink: 0;
-    width: 112px;
+    width: 132px;
     height: 18px;
-    margin: 0 4px 0 0;
+    margin: 0;
 }
 
 /* Buttons are as high as a row: they need some air above and below. */
 .ysc-spaced {
-    margin: 4px 0 3px 0;
-}
-
-.ysc-above {
+    margin-top: 4px;
     margin-bottom: 3px;
 }
 
+.ysc-above {
+    margin-bottom: 4px;
+}
+
+.ysc-enable {
+    height: 28px;
+}
+
+/* ── What can be removed ── */
+
+.ysc-remove {
+    margin: 4px 0 2px 0;
+    padding: 5px 8px 6px 8px;
+    border-width: 1px;
+    border-color: var(--yk-border);
+    background-color: rgba(0, 0, 0, 0.1);
+}
+
+.ysc-remove .yk-check {
+    flex-shrink: 1;
+    min-height: 20px;
+    margin: 0;
+}
+
+.ysc-remove .yk-check .unity-toggle__input,
+.ysc-remove .yk-check .unity-toggle__text {
+    flex-shrink: 1;
+    min-width: 0;
+    white-space: normal;
+}
+
+/* ── Explanations ── */
+
 .ysc-note {
-    margin: 2px 0 4px 0;
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    margin: 4px 0;
+    padding: 4px 6px;
+    background-color: rgba(128, 128, 128, 0.15);
+}
+
+.ysc-note > .yk-icon {
+    margin-right: 6px;
+}
+
+.ysc-note__text {
+    flex-shrink: 1;
+    margin: 0;
     padding: 0;
     white-space: normal;
-    opacity: 0.6;
 }

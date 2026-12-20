@@ -5,44 +5,72 @@ using UnityEngine.UIElements;
 
 namespace YanK
 {
-	/// <summary>The Scene page, and switching the scene settings on and off, which the Lights page needs too.</summary>
+	/// <summary>The Scene part: its settings on and off, dark and light, sky, fog and floor. Lights and post processing have their own files.</summary>
 	public partial class SceneControllerEditor
 	{
-		private VisualElement BuildScene()
+		private VisualElement[] BuildScene()
+		{
+			var enable = YanKUI.Primary(null, L("scEnableScene", "Enable Scene Settings"), TurnOnSceneSettings);
+			enable.AddToClassList("ysc-enable");
+			var off = YanKUI.Block(
+				Note(L("scSceneDisabledHint", "Scene settings are disabled. Click Enable to apply the recommended defaults: a gray skybox, linear fog, a directional light, a debug floor, and Basic post-processing. A snapshot is saved so you can revert the changes.")),
+				enable);
+			var on = new VisualElement();
+			Follow(() => sc.sceneSettingsEnabled, enabled =>
+			{
+				YanKUI.Show(off, !enabled);
+				YanKUI.Show(on, enabled);
+			});
+			While(() => sc.sceneSettingsEnabled, () => AddAll(on, new[]
+			{
+				BuildSceneHead(), BuildSky(), BuildFog(), BuildFloor(), BuildDirectionalLight(), BuildPointLights(), BuildReflectionProbe(), BuildPostProcessing(),
+			}));
+			return new[] { off, on };
+		}
+
+		private VisualElement BuildSceneHead()
 		{
 			var shade = new YanKChoice(L("scSceneDark", "Dark"), L("scSceneLight", "Light"));
 			shade.Picked += SetShade;
 			Follow(CurrentShade, shade.Set);
+			return YanKUI.Block(YanKUI.Title(L("scSceneEnabled", "Scene Settings Enabled"), YanKUI.Button(null, L("scDisableScene", "Disable"), TurnOffSceneSettings)), YanKUI.Line(shade));
+		}
 
-			// ── Sky ──
-			var skyColor = YanKUI.Row(L("scColor", "Color"), Paint("Change Skybox Color", () => sc.skyboxColor, c =>
+		private VisualElement BuildSky() => Section("Toggle Skybox", L("scSkybox", "Skybox"), () => sc.skyboxEnabled, on =>
+		{
+			sc.skyboxEnabled = on;
+			if (on) sc.ApplySkybox();
+		}, () =>
+		{
+			var kinds = ChoiceRow(L("scSkybox", "Skybox"), Choose("Change Skybox Kind", () => (int)sc.skyboxKind, i =>
+			{
+				sc.skyboxKind = (SkyboxKind)i;
+				sc.ApplySkybox();
+			}, L("scColor", "Color"), L("scSkyProcedural", "Procedural"), L("scSkyCustom", "Custom")));
+			var color = YanKUI.Row(L("scColor", "Color"), Paint("Change Skybox Color", () => sc.skyboxColor, c =>
 			{
 				sc.skyboxColor = c;
 				sc.ApplySkybox();
 			}));
-			var skyMaterial = YanKUI.Line(Hold("Change Skybox Material", L("scSkyboxCustomMat", "Skybox Material"), false, () => sc.skyboxCustomMaterial, m =>
+			var material = YanKUI.Row(L("scSkyboxCustomMat", "Skybox Material"), Hold("Change Skybox Material", false, () => sc.skyboxCustomMaterial, m =>
 			{
 				sc.skyboxCustomMaterial = m;
 				sc.ApplySkybox();
 			}));
 			Follow(() => sc.skyboxKind, kind =>
 			{
-				YanKUI.Show(skyColor, kind == SkyboxKind.Color);
-				YanKUI.Show(skyMaterial, kind == SkyboxKind.Custom);
+				YanKUI.Show(color, kind == SkyboxKind.Color);
+				YanKUI.Show(material, kind == SkyboxKind.Custom);
 			});
-			var sky = Section("Toggle Skybox", L("scSkybox", "Skybox"), () => sc.skyboxEnabled, on =>
-				{
-					sc.skyboxEnabled = on;
-					if (on) sc.ApplySkybox();
-				},
-				Choices(Choose("Change Skybox Kind", () => (int)sc.skyboxKind, i =>
-				{
-					sc.skyboxKind = (SkyboxKind)i;
-					sc.ApplySkybox();
-				}, L("scColor", "Color"), L("scSkyProcedural", "Procedural"), L("scSkyCustom", "Custom"))),
-				skyColor, skyMaterial);
+			return new[] { kinds, color, material };
+		});
 
-			// ── Fog ──
+		private VisualElement BuildFog() => Section("Toggle Fog", L("scFog", "Fog"), () => sc.fogEnabled, on =>
+		{
+			sc.fogEnabled = on;
+			RenderSettings.fog = on;
+		}, () =>
+		{
 			var start = Slide("Fog Settings", L("scFogStart", "Start"), 0f, 100f, 8f, () => sc.fogLinearStart, v => sc.fogLinearStart = v, free: true);
 			var end = Slide("Fog Settings", L("scFogEnd", "End"), 0f, 100f, 30f, () => sc.fogLinearEnd, v => sc.fogLinearEnd = v, free: true);
 			var density = Slide("Fog Settings", L("scFogDensity", "Density"), 0f, 1f, 0.01f, () => sc.fogDensity, v => sc.fogDensity = v, 3);
@@ -52,58 +80,34 @@ namespace YanK
 				YanKUI.Show(end, linear);
 				YanKUI.Show(density, !linear);
 			});
-			var fog = Section("Toggle Fog", L("scFog", "Fog"), () => sc.fogEnabled, on =>
-				{
-					sc.fogEnabled = on;
-					RenderSettings.fog = on;
-				},
-				// Unity counts the modes from 1.
-				Choices(Choose("Fog Settings", () => (int)sc.fogMode - 1, i => sc.fogMode = (FogMode)(i + 1),
-					L("scFogLinear", "Linear"), L("scFogExp", "Exponential"), L("scFogExp2", "Exponential²"))),
-				YanKUI.Row(L("scColor", "Color"), Paint("Fog Settings", () => sc.fogColor, c => sc.fogColor = c)),
-				start, end, density);
-
-			// ── Floor ──
-			var floor = Section("Toggle Debug Floor", L("scDebugFloor", "Floor"), () => sc.debugFloorEnabled, on =>
-				{
-					sc.debugFloorEnabled = on;
-					if (on) SceneControllerRig.EnsureDebugFloor(sc);
-					else SceneControllerRig.DestroyDebugFloor(sc);
-				},
-				YanKUI.Row(L("scFloorBase", "Base Color"), Paint("Debug Floor Colors", () => sc.debugFloorBaseColor, c =>
-				{
-					sc.debugFloorBaseColor = c;
-					SceneControllerRig.ApplyDebugFloorColors(sc);
-				})),
-				YanKUI.Row(L("scFloorLine", "Line Color"), Paint("Debug Floor Colors", () => sc.debugFloorLineColor, c =>
-				{
-					sc.debugFloorLineColor = c;
-					SceneControllerRig.ApplyDebugFloorColors(sc);
-				})));
-
-			return Gated("texture", Scroll(YanKUI.Block(YanKUI.Line(shade)), sky, fog, floor, BuildPostProcessing()));
-		}
-
-		private static VisualElement Choices(YanKChoice choice)
-		{
-			var line = YanKUI.Line(choice);
-			line.AddToClassList("ysc-above");
-			return line;
-		}
-
-		/// <summary>A page that only has something on it while the scene settings are on.</summary>
-		private VisualElement Gated(string icon, VisualElement page)
-		{
-			var off = YanKUI.Empty(icon, L("scSceneOff", "The scene uses its own sky, fog and lights."),
-				YanKUI.Primary(null, L("scEnableScene", "Enable Scene Settings"), TurnOnSceneSettings,
-					L("scSceneDisabledHint", "Scene settings are disabled. Click Enable to apply the recommended defaults: a gray skybox, linear fog, a directional light, a debug floor, and Basic post-processing. A snapshot is saved so you can revert the changes.")));
-			Follow(() => sc.sceneSettingsEnabled, on =>
+			return new[]
 			{
-				YanKUI.Show(off, !on);
-				YanKUI.Show(page, on);
-			});
-			return YanKUI.Box("yk-page", off, page);
-		}
+				YanKUI.Row(L("scFogColor", "Fog Color"), Paint("Fog Settings", () => sc.fogColor, c => sc.fogColor = c)),
+				// Unity counts the modes from 1.
+				ChoiceRow(L("scFogMode", "Mode"), Choose("Fog Settings", () => (int)sc.fogMode - 1, i => sc.fogMode = (FogMode)(i + 1),
+					L("scFogLinear", "Linear"), L("scFogExp", "Exponential"), L("scFogExp2", "Exponential²"))),
+				start, end, density,
+			};
+		});
+
+		private VisualElement BuildFloor() => Section("Toggle Debug Floor", L("scDebugFloor", "Debug Floor (100m × 100m)"), () => sc.debugFloorEnabled, on =>
+		{
+			sc.debugFloorEnabled = on;
+			if (on) SceneControllerRig.EnsureDebugFloor(sc);
+			else SceneControllerRig.DestroyDebugFloor(sc);
+		}, () => new[]
+		{
+			YanKUI.Row(L("scFloorBase", "Base Color"), Paint("Debug Floor Colors", () => sc.debugFloorBaseColor, c =>
+			{
+				sc.debugFloorBaseColor = c;
+				SceneControllerRig.ApplyDebugFloorColors(sc);
+			})),
+			YanKUI.Row(L("scFloorLine", "Line Color"), Paint("Debug Floor Colors", () => sc.debugFloorLineColor, c =>
+			{
+				sc.debugFloorLineColor = c;
+				SceneControllerRig.ApplyDebugFloorColors(sc);
+			})),
+		});
 
 		// ── Dark and light ──
 

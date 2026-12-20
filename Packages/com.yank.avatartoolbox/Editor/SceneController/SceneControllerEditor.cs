@@ -8,24 +8,29 @@ using Object = UnityEngine.Object;
 namespace YanK
 {
 	/// <summary>
-	/// The Yan-K Scene Controller's window: what its head and pages show belongs to one SceneController in the open scenes.
-	/// This part is the frame and what keeps it, the avatar and the cameras up to date; the pages are in the other parts.
+	/// The Yan-K Scene Controller's window: all it shows belongs to one SceneController in the open scenes. One page with four
+	/// parts that open and close: Avatar, Play Mode Input, Camera, Scene. They are in the other files; this one is the frame, and
+	/// what keeps it, the avatar and the cameras up to date.
 	/// </summary>
 	public partial class SceneControllerEditor : YanKWindow
 	{
 		private const string kSheet = "e434df9eea73435ca1a0b4927f65f31b";
-		private const int kAvatar = 0, kCamera = 1, kScene = 2, kLights = 3, kPages = 4;
 
 		[SerializeField] private SceneController sc;
 		[SerializeField] private string _scScenePath;   // fallback id used to re-find across play mode
 		[SerializeField] private bool _autoRef = true;  // auto-reference avatar when none is assigned
-		[SerializeField] private int _tab;
+
+		// Which parts are open and how far down the page is, until the window is closed.
+		private bool _avatarFoldout = true;
+		private bool _inputFoldout;
+		private bool _cameraFoldout = true;
+		private bool _sceneFoldout = true;
+		private float _scroll;
 
 		[NonSerialized] private YanKField _controllerField, _avatarField;
-		[NonSerialized] private VisualElement _avatarLine, _none, _foot;
-		[NonSerialized] private Button _autoButton;
-		[NonSerialized] private YanKTabs _tabs;
-		[NonSerialized] private VisualElement[] _pageViews;
+		[NonSerialized] private VisualElement _avatarLine, _noAvatar, _none;
+		[NonSerialized] private Button _pingButton, _clearButton, _autoButton;
+		[NonSerialized] private ScrollView _page;
 
 		/// <summary>Objects came or went: see <see cref="LookAfter"/>.</summary>
 		[NonSerialized] private bool _stale;
@@ -35,7 +40,7 @@ namespace YanK
 		protected override string TabIcon => "Camera Icon";
 
 		/// <summary>After a script reload the base class may still say it is built.</summary>
-		private bool Ready => IsBuilt && _tabs != null;
+		private bool Ready => IsBuilt && _page != null;
 
 		public static void ShowWindow() => OpenFor(null);
 
@@ -314,50 +319,45 @@ namespace YanK
 		protected override void Build(VisualElement root)
 		{
 			YanKUI.AddSheet(root, kSheet);
-			_controllerField = new YanKField(typeof(SceneController), true, L("scTargetController", "Scene Controller"), picked => Target(picked as SceneController));
-			_avatarField = new YanKField(typeof(Animator), true, L("scAvatarRoot", "Avatar"), picked => SetAvatar(picked as Animator));
+			root.AddToClassList("ysc");
+			_controllerField = new YanKField(typeof(SceneController), true, None<SceneController>(), picked => Target(picked as SceneController));
+			_pingButton = YanKUI.Button(null, L("scPing", "Ping"), () => EditorGUIUtility.PingObject(sc.gameObject));
+			_avatarField = new YanKField(typeof(Animator), true, None<Animator>(), picked => SetAvatar(picked as Animator));
+			_clearButton = YanKUI.Flat("close", () => SetAvatar(null), null, 11f);
 			_autoButton = YanKUI.Button(null, L("scAuto", "Auto"), () =>
 			{
 				_autoRef = !_autoRef;
 				LinkAvatar();
 			}, L("scAutoRefTip", "Auto Reference: automatically find and assign the only humanoid avatar in the scene."));
-			_avatarLine = YanKUI.Line(_avatarField, _autoButton);
-			root.Add(YanKUI.Head(YanKUI.Line(_controllerField), _avatarLine));
+			_avatarLine = YanKUI.Line(YanKUI.Text(L("scAvatarRoot", "Avatar"), "ysc-head__name"), _avatarField, _clearButton, _autoButton);
+			_noAvatar = Note(L("scNoAvatarWarning", "No avatar assigned. Avatar controls are disabled; Camera and Input are still accessible."));
+			root.Add(YanKUI.Head(YanKUI.Line(YanKUI.Text(L("scTargetController", "Target"), "ysc-head__name"), _controllerField, _pingButton), _avatarLine, _noAvatar));
 
-			_tabs = new YanKTabs(
-				("avatar", L("scAvatarSection", "Avatar")),
-				("camera", L("scCameraSection", "Camera")),
-				("texture", L("scSceneSection", "Scene")),
-				("sun", L("scLightsSection", "Lights")));
-			_tabs.Picked += tab =>
-			{
-				_tab = tab;
-				Refresh();
-			};
-			root.Add(_tabs);
-
-			_none = YanKUI.Empty("camera", L("scNoControllerHelp", "No Scene Controller in the open scenes."), YanKUI.Primary(null, L("scCreate", "Create"), SceneControllerMenu.CreateOrSelect));
-			_shows = new List<Action>[kPages];
-			_pageViews = new[] { Page(kAvatar, BuildAvatar), Page(kCamera, BuildCamera), Page(kScene, BuildScene), Page(kLights, BuildLights) };
-			var pages = Pages(_pageViews);
-			pages.Add(_none);
-			root.Add(pages);
-
-			_foot = YanKUI.Foot(YanKUI.Button(null, L("scDisableScene", "Disable Scene Settings"), TurnOffSceneSettings));
-			root.Add(_foot);
+			_none = YanKUI.Empty("camera", L("scNoControllerHelp", "No Scene Controller found in the loaded scenes. Click Create to add one."),
+				YanKUI.Primary(null, L("scCreate", "Create Scene Controller"), SceneControllerMenu.CreateOrSelect));
+			_shows = new List<Action>();
+			_page = Scroll(
+				Fold(L("scAvatarSection", "Avatar"), _avatarFoldout, on => _avatarFoldout = on, BuildAvatar),
+				Fold(L("scInputSection", "Play Mode Input"), _inputFoldout, on => _inputFoldout = on, BuildInput),
+				Fold(L("scCameraSection", "Camera"), _cameraFoldout, on => _cameraFoldout = on, BuildCamera),
+				Fold(L("scSceneSection", "Scene"), _sceneFoldout, on => _sceneFoldout = on, BuildScene));
+			root.Add(Pages(_page, _none));
 		}
 
-		private VisualElement Page(int page, Func<VisualElement> build)
-		{
-			_shows[_building = page] = new List<Action>();
-			return build();
-		}
-
-		private static ScrollView Scroll(params VisualElement[] parts)
+		/// <summary>The page, as far down as it was before it was built anew.</summary>
+		private ScrollView Scroll(params VisualElement[] parts)
 		{
 			var page = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
 			page.AddToClassList("yk-page");
 			foreach (var part in parts) page.Add(part);
+			void LaidOut(GeometryChangedEvent e)
+			{
+				if (!(e.newRect.height > 0f)) return;
+				page.contentContainer.UnregisterCallback<GeometryChangedEvent>(LaidOut);
+				page.verticalScroller.value = _scroll;
+				page.verticalScroller.valueChanged += value => _scroll = value;
+			}
+			page.contentContainer.RegisterCallback<GeometryChangedEvent>(LaidOut);
 			return page;
 		}
 
@@ -367,24 +367,23 @@ namespace YanK
 		{
 			if (sc != null) _looks = Looks();
 			if (!Ready) return;
-			bool there = sc != null;
+			bool there = sc != null, avatar = there && sc.avatarRoot != null;
 			_controllerField.SetValueWithoutNotify(there ? sc : null);
-			_avatarField.SetValueWithoutNotify(there && sc.avatarRoot != null ? sc.avatarRoot : null);
-			_avatarLine.SetEnabled(there);
+			_pingButton.SetEnabled(there);
+			_avatarField.SetValueWithoutNotify(avatar ? sc.avatarRoot : null);
+			_clearButton.SetEnabled(avatar);
 			YanKUI.SetOn(_autoButton, _autoRef);
-			_tab = Mathf.Clamp(_tab, 0, kPages - 1);
-			_tabs.Set(_tab);
-			_tabs.SetEnabled(there);
+			YanKUI.Show(_avatarLine, there);
+			YanKUI.Show(_noAvatar, there && !avatar);
 			YanKUI.Show(_none, !there);
-			for (int i = 0; i < kPages; i++) YanKUI.Show(_pageViews[i], there && i == _tab);
-			YanKUI.Show(_foot, there && _tab >= kScene && sc.sceneSettingsEnabled);
+			YanKUI.Show(_page, there);
 			RefreshPage();
 		}
 
 		private void RefreshPage()
 		{
 			if (!Ready || sc == null) return;
-			foreach (var show in _shows[_tab]) show();
+			foreach (var show in _shows) show();
 		}
 	}
 
