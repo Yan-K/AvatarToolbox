@@ -10,6 +10,8 @@ namespace YanK
 	// Opens only when something failed: each failed file and why, with the counts for the rest.
 	public sealed class SmartPackageResultWindow : EditorWindow
 	{
+		private const int FailuresAtOnce = 100;
+
 		// Serialized so the list survives the script reload an import can start.
 		[SerializeField] private int imported;
 		[SerializeField] private int skipped;
@@ -70,7 +72,17 @@ namespace YanK
 			frame.Add(YanKUI.Head(YanKUI.Line(
 				YanKUI.Text(imported > 0 ? L("yspResultPartly", "Partly imported") : L("yspResultFailed", "Import failed"), "sp-result"),
 				counts)));
-			frame.Add(YanKUI.Box("yk-pages", YanKUI.List(failedPaths, 50f, MakeFailure, BindFailure)));
+			// A path and a reason take as many lines as they need. Not a list: one with rows of different heights can stay blank in 2022.3
+			// when it is scrolled to its end.
+			var failures = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+			failures.AddToClassList("sp-failures");
+			// In portions, so that the window is there at once however many there are.
+			failures.schedule.Execute(() =>
+			{
+				for (int i = 0; i < FailuresAtOnce && failures.childCount < failedPaths.Count; i++)
+					failures.Add(MakeFailure(failures.childCount));
+			}).Until(() => failures.childCount >= failedPaths.Count);
+			frame.Add(YanKUI.Box("yk-pages", failures));
 			frame.Add(YanKUI.Foot(
 				importedPaths.Count > 0 ? YanKUI.Button(null, L("yspShowInProject", "Show in Project"), ShowInProject) : null,
 				YanKUI.Space(),
@@ -87,19 +99,14 @@ namespace YanK
 			Close();
 		}
 
-		private static VisualElement MakeFailure()
+		private VisualElement MakeFailure(int index)
 		{
-			Label path = YanKUI.Text(null, "sp-failure__path"), reason = YanKUI.Text(null, "sp-failure__reason");
+			string why = index < failedReasons.Count ? failedReasons[index] : string.Empty;
+			Label path = YanKUI.Text(failedPaths[index], "sp-failure__path"), reason = YanKUI.Text(why, "sp-failure__reason");
 			path.selection.isSelectable = reason.selection.isSelectable = true;
-			return YanKUI.Box("sp-failure", path, reason);
-		}
-
-		private void BindFailure(VisualElement row, int index)
-		{
-			string reason = index < failedReasons.Count ? failedReasons[index] : string.Empty;
-			((Label)row[0]).text = failedPaths[index];
-			((Label)row[1]).text = reason;
-			row.tooltip = failedPaths[index] + "\n" + reason;
+			VisualElement row = YanKUI.Box("sp-failure", path, reason);
+			row.tooltip = failedPaths[index] + "\n" + why;
+			return row;
 		}
 
 		// Highlights the deepest folder holding everything imported, or else each top-level item.

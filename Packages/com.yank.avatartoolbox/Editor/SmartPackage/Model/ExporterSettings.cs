@@ -14,6 +14,8 @@ namespace YanK
 		public bool Ascending = true;
 		public string SearchText = "";
 		public FolderCollectionMode CollectionMode = FolderCollectionMode.KeepStructure;
+		// The tree shows where the files are in the project, not where they come to lie in the package.
+		public bool ShowOriginal;
 
 		// When true (default) the exporter automatically collects every asset referenced
 		// by the selection. When false, only the assets the user added (folders expand to
@@ -26,6 +28,7 @@ namespace YanK
 		private const string KeySortAscending = "YSP_SortAscending";
 		private const string KeyFolderCollectionMode = "YSP_FolderCollectionMode";
 		private const string KeyIncludeDependencies = "YSP_IncludeDependencies";
+		private const string KeyShowOriginal = "YSP_ShowOriginal";
 
 		public void Load()
 		{
@@ -38,6 +41,7 @@ namespace YanK
 				? (FolderCollectionMode)collectionMode
 				: FolderCollectionMode.KeepStructure;
 			IncludeDependencies = EditorPrefs.GetBool(KeyIncludeDependencies, true);
+			ShowOriginal = EditorPrefs.GetBool(KeyShowOriginal, false);
 		}
 
 		public void Save()
@@ -48,6 +52,7 @@ namespace YanK
 			EditorPrefs.SetBool(KeySortAscending, Ascending);
 			EditorPrefs.SetInt(KeyFolderCollectionMode, (int)CollectionMode);
 			EditorPrefs.SetBool(KeyIncludeDependencies, IncludeDependencies);
+			EditorPrefs.SetBool(KeyShowOriginal, ShowOriginal);
 		}
 
 		public IEnumerable<string> ParseExtensions()

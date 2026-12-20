@@ -298,6 +298,7 @@ namespace YanK
 		protected override void OnDisable()
 		{
 			base.OnDisable();
+			AssemblyReloadEvents.beforeAssemblyReload -= KeepTicks;
 			// A closed window or a script reload loses its packages, so their payloads go too.
 			CancelPendingLoads();
 			DeleteLoadedPayloads();

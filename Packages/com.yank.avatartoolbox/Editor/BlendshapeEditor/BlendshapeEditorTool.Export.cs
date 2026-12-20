@@ -17,14 +17,16 @@ namespace YanK
 				L("bseExportNonZero", "Non-Zero"),
 				L("bseExportModified", "Modified"),
 				L("bseCustomMode", "Custom"));
+			FitTexts(exportModes);
 			exportModes.At((int)ExportMode.CustomSelected).tooltip = L("bseExportCustomTip", "The ticked blendshapes.");
 			exportModes.Picked += index =>
 			{
 				exportMode = (ExportMode)index;
 				exportModes.Set(index);
-				RefreshFoot();
+				RefreshButtons();
 			};
-			return YanKUI.Line(exportModes);
+			exportButton = YanKUI.Primary(null, string.Empty, ExportAnimationClip);
+			return YanKUI.Box("bse-export", YanKUI.Line(exportModes), YanKUI.Line(YanKUI.Space(), exportButton));
 		}
 
 		private int CountForExport(ExportMode mode)

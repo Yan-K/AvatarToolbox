@@ -59,7 +59,7 @@ namespace YanK
 		[NonSerialized] private YanKField rendererField, rootField;
 		[NonSerialized] private Button autoButton, revertButton, keepButton, cancelButton, applyButton, exportButton;
 		[NonSerialized] private YanKTabs tabs;
-		[NonSerialized] private VisualElement work, empty;
+		[NonSerialized] private VisualElement work, empty, foot, notice;
 		[NonSerialized] private VisualElement[] pageBlocks;
 		[NonSerialized] private bool shownEmpty;
 
@@ -150,14 +150,36 @@ namespace YanK
 			work = YanKUI.Box("yk-page", YanKUI.Block(pageBlocks));
 			BuildLists(work);
 			empty = YanKUI.Empty("face", null);
+			// Built again for another language: what was still said is said in that one. What the user closed stays closed.
+			bool said = notice != null && !notice.ClassListContains("yk-hidden");
 			root.Add(Pages(work, empty));
+			notice = root.Q(className: "yk-notice");
+			if (said) SayAboutClip();
 
 			revertButton = YanKUI.Button(null, L("bseCancelValues", "Revert"), CancelAllToDefault, L("bseCancelValuesTip", "Gives every changed blendshape its original value back."));
 			keepButton = YanKUI.Primary(null, L("bseApplyValues", "Keep"), ApplyCurrentAsDefault, L("bseApplyValuesTip", "The values as they are now become the originals."));
-			cancelButton = YanKUI.Button(null, L("bseCancelPreview", "Cancel"), () => ChangeClip(null));
-			applyButton = YanKUI.Primary(null, L("bseApply", "Apply"), CommitImport);
-			exportButton = YanKUI.Primary(null, string.Empty, ExportAnimationClip);
-			root.Add(YanKUI.Foot(revertButton, cancelButton, YanKUI.Space(), keepButton, applyButton, exportButton));
+			root.Add(foot = YanKUI.Foot(revertButton, YanKUI.Space(), keepButton));
+		}
+
+		/// <summary>
+		/// The buttons of a choice are as wide as each other. Where a text doesn't fit that way each gets what its text needs, and
+		/// those that still don't fit go below.
+		/// </summary>
+		private static void FitTexts(YanKChoice choice)
+		{
+			choice.RegisterCallback<GeometryChangedEvent>(_ =>
+			{
+				float widest = 0f;
+				int count = choice.childCount;
+				foreach (var button in choice.Children())
+				{
+					var label = button.Q<Label>();
+					float text = label.MeasureTextSize(label.text, 0f, VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined).x;
+					var style = button.resolvedStyle;
+					widest = Mathf.Max(widest, text + style.paddingLeft + style.paddingRight + style.borderLeftWidth + style.borderRightWidth);
+				}
+				choice.EnableInClassList("bse-uneven", widest * count > choice.contentRect.width);
+			});
 		}
 
 		protected override void Built()
@@ -194,11 +216,8 @@ namespace YanK
 			empty.Q<Label>(className: "yk-empty__text").text = autoAssignRoot
 				? L("bseNoSMRAuto", "Assign a SkinnedMeshRenderer above to begin.")
 				: L("bseNoSMR", "Assign an Avatar Root and a SkinnedMeshRenderer above to begin.");
-			YanKUI.Show(revertButton, page == Page.Edit);
-			YanKUI.Show(keepButton, page == Page.Edit);
-			YanKUI.Show(cancelButton, page == Page.Import);
-			YanKUI.Show(applyButton, page == Page.Import);
-			YanKUI.Show(exportButton, page == Page.Export);
+			// Import and Export have their buttons in their own block.
+			YanKUI.Show(foot, page == Page.Edit);
 			exportModes.Set((int)exportMode);
 			RefreshImport();
 			RefreshGroups();
@@ -222,10 +241,10 @@ namespace YanK
 			foreach (var row in slotRows) row.Refresh();
 			foreach (var row in curveRows) row.Refresh();
 			RefreshCounts();
-			RefreshFoot();
+			RefreshButtons();
 		}
 
-		private void RefreshFoot()
+		private void RefreshButtons()
 		{
 			switch (page)
 			{

@@ -17,8 +17,15 @@
 }
 
 /* As wide as its text, so that the numbers stay readable. */
-.bse-views > .yk-button {
+.bse-views > .yk-button,
+.bse-uneven > .yk-button {
     flex-basis: auto;
+}
+
+/* Goes on below where the texts don't fit in one line. */
+.bse-views,
+.bse-uneven {
+    flex-wrap: wrap;
 }
 
 /* More groups than this scroll: the list needs the room. */
@@ -55,9 +62,10 @@
     -unity-font-style: bold;
 }
 
+/* The slider needs the room more than the name, which is in the tooltip too. */
 .bse-tick {
     flex-direction: row;
-    flex-grow: 1;
+    flex-grow: 3;
     flex-shrink: 1;
     flex-basis: 0;
     align-items: center;
@@ -65,8 +73,18 @@
     height: 22px;
 }
 
+/* Takes the clicks: the box, what is left of it, and a little on the right. */
+.bse-tick__box {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    height: 22px;
+    margin-left: -8px;
+    padding: 0 4px 0 8px;
+}
+
 .bse-tick > .yk-name {
-    margin-left: 5px;
+    margin-left: 1px;
 }
 
 .bse-header .bse-tick > .yk-name {
@@ -74,7 +92,7 @@
 }
 
 .yk-item > .bse-value {
-    flex-grow: 1;
+    flex-grow: 5;
     flex-shrink: 1;
     flex-basis: 0;
     min-width: 0;

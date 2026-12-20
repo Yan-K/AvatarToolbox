@@ -44,6 +44,7 @@ namespace YanK
 				L("bseCustomMode", "Custom"),
 			};
 			importModes = new YanKChoice(names);
+			FitTexts(importModes);
 			for (int i = 0; i < names.Length; i++) importModes.At(i).tooltip = names[i] + "\n" + GetImportModeDescription((ImportMode)i);
 			importModes.Picked += index =>
 			{
@@ -56,7 +57,9 @@ namespace YanK
 
 			timeLine = YanKUI.Line();
 			timeSlider = null;
-			return YanKUI.Box("bse-import", YanKUI.Line(clipField, previewButton), YanKUI.Line(importModes), timeLine);
+			cancelButton = YanKUI.Button(null, L("bseCancelPreview", "Cancel"), () => ChangeClip(null));
+			applyButton = YanKUI.Primary(null, L("bseApply", "Apply"), CommitImport);
+			return YanKUI.Box("bse-import", YanKUI.Line(clipField, previewButton), YanKUI.Line(importModes), timeLine, YanKUI.Line(cancelButton, YanKUI.Space(), applyButton));
 		}
 
 		private void RefreshImport()
@@ -133,6 +136,11 @@ namespace YanK
 			customImportNames.Clear();
 			foreach (var kv in importCurves) customImportNames.Add(kv.Key);
 
+			SayAboutClip();
+		}
+
+		private void SayAboutClip()
+		{
 			if (importClip != null && importCurves.Count == 0) Say(L("bseNoCurves", "This clip has no blendshape curves."), true);
 			else if (remapEntries.Count > 0)
 			{

@@ -12,7 +12,7 @@ namespace YanK
 		/// <summary>SmartPackage.uss, wherever the toolbox was installed.</summary>
 		internal const string StyleSheetGuid = "c91510e73d0844a19feb7d86cbd387b2";
 
-		/// <summary>From this width on the export options stand beside the tree, and package counts are written out.</summary>
+		/// <summary>From this width on the export options stand beside the tree, and a package's tallies behind its name.</summary>
 		private const float WideWidth = 620f;
 
 		protected override string ToolTitle => "Yan-K Smart Package";
@@ -44,6 +44,7 @@ namespace YanK
 		{
 			base.OnEnable();
 			minSize = new Vector2(320f, 420f);
+			AssemblyReloadEvents.beforeAssemblyReload += KeepTicks;
 		}
 
 		protected override void Build(VisualElement root)
@@ -52,8 +53,8 @@ namespace YanK
 			EnsureExporterInit();
 
 			tabs = new YanKTabs(
-				("export", L("yspTabExporter", "Export")),
-				("import", L("yspTabImporter", "Import")));
+				("export", L("yspTabExporter", "Exporter")),
+				("import", L("yspTabImporter", "Importer")));
 			tabs.Picked += index => ShowTab((SmartPackageTab)index);
 			root.Add(tabs);
 			root.Add(BuildExportHead());
@@ -72,6 +73,9 @@ namespace YanK
 				EnsureImporterInit();
 			RefreshExport();
 			RefreshImport();
+			// Runs once the page is in a panel: that of a window behind another tab is not, until it is picked.
+			if (AwaitsTree)
+				exportPage.schedule.Execute(RestoreSources);
 		}
 
 		private void ShowTab(SmartPackageTab tab)
@@ -84,6 +88,10 @@ namespace YanK
 				if (entered && loadedPackages.Count > 0)
 					QueueDirtyTargetRefresh();
 				RefreshImport();
+			}
+			else
+			{
+				RestoreSources();
 			}
 			ShowPages();
 		}
@@ -99,7 +107,7 @@ namespace YanK
 			YanKUI.Show(exportHead, export && sources);
 			YanKUI.Show(exportEmpty, export && !sources);
 			YanKUI.Show(exportPage, export && sources);
-			YanKUI.Show(exportFoot, export);
+			YanKUI.Show(exportFoot, export && sources);
 			// While the first package loads, its head is there to cancel it.
 			YanKUI.Show(importHead, !export && (packages || inFlightLoads.Count > 0));
 			YanKUI.Show(importEmpty, !export && !packages);
@@ -113,7 +121,7 @@ namespace YanK
 			wide = now;
 			exportPage.EnableInClassList("sp-page--wide", wide);
 			FitOptions();
-			importTree.Refresh();
+			importTree.Rebuild();
 		}
 
 		// --- Drops: the open tab decides what it takes ---
@@ -145,39 +153,27 @@ namespace YanK
 			check.SetValueWithoutNotify(state == PackageAssetNode.ToggleState.Checked);
 		}
 
-		/// <summary>A text field that says, while it is empty, what belongs in it.</summary>
-		private sealed class HintField : TextField
+		/// <summary>A line that goes on below where the window is too narrow for it.</summary>
+		private static VisualElement Wrap(params VisualElement[] children)
 		{
-			private readonly Label hintLabel;
+			VisualElement line = YanKUI.Line(children);
+			line.AddToClassList("yk-line--wrap");
+			line.AddToClassList("sp-wrap");
+			return line;
+		}
 
-			public HintField(string shown, string hint, Action<string> changed)
+		/// <summary>A text field that tells about every key.</summary>
+		private static TextField Field(string shown, Action<string> changed)
+		{
+			var field = new TextField();
+			field.AddToClassList("yk-grow");
+			field.AddToClassList("sp-field");
+			field.SetValueWithoutNotify(shown ?? string.Empty);
+			field.RegisterValueChangedCallback(e =>
 			{
-				tooltip = hint;
-				AddToClassList("yk-grow");
-				AddToClassList("sp-field");
-				hintLabel = YanKUI.Text(hint, "sp-field__hint");
-				hintLabel.pickingMode = PickingMode.Ignore;
-				Add(hintLabel);
-				SetValueWithoutNotify(shown ?? string.Empty);
-				this.RegisterValueChangedCallback(e =>
-				{
-					if (e.target == this) changed(e.newValue ?? string.Empty);
-				});
-				RegisterCallback<FocusInEvent>(_ => YanKUI.Show(hintLabel, false));
-				RegisterCallback<FocusOutEvent>(_ => ShowHint());
-			}
-
-			public override void SetValueWithoutNotify(string newValue)
-			{
-				base.SetValueWithoutNotify(newValue);
-				ShowHint();
-			}
-
-			private void ShowHint()
-			{
-				// The base class sets a value before there is a hint.
-				if (hintLabel != null) YanKUI.Show(hintLabel, string.IsNullOrEmpty(text));
-			}
+				if (e.target == field) changed(e.newValue ?? string.Empty);
+			});
+			return field;
 		}
 	}
 }

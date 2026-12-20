@@ -7,7 +7,7 @@ using UnityEngine.UIElements;
 
 namespace YanK
 {
-	/// <summary>The Scene page's block for post processing, and the profiles in the project.</summary>
+	/// <summary>The last block of the Scene part, post processing, and the profiles in the project.</summary>
 	public partial class SceneControllerEditor
 	{
 		/// <summary>
@@ -20,6 +20,9 @@ namespace YanK
 		/// <summary>The one in use before the last was picked: back to it when that is removed.</summary>
 		[NonSerialized] private ScriptableObject _profileBefore;
 
+		/// <summary>Answers in place of the user before profiles are deleted, for tests: an open dialog stops the whole editor.</summary>
+		internal static Func<string, bool> ProfilesAsker = null;
+
 		/// <summary>This project's record of the shipped profiles it was given.</summary>
 		private const string kSeededProfiles = "YSC_SeededProfiles";
 
@@ -27,24 +30,29 @@ namespace YanK
 
 		private VisualElement BuildPostProcessing()
 		{
-			string title = L("scPostSection", "Post Processing");
+			var title = YanKUI.Title(L("scPostSection", "Post Processing"));
 			if (!PostProcessingReflection.IsAvailable)
-				return YanKUI.Block(YanKUI.Title(title, YanKUI.Button(null, L("scInstall", "Install"), () => UnityEditor.PackageManager.Client.Add("com.unity.postprocessing"),
-					L("scPpMissingHelp", "Installs com.unity.postprocessing."))));
+				return YanKUI.Block(title,
+					Note(L("scPpMissingHelp", "Post Processing package is not installed. Click below to install com.unity.postprocessing."), "warning"),
+					YanKUI.Button(null, L("scInstallPp", "Install Post Processing"), () => UnityEditor.PackageManager.Client.Add("com.unity.postprocessing")));
 
-			var ping = YanKUI.Flat("target", () => EditorGUIUtility.PingObject(sc.postProcessingProfile), L("scPing", "Ping"));
+			var ping = YanKUI.Button(null, L("scPing", "Ping"), () => EditorGUIUtility.PingObject(sc.postProcessingProfile));
+			ScenePresetLine profiles = null;
 			// No ping when another one is picked: that must not take the Project window away from the user.
-			var profiles = new ScenePresetLine(
+			profiles = new ScenePresetLine(L("scProfile", "Profile"),
 				under => YanKSearchableDropdown.Show(under, ProfileItems(), picked => PickProfile((ScriptableObject)picked)),
-				() => NextDefaultProfileName("NewProfile"), AddBlankProfile, RemoveProfile, ping);
-			profiles.AddToClassList("ysc-above");
+				() => profiles.OpenName(NextDefaultProfileName("NewProfile")),
+				() => PpProfiles.FindAll(p => p != null).ConvertAll(p => new SceneRemovable(p, p.name)), L("scPpNoProfiles", "No profiles to remove."), RemoveProfiles, ping);
+			profiles.Saved += AddBlankProfile;
 			Follow(() => (profile: sc.postProcessingProfile, there: sc.postProcessingProfile != null), now =>
 			{
-				profiles.Set(now.there ? now.profile.name : L("scPickPreset", "— Pick preset —"), now.there && IsUserProfile(now.profile));
+				profiles.Set(now.there ? now.profile.name : L("scPickPreset", "— Pick preset —"));
 				ping.SetEnabled(now.there);
 			});
+			_shows.Add(profiles.RefreshRemovable);
+			Follow(() => sc.postProcessingEnabled, profiles.SetEnabled);
 
-			return Section("Toggle Post Processing", title, () => sc.postProcessingEnabled, on =>
+			var enable = Tick("Toggle Post Processing", L("scPpEnable", "Enable Post Processing"), () => sc.postProcessingEnabled, on =>
 			{
 				sc.postProcessingEnabled = on;
 				if (on)
@@ -54,7 +62,8 @@ namespace YanK
 					SceneControllerRig.EnsurePostProcessVolume(sc);
 				}
 				else SceneControllerRig.SetPostProcessVolumeActive(sc, false);
-			}, profiles);
+			});
+			return YanKUI.Block(title, enable, profiles);
 		}
 
 		private List<YanKSearchableDropdown.Item> ProfileItems()
@@ -72,28 +81,32 @@ namespace YanK
 			SceneControllerRig.EnsurePostProcessVolume(sc);
 		});
 
-		private static bool IsUserProfile(ScriptableObject profile) =>
-			AssetDatabase.GetAssetPath(profile).StartsWith(SceneControllerConstants.ProfileFolder + "/", StringComparison.Ordinal);
-
-		private void RemoveProfile()
+		/// <summary>Deletes the files of the profiles, once the user has seen which ones. False when they said no.</summary>
+		private bool RemoveProfiles(List<object> picked)
 		{
-			if (sc == null || sc.postProcessingProfile == null) return;
-			string path = AssetDatabase.GetAssetPath(sc.postProcessingProfile);
-			if (string.IsNullOrEmpty(path) || !EditorUtility.DisplayDialog(
-				L("scPpRemoveTitle", "Remove Profile"),
-				string.Format(L("scPpRemoveMsg", "The file is deleted and Undo can't bring it back:\n{0}"), path),
-				L("scRemove", "Remove"), L("scCancel", "Cancel"))) return;
+			var profiles = picked.ConvertAll(p => (ScriptableObject)p).FindAll(p => p != null);
+			var paths = profiles.ConvertAll(AssetDatabase.GetAssetPath).FindAll(p => !string.IsNullOrEmpty(p));
+			if (sc == null || paths.Count == 0) return false;
+			string question = string.Format(L("scPpRemoveMsg", "Files that will be deleted (Undo can't bring them back):\n{0}"), string.Join("\n", paths));
+			bool sure = ProfilesAsker != null ? ProfilesAsker(question) :
+				EditorUtility.DisplayDialog(L("scPpRemoveTitle", "Remove Profile"), question, L("scRemove", "Remove"), L("scCancel", "Cancel"));
+			if (!sure) return false;
 
-			// A project from before the record has none yet: this one must be in it when it goes.
+			bool inUse = sc.postProcessingProfile != null && profiles.Contains(sc.postProcessingProfile);
+			// A project from before the record has none yet: these must be in it when they go.
 			SeedUserProfilesFromPackage();
-			AssetDatabase.DeleteAsset(path);
+			foreach (string path in paths) AssetDatabase.DeleteAsset(path);
 			AssetDatabase.Refresh();
 			ReloadProfiles();
-			// Without undo: it would bring back a profile that is gone.
-			sc.postProcessingProfile = _profileBefore != null ? _profileBefore : PpProfiles.Count > 0 ? PpProfiles[0] : null;
-			if (sc.postProcessingEnabled) SceneControllerRig.EnsurePostProcessVolume(sc);
-			EditorUtility.SetDirty(sc);
+			if (inUse)
+			{
+				// Without undo: it would bring back a profile that is gone.
+				sc.postProcessingProfile = _profileBefore != null ? _profileBefore : PpProfiles.Count > 0 ? PpProfiles[0] : null;
+				if (sc.postProcessingEnabled) SceneControllerRig.EnsurePostProcessVolume(sc);
+				EditorUtility.SetDirty(sc);
+			}
 			Refresh();
+			return true;
 		}
 
 		// ── The profiles' files ──

@@ -1,20 +1,122 @@
 /* What only Smart Package has; everything else is in YanKUI.uss. */
 
-/* ── Export: sources ── */
+/* ── Lines that go on below in a narrow window ── */
+
+/* The gap between two lines is above each child, as that of a line is on its left. */
+.sp-wrap {
+    margin-top: 0;
+}
+
+.sp-wrap > .yk-button,
+.sp-wrap > .sp-group {
+    margin-top: 4px;
+}
+
+/* What is in it has the gaps. */
+.sp-wrap > .sp-group {
+    margin-left: 0;
+}
+
+/* At the right end, in whichever line it comes to stand. */
+.yk-line > .yk-button.sp-end,
+.sp-wrap > .sp-group.sp-end {
+    margin-left: auto;
+}
+
+/* ── Export: what, and in which layout ── */
+
+.sp-head {
+    flex-shrink: 0;
+}
 
 .sp-sources {
-    align-items: flex-start;
+    flex-grow: 0;
+    flex-shrink: 0;
+    flex-basis: auto;
+    margin-top: 4px;
 }
 
 .sp-source {
     flex-direction: row;
     flex-shrink: 0;
     align-items: center;
-    height: 20px;
+    height: 22px;
 }
 
 .sp-source > .yk-button {
-    height: 18px;
+    height: 19px;
+    margin-left: 4px;
+}
+
+/* What tells long paths apart is at their end. */
+.sp-source .yk-name {
+    -unity-text-overflow-position: start;
+}
+
+.sp-layout {
+    flex-shrink: 0;
+    padding: 0 8px 4px 8px;
+    border-top-width: 1px;
+    border-top-color: var(--yk-border);
+}
+
+.sp-layout__label {
+    flex-shrink: 0;
+    min-width: 100px;
+    margin: 0 0 0 4px;
+    padding: 0;
+}
+
+.sp-root {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    align-items: center;
+    min-width: 0;
+}
+
+.yk-line > .sp-root {
+    margin-left: 0;
+}
+
+.sp-root__before {
+    flex-shrink: 0;
+    margin: 0 4px 0 4px;
+    padding: 0;
+    opacity: 0.6;
+}
+
+/* Room by the length of each name. */
+.sp-layout .yk-segment--wide > .yk-button,
+.sp-group > .yk-segment--wide > .yk-button {
+    flex-basis: auto;
+}
+
+/* In a narrow window. */
+.sp-layout__line--stacked {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.sp-layout__line--stacked > .yk-segment {
+    margin-top: 3px;
+}
+
+.sp-layout__line--stacked > .sp-root {
+    flex-basis: auto;
+    margin-top: 2px;
+}
+
+/* Below the place it tells about. */
+.sp-layout > .sp-layout__problem {
+    flex-shrink: 1;
+    margin: 2px 0 0 104px;
+    white-space: normal;
+}
+
+.sp-layout > .sp-layout__problem--stacked {
+    margin-left: 0;
 }
 
 /* ── Export: page ── */
@@ -39,6 +141,43 @@
     border-bottom-color: var(--yk-border);
 }
 
+.sp-group {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    height: 21px;
+}
+
+.sp-group > * {
+    margin-left: 4px;
+}
+
+.sp-group > .yk-button,
+.sp-group > .yk-text,
+.sp-group > .yk-check,
+.sp-group > .yk-segment {
+    margin-left: 4px;
+}
+
+.sp-group--grows {
+    flex-grow: 1;
+}
+
+/* A width and not a basis: that is not counted where the line is broken. */
+.sp-group > .yk-search {
+    flex-shrink: 0;
+    width: 110px;
+}
+
+.sp-group > .yk-segment--wide {
+    flex-grow: 0;
+    flex-shrink: 0;
+}
+
+.sp-group > .yk-segment--wide > .yk-button {
+    padding: 0 7px;
+}
+
 .sp-none {
     flex-grow: 1;
     margin: 0;
@@ -47,17 +186,13 @@
     -unity-text-align: middle-center;
 }
 
-.sp-options .yk-block {
-    padding: 4px 0;
-}
-
 .sp-options__scroll {
     flex-shrink: 1;
 }
 
 .sp-page--wide > .sp-options {
     width: 240px;
-    padding: 0 8px;
+    padding: 4px 8px;
     border-bottom-width: 0;
     border-left-width: 1px;
     border-left-color: var(--yk-border);
@@ -81,9 +216,37 @@
     flex-basis: 0;
 }
 
-/* Room by the length of each name. */
-.sp-options .yk-segment--wide > .yk-button {
-    flex-basis: auto;
+.sp-options__field {
+    margin-top: 0;
+    margin-bottom: 4px;
+}
+
+/* Two types side by side above the tree, each in its own line beside it. */
+.sp-types {
+    flex-direction: row;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+}
+
+.sp-type {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    width: 50%;
+    height: 20px;
+    padding-right: 12px;
+}
+
+.sp-page--wide .sp-type {
+    width: 100%;
+    padding-right: 0;
+}
+
+.sp-type > .yk-check {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
 }
 
 .sp-field {
@@ -91,31 +254,11 @@
     margin: 0;
 }
 
-.sp-field__hint {
-    position: absolute;
-    left: 5px;
-    right: 4px;
-    top: 0;
-    bottom: 0;
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    opacity: 0.5;
-    -unity-text-align: middle-left;
-}
-
 .sp-count {
     flex-shrink: 0;
     margin: 0 0 0 4px;
     padding: 0;
     opacity: 0.6;
-}
-
-/* Some of a type's files are ticked. */
-.sp-chip--some {
-    border-color: rgb(76, 155, 232);
 }
 
 .sp-problem {
@@ -129,34 +272,21 @@
     color: rgb(150, 90, 0);
 }
 
-/* ── Export: preview of the target paths ── */
-
-.sp-path {
-    flex-direction: row;
-    flex-shrink: 0;
-    align-items: center;
-    height: 20px;
-    padding: 0 8px;
+/* Only numbers stand there. */
+.sp-foot {
+    min-height: 24px;
 }
 
-/* The end of a path tells files apart, so the start is what is left out. What is left can come out
-   a little wider than measured: hence the room on the right. */
-.sp-path__part {
+/* ── Import ── */
+
+.sp-group > .yk-segment--wide.sp-policy {
     flex-grow: 1;
-    flex-shrink: 1;
-    flex-basis: 0;
-    min-width: 0;
-    margin: 0;
-    padding: 0 8px 0 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    -unity-text-overflow-position: start;
+    width: 170px;
 }
 
-.sp-path > .yk-icon {
-    margin: 0 4px;
-    opacity: 0.6;
+.sp-group > .yk-segment--wide.sp-policy > .yk-button {
+    flex-basis: 0;
+    padding: 0 3px;
 }
 
 /* ── Rows of both trees ── */
@@ -177,6 +307,11 @@
     background-color: var(--yk-panel);
     border-bottom-width: 1px;
     border-bottom-color: var(--yk-border);
+}
+
+/* Its tallies are in the row below. */
+.sp-row--above {
+    border-bottom-width: 0;
 }
 
 .sp-row--package > .yk-name {
@@ -216,15 +351,50 @@
     min-width: 36px;
 }
 
+/* With the place it comes from behind it: that gives way first. */
+.sp-row--moved > .yk-name {
+    flex-basis: auto;
+    /* Even a part of a pixel less than it needs would cut the name. */
+    padding-right: 3px;
+}
+
+.sp-row > .sp-row__origin {
+    flex-shrink: 1000;
+    min-width: 40px;
+    margin: 0 0 0 7px;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0.6;
+    -unity-text-overflow-position: start;
+}
+
+/* Another file has its name already. */
+.sp-row > .sp-row__origin--renamed {
+    opacity: 1;
+    color: rgb(230, 160, 60);
+    -unity-text-overflow-position: middle;
+}
+
+.yk-light .sp-row > .sp-row__origin--renamed {
+    color: rgb(150, 90, 0);
+}
+
 .sp-row > .sp-row__count {
     margin-left: 6px;
     font-size: 11px;
 }
 
+/* The places end in one line. */
+.sp-row--moved > .sp-row__count {
+    min-width: 44px;
+    -unity-text-align: middle-right;
+}
+
 .sp-row > .sp-row__close {
-    width: 18px;
     height: 18px;
-    margin-left: 4px;
+    margin-left: 6px;
 }
 
 /* White on these is readable whatever the theme. */
@@ -233,12 +403,20 @@
     height: 15px;
     margin: 0 0 0 4px;
     padding: 0 5px;
-    border-radius: 3px;
+    border-radius: 0;
     font-size: 10px;
     white-space: nowrap;
     color: rgb(255, 255, 255);
     background-color: rgb(190, 44, 44);
     -unity-text-align: middle-center;
+}
+
+/* All five kinds at once are too much for the narrowest window. */
+.sp-row--package > .sp-badge {
+    flex-shrink: 1;
+    min-width: 20px;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .sp-badge--new {
@@ -268,9 +446,14 @@
     -unity-font-style: bold;
 }
 
+.sp-failures {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+}
+
 .sp-failure {
     flex-shrink: 0;
-    height: 50px;
     padding: 3px 8px;
     border-bottom-width: 1px;
     border-bottom-color: var(--yk-border);
@@ -280,19 +463,13 @@
     flex-shrink: 0;
     margin: 0;
     padding: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    -unity-text-overflow-position: start;
+    white-space: normal;
 }
 
-/* Two lines; the rest is in its tooltip. */
 .sp-failure__reason {
-    flex-grow: 1;
-    flex-shrink: 1;
+    flex-shrink: 0;
     margin: 0;
     padding: 0;
-    overflow: hidden;
     white-space: normal;
     font-size: 11px;
     opacity: 0.75;

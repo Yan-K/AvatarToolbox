@@ -67,7 +67,6 @@ namespace YanK
 				if (s.original != null && !previous.ContainsKey(s.original)) previous[s.original] = s;
 
 			materialSlots.Clear();
-			texturesScanned = false;
 
 			if (rootObject == null) return;
 
@@ -128,7 +127,6 @@ namespace YanK
 				EditorUtility.SetDirty(renderer);
 			}
 			slot.current = newMaterial;
-			texturesScanned = false;
 			RefreshUnsavedState();
 			RefreshReplaced();
 		}

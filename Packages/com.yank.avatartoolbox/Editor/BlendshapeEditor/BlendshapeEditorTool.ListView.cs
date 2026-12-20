@@ -375,11 +375,13 @@ namespace YanK
 		// --- Rows ---
 
 		/// <summary>
-		/// A box to tick with the name behind it. A click on either counts, also with Shift, which a Toggle doesn't take as a click.
+		/// A box to tick with a name behind it. A click on the box or just beside it counts, one on the name doesn't. Also with
+		/// Shift, which a Toggle by itself doesn't take as a click.
 		/// </summary>
 		private sealed class TickBox : VisualElement
 		{
 			private readonly Toggle _check = new Toggle();
+			private readonly VisualElement _hit = YanKUI.Box("bse-tick__box");
 			private readonly Label _name = YanKUI.Text(null, "yk-name");
 
 			/// <param name="clicked">Gets whether Shift was held.</param>
@@ -387,11 +389,13 @@ namespace YanK
 			{
 				AddToClassList("bse-tick");
 				_check.AddToClassList("yk-check");
-				Add(_check);
+				_hit.Add(_check);
+				Add(_hit);
 				Add(_name);
 				this.Query().ForEach(e => { e.pickingMode = PickingMode.Ignore; });
-				pickingMode = PickingMode.Position;
-				RegisterCallback<ClickEvent>(e =>
+				// This one only for the tooltip.
+				pickingMode = _hit.pickingMode = PickingMode.Position;
+				_hit.RegisterCallback<ClickEvent>(e =>
 				{
 					if (e.button == 0) clicked(e.shiftKey);
 				});
@@ -406,7 +410,7 @@ namespace YanK
 			public void Set(string text, bool tickable)
 			{
 				_name.text = tooltip = text;
-				YanKUI.Show(_check, tickable);
+				YanKUI.Show(_hit, tickable);
 			}
 
 			public bool On
