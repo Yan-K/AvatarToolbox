@@ -446,9 +446,14 @@
     -unity-font-style: bold;
 }
 
+.sp-failures {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+}
+
 .sp-failure {
     flex-shrink: 0;
-    height: 50px;
     padding: 3px 8px;
     border-bottom-width: 1px;
     border-bottom-color: var(--yk-border);
@@ -458,19 +463,13 @@
     flex-shrink: 0;
     margin: 0;
     padding: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    -unity-text-overflow-position: start;
+    white-space: normal;
 }
 
-/* Two lines; the rest is in its tooltip. */
 .sp-failure__reason {
-    flex-grow: 1;
-    flex-shrink: 1;
+    flex-shrink: 0;
     margin: 0;
     padding: 0;
-    overflow: hidden;
     white-space: normal;
     font-size: 11px;
     opacity: 0.75;

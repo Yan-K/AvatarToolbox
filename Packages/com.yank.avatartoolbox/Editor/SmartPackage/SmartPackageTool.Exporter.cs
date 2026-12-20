@@ -11,7 +11,14 @@ namespace YanK
 	{
 		// --- Exporter state ---
 
-		private readonly List<string> pendingRootPaths = new List<string>();
+		// What was added, by path and by GUID. These lists come back after a script reload, with which Play Mode starts too, as they are
+		// private and not readonly; a window that was closed starts empty.
+		private List<string> pendingRootPaths = new List<string>();
+		private List<string> sourceGuids = new List<string>();
+		// The files that were not ticked when the scripts were reloaded, by GUID.
+		private List<string> untickedGuids = new List<string>();
+		// For the paths in the tree, as of when it was made: a file that was moved since then is not found by its path.
+		private Dictionary<string, string> assetGuids = new Dictionary<string, string>();
 		private PackageAssetNode rootNode;
 		private ExporterSettings settings;
 		private AssetTypeFilter assetTypeFilter = new AssetTypeFilter();
@@ -57,11 +64,12 @@ namespace YanK
 
 		// --- Perf caches ---
 		private readonly HashSet<PackageAssetNode> visibleCache = new HashSet<PackageAssetNode>();
-		private bool visibleCacheValid;
-		private bool selectionStatsDirty = true;
-		private long cachedSelBytes;
-		private int cachedSelCount;
-		private int cachedTotalCount;
+		// Not kept over a script reload: there is no tree then that they could count.
+		[NonSerialized] private bool visibleCacheValid;
+		[NonSerialized] private bool selectionStatsDirty = true;
+		[NonSerialized] private long cachedSelBytes;
+		[NonSerialized] private int cachedSelCount;
+		[NonSerialized] private int cachedTotalCount;
 		private readonly Dictionary<string, int[]> cachedTypeCounts = new Dictionary<string, int[]>();
 		private static readonly Dictionary<string, Texture> s_IconCache = new Dictionary<string, Texture>();
 
@@ -162,8 +170,8 @@ namespace YanK
 			}
 		}
 
-		private int excludedByExtCount;
-		private int excludedByRegexCount;
+		[NonSerialized] private int excludedByExtCount;
+		[NonSerialized] private int excludedByRegexCount;
 
 		private void RecomputeExcludeCounts()
 		{
@@ -259,10 +267,69 @@ namespace YanK
 
 		private void ReloadFromSources()
 		{
+			CollectFromSources();
+			RefreshExport();
+		}
+
+		// A script reload took the tree away, but not what it was made from.
+		private bool AwaitsTree => rootNode == null && pendingRootPaths.Count > 0;
+
+		// Before a script reload.
+		private void KeepTicks()
+		{
+			// Not seen since the last one: what was kept then still holds.
+			if (AwaitsTree) return;
+			untickedGuids.Clear();
+			foreach (PackageAssetNode leaf in EnumerateLeaves(rootNode))
+				if (!leaf.IsChecked && assetGuids.TryGetValue(leaf.FullPath, out string guid))
+					untickedGuids.Add(guid);
+		}
+
+		// After it, once the page is in view: the sources where they are now, without those that are gone, and the same files unticked.
+		private void RestoreSources()
+		{
+			if (!AwaitsTree || currentTab != SmartPackageTab.Exporter) return;
+			if (EditorApplication.isUpdating)
+			{
+				exportPage.schedule.Execute(RestoreSources);
+				return;
+			}
+
+			List<string> paths = new List<string>(), guids = new List<string>();
+			for (int i = 0; i < pendingRootPaths.Count; i++)
+			{
+				string path = AssetDatabase.GUIDToAssetPath(sourceGuids[i]);
+				if (!IsAsset(path)) path = pendingRootPaths[i];
+				if (!IsAsset(path) || paths.Contains(path)) continue;
+				paths.Add(path);
+				guids.Add(sourceGuids[i]);
+			}
+			// The list on the page shows this very list.
+			pendingRootPaths.Clear();
+			pendingRootPaths.AddRange(paths);
+			sourceGuids = guids;
+
+			CollectFromSources();
+			HashSet<string> unticked = new HashSet<string>(untickedGuids);
+			foreach (PackageAssetNode leaf in EnumerateLeaves(rootNode))
+				if (unticked.Contains(assetGuids[leaf.FullPath]))
+					leaf.IsChecked = false;
+			RefreshExport();
+		}
+
+		private static bool IsAsset(string path)
+		{
+			return !string.IsNullOrEmpty(path)
+				&& !string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(path, AssetPathToGUIDOptions.OnlyExistingAssets));
+		}
+
+		private void CollectFromSources()
+		{
 			DependencyCollector.CollectResult result =
 				DependencyCollector.Collect(pendingRootPaths, settings.IncludeDependencies);
 
 			missingDependencies = result.MissingDependencies ?? Array.Empty<string>();
+			assetGuids = result.AssetGuids;
 			rootNode = PackageAssetNode.BuildTree(result.AssetPaths ?? Array.Empty<string>());
 			rootNode.ComputeSize();
 			assetTypeFilter.Rebuild(EnumerateIncludedLeaves(rootNode));
@@ -271,7 +338,6 @@ namespace YanK
 			InvalidateVisibility();
 			MarkSelectionDirty();
 			exportedFoldersDirty = true;
-			RefreshExport();
 		}
 
 		private static IEnumerable<PackageAssetNode> EnumerateLeaves(PackageAssetNode node)

@@ -85,6 +85,7 @@ namespace YanK
 			List<string> added = paths.ToList();
 			if (added.Count == 0) return;
 			pendingRootPaths.AddRange(added);
+			sourceGuids.AddRange(added.Select(path => AssetDatabase.AssetPathToGUID(path)));
 			ReloadFromSources();
 		}
 
@@ -92,12 +93,14 @@ namespace YanK
 		{
 			if (index < 0 || index >= pendingRootPaths.Count) return;
 			pendingRootPaths.RemoveAt(index);
+			sourceGuids.RemoveAt(index);
 			ReloadFromSources();
 		}
 
 		private void ClearSources()
 		{
 			pendingRootPaths.Clear();
+			sourceGuids.Clear();
 			ReloadFromSources();
 		}
 
@@ -531,7 +534,7 @@ namespace YanK
 			showChoice.Set(settings.ShowOriginal ? 0 : 1);
 			exportTree.Rebuild();
 			YanKUI.Show(exportTree.View, exportTree.Count > 0);
-			YanKUI.Show(noFiles, exportTree.Count == 0);
+			YanKUI.Show(noFiles, exportTree.Count == 0 && !AwaitsTree);
 		}
 	}
 }
