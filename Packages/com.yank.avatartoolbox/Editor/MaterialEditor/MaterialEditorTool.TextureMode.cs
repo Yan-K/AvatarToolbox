@@ -39,8 +39,6 @@ namespace YanK
 
 		private readonly List<TextureSlot> textureSlots = new List<TextureSlot>();
 		private Texture batchReplaceTexture;
-		// Only then does the tab show a count: materials may have been replaced since.
-		[System.NonSerialized] private bool texturesScanned;
 
 		private List<TextureSlot> GetFilteredTextureSlots()
 		{
@@ -67,7 +65,6 @@ namespace YanK
 				if (s.original != null && !previous.ContainsKey(s.original)) previous[s.original] = s;
 
 			textureSlots.Clear();
-			texturesScanned = true;
 
 			var materials = new List<Material>();
 
