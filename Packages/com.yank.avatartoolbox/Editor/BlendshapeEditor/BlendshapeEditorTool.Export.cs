@@ -17,6 +17,7 @@ namespace YanK
 				L("bseExportNonZero", "Non-Zero"),
 				L("bseExportModified", "Modified"),
 				L("bseCustomMode", "Custom"));
+			FitTexts(exportModes);
 			exportModes.At((int)ExportMode.CustomSelected).tooltip = L("bseExportCustomTip", "The ticked blendshapes.");
 			exportModes.Picked += index =>
 			{
