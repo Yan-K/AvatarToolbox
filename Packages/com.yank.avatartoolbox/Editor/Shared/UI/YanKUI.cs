@@ -173,6 +173,11 @@ namespace YanK
 			{
 				if (e.target == check) changed?.Invoke(e.newValue);
 			});
+			// A Toggle by itself takes no click while a modifier key is held.
+			check.RegisterCallback<ClickEvent>(e =>
+			{
+				if (e.button == 0 && (e.ctrlKey || e.shiftKey || e.altKey || e.commandKey) && check.enabledInHierarchy) check.value = !check.value;
+			});
 			return check;
 		}
 

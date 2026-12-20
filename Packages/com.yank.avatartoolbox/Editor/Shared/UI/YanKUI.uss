@@ -515,7 +515,7 @@
     height: 19px;
     margin: 2px 4px 0 0;
     padding: 0 8px;
-    border-radius: 9px;
+    border-radius: 0;
 }
 
 /* ── Without anything to work on ── */
