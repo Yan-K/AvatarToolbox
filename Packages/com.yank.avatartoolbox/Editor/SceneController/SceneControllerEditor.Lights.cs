@@ -7,7 +7,7 @@ using UnityEngine.UIElements;
 
 namespace YanK
 {
-	/// <summary>The Lights page: the directional light with its presets, the point lights and the reflection probe.</summary>
+	/// <summary>The lights of the Scene part: the directional light with its presets, the point lights and the reflection probe.</summary>
 	public partial class SceneControllerEditor
 	{
 		private const string kCubemapFolder = "Packages/com.yank.avatartoolbox/Runtime/Cubemaps";
@@ -20,39 +20,41 @@ namespace YanK
 		/// <summary>The preset that was picked or saved last: several may have the same angles.</summary>
 		private string _dirPicked;
 
-		private VisualElement BuildLights() => Gated("sun", Scroll(BuildDirectionalLight(), BuildPointLights(), BuildReflectionProbe()));
-
-		private VisualElement ShadowRow(string undo, Func<LightShadows> get, Action<LightShadows> set) =>
-			ChoiceRow(L("scShadows", "Shadows"), Choose(undo, () => (int)get(), i => set((LightShadows)i), L("scShadowNone", "None"), L("scShadowHard", "Hard"), L("scShadowSoft", "Soft")));
+		private VisualElement ShadowRow(string text, string undo, Func<LightShadows> get, Action<LightShadows> set) =>
+			ChoiceRow(text, Choose(undo, () => (int)get(), i => set((LightShadows)i), L("scShadowNone", "None"), L("scShadowHard", "Hard"), L("scShadowSoft", "Soft")));
 
 		// ── Directional light ──
 
-		private VisualElement BuildDirectionalLight()
+		private VisualElement BuildDirectionalLight() => Section("Toggle Directional Light", L("scDirLight", "Directional Light"), () => sc.dirLightEnabled, on =>
+		{
+			sc.dirLightEnabled = on;
+			if (on) SceneControllerRig.EnsureDirectionalLight(sc);
+			else SceneControllerRig.DestroyDirectionalLight(sc);
+		}, () =>
 		{
 			const string undo = "Directional Light Settings";
-			var presets = new ScenePresetLine(
+			ScenePresetLine presets = null;
+			presets = new ScenePresetLine(L("scLightingPreset", "Preset"),
 				under => YanKSearchableDropdown.Show(under, DirPresetItems(), picked => PickDirPreset((SceneControllerPresets.DirLightPreset)picked)),
-				() => SceneControllerPresets.NextDefaultDirLightPresetName("MyLight"), SaveDirPreset, RemoveDirPreset);
-			presets.AddToClassList("ysc-above");
-			Follow(CurrentDirPreset, now => presets.Set(now != null ? LabelOf(now) : L("scPickPreset", "— Pick preset —"), now != null && _dirUserNames.Contains(now.name)));
+				() => presets.OpenName(SceneControllerPresets.NextDefaultDirLightPresetName("MyLight")),
+				RemovableDirPresets, L("scDirNoUserPresets", "No user presets. Built-ins cannot be removed."), RemoveDirPresets);
+			presets.Saved += SaveDirPreset;
+			Follow(CurrentDirPreset, now => presets.Set(now != null ? LabelOf(now) : L("scPickPreset", "— Pick preset —")));
+			_shows.Add(presets.RefreshRemovable);
 
 			var strength = Slide(undo, L("scShadowStrength", "Shadow Strength"), 0f, 1f, 0.75f, () => sc.dirLightShadowStrength, v => sc.dirLightShadowStrength = v);
 			Follow(() => sc.dirLightShadows != LightShadows.None, strength.SetEnabled);
-
-			return Section("Toggle Directional Light", L("scDirLight", "Directional Light"), () => sc.dirLightEnabled, on =>
-				{
-					sc.dirLightEnabled = on;
-					if (on) SceneControllerRig.EnsureDirectionalLight(sc);
-					else SceneControllerRig.DestroyDirectionalLight(sc);
-				},
+			return new[]
+			{
 				Slide("Directional Light HV", L("scHorizontal", "Horizontal"), 0f, 360f, 120f, () => sc.dirLightHorizontal, v => sc.dirLightHorizontal = v, 1, "°"),
 				Slide("Directional Light HV", L("scVertical", "Vertical"), -89f, 89f, 50f, () => sc.dirLightVertical, v => sc.dirLightVertical = v, 1, "°"),
 				presets,
 				YanKUI.Row(L("scColor", "Color"), Paint(undo, () => sc.dirLightColor, c => sc.dirLightColor = c)),
 				Slide(undo, L("scIntensity", "Intensity"), 0f, 2f, 1f, () => sc.dirLightIntensity, v => sc.dirLightIntensity = v),
-				ShadowRow(undo, () => sc.dirLightShadows, s => sc.dirLightShadows = s),
-				strength);
-		}
+				ShadowRow(L("scShadows", "Shadows"), undo, () => sc.dirLightShadows, s => sc.dirLightShadows = s),
+				strength,
+			};
+		});
 
 		private List<SceneControllerPresets.DirLightPreset> DirPresets
 		{
@@ -107,36 +109,52 @@ namespace YanK
 			bool overwrite = user.Exists(p => p.name == requested);
 			string finalName = overwrite ? requested : SceneControllerPresets.MakeUniqueDirLightPresetName(requested);
 
-			KeepDirPreset(new SceneControllerPresets.DirLightPreset
+			SceneControllerPresets.AddDirLightPreset(new SceneControllerPresets.DirLightPreset
 			{
 				name = finalName,
 				horizontal = sc.dirLightHorizontal,
 				vertical = sc.dirLightVertical
 			});
-		}
-
-		private void KeepDirPreset(SceneControllerPresets.DirLightPreset preset)
-		{
-			SceneControllerPresets.AddDirLightPreset(preset);
-			_dirPicked = preset.name;
+			_dirPicked = finalName;
 			ReloadDirPresets();
 			Refresh();
 		}
 
-		/// <summary>Presets are not in the scene, so Undo doesn't know them: the notice brings it back.</summary>
-		private void RemoveDirPreset()
+		private List<SceneRemovable> RemovableDirPresets() =>
+			DirPresets.FindAll(p => _dirUserNames.Contains(p.name)).ConvertAll(p => new SceneRemovable(p.name, LabelOf(p)));
+
+		/// <summary>Presets are not in the scene, so Undo doesn't know them: the notice brings all of them back.</summary>
+		private bool RemoveDirPresets(List<object> names)
 		{
-			var preset = sc != null ? CurrentDirPreset() : null;
-			if (preset == null) return;
-			SceneControllerPresets.RemoveDirLightPreset(preset.name);
+			string picked = _dirPicked;
+			var removed = SceneControllerPresets.LoadDirLightPresets().FindAll(p => names.Contains(p.name));
+			foreach (var preset in removed) SceneControllerPresets.RemoveDirLightPreset(preset.name);
 			ReloadDirPresets();
 			Refresh();
-			Say(string.Format(L("scPresetRemoved", "“{0}” removed"), preset.name), false, L("scRestore", "Restore"), () => KeepDirPreset(preset));
+			Say(string.Format(L("scPresetRemoved", "“{0}” removed"), string.Join(", ", removed.ConvertAll(p => p.name))), false, L("scRestore", "Restore"), () =>
+			{
+				var now = SceneControllerPresets.LoadDirLightPresets();
+				foreach (var preset in removed)
+				{
+					// Not over one that was saved since.
+					if (now.Exists(p => p.name == preset.name)) preset.name = SceneControllerPresets.MakeUniqueDirLightPresetName(preset.name);
+					SceneControllerPresets.AddDirLightPreset(preset);
+				}
+				_dirPicked = picked;
+				ReloadDirPresets();
+				Refresh();
+			});
+			return true;
 		}
 
 		// ── Point lights ──
 
-		private VisualElement BuildPointLights()
+		private VisualElement BuildPointLights() => Section("Toggle Point Lights", L("scPointLights", "Rotating Point Lights (5)"), () => sc.pointLightsEnabled, on =>
+		{
+			sc.pointLightsEnabled = on;
+			if (on) SceneControllerRig.EnsurePointLights(sc);
+			else SceneControllerRig.DestroyPointLights(sc);
+		}, () =>
 		{
 			const string undo = "Point Lights Settings";
 			YanKSlider Knob(string text, float min, float max, float rest, Func<float> get, Action<float> set, int digits = 2) => Slide(undo, text, min, max, rest, get, v =>
@@ -149,7 +167,6 @@ namespace YanK
 			for (int i = 0; i < 5; i++)
 			{
 				int light = i;
-				// In the place of a name: it is the light's colour that tells which one it is.
 				var color = Paint(undo, () => sc.pointLightColors[light], c =>
 				{
 					sc.pointLightColors[light] = c;
@@ -160,59 +177,58 @@ namespace YanK
 				var intensity = Knob(null, 0f, 4f, 1f, () => sc.pointLightIntensities[light], v => sc.pointLightIntensities[light] = v);
 				intensity.tooltip = L("scIntensity", "Intensity");
 				intensity.AddToClassList("yk-row__control");
-				lights.Add(YanKUI.Box("yk-row", color, intensity));
+				// Number and colour stand in the place of a name, so that the slider begins where the others do.
+				lights.Add(YanKUI.Box("yk-row", YanKUI.Box("ysc-light", YanKUI.Text("#" + (i + 1), "ysc-number"), color), intensity));
 			}
 			lights.AddToClassList("ysc-above");
 
-			var strength = Knob(L("scShadowStrength", "Shadow Strength"), 0f, 1f, 1f, () => sc.pointLightsShadowStrength, v => sc.pointLightsShadowStrength = v);
+			var strength = Knob(L("scPlShadowStrength", "Shadow Strength (all)"), 0f, 1f, 1f, () => sc.pointLightsShadowStrength, v => sc.pointLightsShadowStrength = v);
 			Follow(() => sc.pointLightsShadows != LightShadows.None, strength.SetEnabled);
-
-			return Section("Toggle Point Lights", L("scPointLights", "Point Lights"), () => sc.pointLightsEnabled, on =>
-				{
-					sc.pointLightsEnabled = on;
-					if (on) SceneControllerRig.EnsurePointLights(sc);
-					else SceneControllerRig.DestroyPointLights(sc);
-				},
+			return new[]
+			{
 				lights,
 				Knob(L("scPlRadius", "Radius"), 0.5f, 5f, 1.5f, () => sc.pointLightsRadius, v => sc.pointLightsRadius = v),
 				Knob(L("scPlHeight", "Height"), 0f, 3f, 1.5f, () => sc.pointLightsHeight, v => sc.pointLightsHeight = v),
 				Knob(L("scPlRotSpeed", "Rotation Speed"), -360f, 360f, 30f, () => sc.pointLightsRotationSpeed, v => sc.pointLightsRotationSpeed = v, 1),
-				ShadowRow(undo, () => sc.pointLightsShadows, s =>
+				ShadowRow(L("scPlShadows", "Shadows (all)"), undo, () => sc.pointLightsShadows, s =>
 				{
 					sc.pointLightsShadows = s;
 					SceneControllerRig.RefreshPointLightPositions(sc);
 				}),
-				strength);
-		}
+				strength,
+			};
+		});
 
 		// ── Reflection probe ──
 
-		private VisualElement BuildReflectionProbe()
+		private VisualElement BuildReflectionProbe() => Section("Toggle Reflection Probe", L("scReflProbe", "Reflection Probe"), () => sc.reflectionProbeEnabled, on =>
+		{
+			sc.reflectionProbeEnabled = on;
+			if (on) SceneControllerRig.EnsureReflectionProbe(sc);
+			else SceneControllerRig.DestroyReflectionProbe(sc);
+		}, () =>
 		{
 			var cubemap = ScenePresetLine.Picker(under => YanKSearchableDropdown.Show(under, CubemapItems(), PickCubemap));
 			Follow(() => (cube: sc.reflectionProbeCubemap, there: sc.reflectionProbeCubemap != null), now =>
 				YanKUI.SetText(cubemap, now.there ? now.cube.name : L("scPickPreset", "— Pick preset —")));
-			var ping = YanKUI.Flat("target", () => EditorGUIUtility.PingObject(sc.reflectionProbe), L("scPing", "Ping"));
+			var ping = YanKUI.Button(null, L("scPing", "Ping"), () => EditorGUIUtility.PingObject(sc.reflectionProbe));
 			Follow(() => sc.reflectionProbe != null, ping.SetEnabled);
-			var line = YanKUI.Line(cubemap, ping);
-			line.AddToClassList("ysc-above");
+			var line = YanKUI.Row(L("scReflCubemap", "Cubemap"), YanKUI.Box("ysc-pair", cubemap, ping));
+			line.AddToClassList("ysc-spaced");
+			line.AddToClassList("ysc-cubemap");
 
-			var missing = YanKUI.Text(L("scReflNoCubes", "No Cubemaps found in Packages/com.yank.avatartoolbox/Runtime/Cubemaps. Drop HDRIs in that folder and set their Texture Shape to Cube."), "ysc-note");
-			Follow(() => sc.reflectionProbeEnabled && Cubemaps.Count == 0, on => YanKUI.Show(missing, on));
-
-			return Section("Toggle Reflection Probe", L("scReflProbe", "Reflection Probe"), () => sc.reflectionProbeEnabled, on =>
-				{
-					sc.reflectionProbeEnabled = on;
-					if (on) SceneControllerRig.EnsureReflectionProbe(sc);
-					else SceneControllerRig.DestroyReflectionProbe(sc);
-				},
+			var missing = Note(L("scReflNoCubes", "No Cubemaps found in Packages/com.yank.avatartoolbox/Runtime/Cubemaps. Drop HDRIs in that folder and set their Texture Shape to Cube."));
+			Follow(() => Cubemaps.Count == 0, on => YanKUI.Show(missing, on));
+			return new[]
+			{
 				line, missing,
 				Slide("Reflection Intensity", L("scReflIntensity", "Intensity"), 0f, 4f, 1f, () => sc.reflectionProbeIntensity, v =>
 				{
 					sc.reflectionProbeIntensity = v;
 					SceneControllerRig.ApplyReflectionProbe(sc);
-				}));
-		}
+				}),
+			};
+		});
 
 		/// <summary>Paths only: the cubemaps are large, so just the one that is picked is loaded.</summary>
 		private List<string> Cubemaps
