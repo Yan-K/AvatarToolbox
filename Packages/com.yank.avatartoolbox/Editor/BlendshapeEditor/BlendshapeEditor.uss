@@ -17,8 +17,15 @@
 }
 
 /* As wide as its text, so that the numbers stay readable. */
-.bse-views > .yk-button {
+.bse-views > .yk-button,
+.bse-uneven > .yk-button {
     flex-basis: auto;
+}
+
+/* Goes on below where the texts don't fit in one line. */
+.bse-views,
+.bse-uneven {
+    flex-wrap: wrap;
 }
 
 /* More groups than this scroll: the list needs the room. */

@@ -44,6 +44,7 @@ namespace YanK
 		{
 			base.OnEnable();
 			minSize = new Vector2(320f, 420f);
+			AssemblyReloadEvents.beforeAssemblyReload += KeepTicks;
 		}
 
 		protected override void Build(VisualElement root)
@@ -72,6 +73,9 @@ namespace YanK
 				EnsureImporterInit();
 			RefreshExport();
 			RefreshImport();
+			// Runs once the page is in a panel: that of a window behind another tab is not, until it is picked.
+			if (AwaitsTree)
+				exportPage.schedule.Execute(RestoreSources);
 		}
 
 		private void ShowTab(SmartPackageTab tab)
@@ -84,6 +88,10 @@ namespace YanK
 				if (entered && loadedPackages.Count > 0)
 					QueueDirtyTargetRefresh();
 				RefreshImport();
+			}
+			else
+			{
+				RestoreSources();
 			}
 			ShowPages();
 		}

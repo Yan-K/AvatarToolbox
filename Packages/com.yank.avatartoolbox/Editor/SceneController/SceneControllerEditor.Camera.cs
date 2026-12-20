@@ -1,24 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace YanK
 {
-	/// <summary>The Camera page, with the input of Play Mode.</summary>
+	/// <summary>The Camera part, and the one with the input of Play Mode.</summary>
 	public partial class SceneControllerEditor
 	{
-		private sealed class CameraRow
-		{
-			public GameObject Camera;
-			public string Name;
-			public Button Pick;
-		}
-
 		/// <summary>The camera whose name is being typed.</summary>
 		private GameObject _naming;
-		/// <summary>The camera "plus" just made: it goes again when its name is cancelled, and the one before is active again.</summary>
+		/// <summary>The camera "Add New" just made: it goes again when its name is cancelled, and the one before is active again.</summary>
 		private GameObject _pendingNewCamera;
 		private string _previousActiveCameraName;
 		/// <summary>The active custom camera itself. Undo makes the controller read its list again, so a deleted one is no longer in that.</summary>
@@ -26,20 +20,31 @@ namespace YanK
 		/// <summary>The active camera that was deleted in the Hierarchy: active again when undo brings it back.</summary>
 		private GameObject _lostCamera;
 
-		[NonSerialized] private VisualElement _cameraList;
-		[NonSerialized] private List<CameraRow> _cameraRows;
-		[NonSerialized] private GameObject _namingShown;
-		[NonSerialized] private SceneNameLine _nameLine;
+		private VisualElement[] BuildInput()
+		{
+			var invert = new Toggle();
+			invert.RegisterValueChangedCallback(e => Change("Invert Mouse Y", () => sc.invertMouseY = e.newValue));
+			Follow(() => sc.invertMouseY, invert.SetValueWithoutNotify);
+			return new[]
+			{
+				YanKUI.Block(
+					Note(L("scInputHelp", "Hold Right-Click to look around. WASD / QE move the camera (Free-Fly, RMB held) or move the avatar (no RMB / Orbit). Hold Shift in Free-Fly for 2× speed. Scroll wheel zooms distance in Orbit.")),
+					Slide("Movement Input Settings", L("scMouseSens", "Mouse Sensitivity"), 0.1f, 10f, 2f, () => sc.mouseSensitivity, v => sc.mouseSensitivity = v),
+					Slide("Movement Input Settings", L("scMoveSpeed", "Move Speed"), 0.1f, 10f, 1f, () => sc.moveSpeed, v => sc.moveSpeed = v),
+					Slide("Movement Input Settings", L("scVertSpeed", "Vertical Speed"), 0.1f, 10f, 1f, () => sc.verticalSpeed, v => sc.verticalSpeed = v),
+					YanKUI.Row(L("scInvertMouseY", "Invert Mouse Y"), invert)),
+			};
+		}
 
-		private VisualElement BuildCamera()
+		private VisualElement[] BuildCamera()
 		{
 			// ── Mode ──
 			var mode = new YanKChoice(L("scOrbit", "Orbit"), L("scFreeFly", "Free Fly"), L("scCamOff", "Off"));
-			mode.At((int)CameraControlMode.Off).tooltip = L("scCamOffHint", "Off: Scene Controller will not read input or modify the camera transform.\nUse this when another tool should have full control of the camera.");
 			mode.Picked += picked => SetCameraMode((CameraControlMode)picked);
 			Follow(() => (int)sc.cameraMode, mode.Set);
 			var others = Choose("Change External Camera Control", () => (int)sc.externalCameraControl, i => sc.externalCameraControl = (ExternalCameraControlMode)i,
 				L("scExtCamAllow", "Allow"), L("scExtCamBlock", "Block"));
+			var off = Note(L("scCamOffHint", "Off: Scene Controller will not read input or modify the camera transform.\nUse this when another tool should have full control of the camera."));
 
 			// ── What Orbit looks at ──
 			const int firstRow = 5;
@@ -48,7 +53,8 @@ namespace YanK
 				sc.boneTarget = (BoneTarget)bone;
 				sc.cameraPivotOffset = Vector3.zero;
 			}
-			var bones = new VisualElement();
+			var bones = YanKUI.Box("ysc-bones");
+			bones.Add(YanKUI.Text(L("scBoneTarget", "Bone to Inspect")));
 			bones.Add(YanKUI.Line(Choose("Change Bone Target", () => (int)sc.boneTarget < firstRow ? (int)sc.boneTarget : -1, Aim, SceneControllerConstants.BoneRow1Labels)));
 			bones.Add(YanKUI.Line(Choose("Change Bone Target", () => (int)sc.boneTarget >= firstRow ? (int)sc.boneTarget - firstRow : -1, i => Aim(i + firstRow), SceneControllerConstants.BoneRow2Labels)));
 			Follow(() => sc.boneTargetOverride == null && sc.avatarRoot != null, bones.SetEnabled);
@@ -58,61 +64,33 @@ namespace YanK
 				sc.boneTargetOverride = target;
 				sc.cameraPivotOffset = Vector3.zero;
 			}
-			var custom = Hold("Change Bone Override", L("scBoneOverride", "Custom Target"), true, () => sc.boneTargetOverride, AimAt);
-			var clear = YanKUI.Flat("close", () => Change("Change Bone Override", () => AimAt(null)), L("scRemove", "Remove"), 11f);
+			var clear = YanKUI.Flat("close", () => Change("Change Bone Override", () => AimAt(null)), null, 11f);
 			Follow(() => sc.boneTargetOverride != null, clear.SetEnabled);
+			var custom = YanKUI.Row(L("scBoneOverride", "Custom Target (override)"), Hold("Change Bone Override", true, () => sc.boneTargetOverride, AimAt), clear);
+			custom.AddToClassList("ysc-spaced");
+			var aim = YanKUI.Block(bones, custom);
 
-			var aim = new VisualElement();
-			aim.Add(bones);
-			aim.Add(YanKUI.Line(custom, clear));
-			aim.AddToClassList("ysc-above");
 			var orbit = new VisualElement();
 			orbit.Add(Slide("Camera Orbit", L("scDistance", "Distance"), 0.2f, 20f, 1.5f, () => sc.cameraDistance, v => sc.cameraDistance = v));
 			orbit.Add(Slide("Camera Orbit", L("scYaw", "Yaw"), -180f, 180f, 0f, () => sc.cameraYaw, v => sc.cameraYaw = v, 1, "°"));
 			orbit.Add(Slide("Camera Orbit", L("scPitch", "Pitch"), -89f, 89f, 0f, () => sc.cameraPitch, v => sc.cameraPitch = v, 1, "°"));
-			var fov = Slide("Camera FOV", L("scFov", "Field of View"), 20f, 100f, 60f, () => sc.cameraFov, v => sc.cameraFov = v, 1, "°");
+			var view = YanKUI.Block(Slide("Camera FOV", L("scFov", "Field of View"), 20f, 100f, 60f, () => sc.cameraFov, v => sc.cameraFov = v, 1, "°"), orbit);
 
-			// ── Free Fly's cameras ──
-			var add = YanKUI.Flat("plus", AddCamera, L("scAddNewPreset", "Add New"));
-			Follow(() => _naming == null, add.SetEnabled);
-			_cameraRows = new List<CameraRow>();
-			_namingShown = null;
-			_nameLine = null;
-			_cameraList = new VisualElement();
-			// No row stands for it: it can't be picked, only left over in a scene where an older version removed the active camera.
-			var standard = YanKUI.Button("camera", L("scDefaultCam", "(Default Camera)"), null);
-			standard.AddToClassList("ysc-wide");
-			standard.pickingMode = PickingMode.Ignore;
-			standard.focusable = false;
-			YanKUI.SetOn(standard, true);
-			var standardLine = YanKUI.Line(standard, YanKUI.Flat("target", () => EditorGUIUtility.PingObject(sc.defaultCameraGo), L("scPing", "Ping")));
-			Follow(() => string.IsNullOrEmpty(sc.activeCustomCameraName), on => YanKUI.Show(standardLine, on));
-			Follow(() => (sc.sceneCustomCameras, sc.activeCustomCameraName, _naming != null ? _naming : null), _ => ShowCameras());
-
-			var view = YanKUI.Block(aim, fov, orbit);
-			var cameras = YanKUI.Block(YanKUI.Title(L("scCustomCameras", "Custom Cameras"), add), standardLine, _cameraList);
+			VisualElement cameras = null;
+			While(() => sc.GetEffectiveCameraMode() == CameraControlMode.FreeFly, () => cameras = BuildCustomCameras());
 			Follow(() => sc.GetEffectiveCameraMode(), now =>
 			{
-				YanKUI.Show(view, now != CameraControlMode.Off);
+				YanKUI.Show(off, now == CameraControlMode.Off);
 				YanKUI.Show(aim, now == CameraControlMode.Orbit);
+				YanKUI.Show(view, now != CameraControlMode.Off);
 				YanKUI.Show(orbit, now == CameraControlMode.Orbit);
 				YanKUI.Show(cameras, now == CameraControlMode.FreeFly);
 			});
-			return Scroll(YanKUI.Block(YanKUI.Line(mode), ChoiceRow(L("scExtCamMode", "External Controllers"), others)), view, cameras, BuildInput());
-		}
-
-		private VisualElement BuildInput()
-		{
-			var title = YanKUI.Title(L("scInputSection", "Play Mode Input"), new YanKIcon("info"));
-			title.tooltip = L("scInputHelp", "Hold Right-Click to look around. WASD / QE move the camera (Free-Fly, RMB held) or move the avatar (no RMB / Orbit). Hold Shift in Free-Fly for 2× speed. Scroll wheel zooms distance in Orbit.");
-			var invert = new Toggle();
-			invert.RegisterValueChangedCallback(e => Change("Invert Mouse Y", () => sc.invertMouseY = e.newValue));
-			Follow(() => sc.invertMouseY, invert.SetValueWithoutNotify);
-			return YanKUI.Block(title,
-				Slide("Movement Input Settings", L("scMouseSens", "Mouse Sensitivity"), 0.1f, 10f, 2f, () => sc.mouseSensitivity, v => sc.mouseSensitivity = v),
-				Slide("Movement Input Settings", L("scMoveSpeed", "Move Speed"), 0.1f, 10f, 1f, () => sc.moveSpeed, v => sc.moveSpeed = v),
-				Slide("Movement Input Settings", L("scVertSpeed", "Vertical Speed"), 0.1f, 10f, 1f, () => sc.verticalSpeed, v => sc.verticalSpeed = v),
-				YanKUI.Row(L("scInvertMouseY", "Invert Mouse Y"), invert));
+			return new[]
+			{
+				YanKUI.Block(ChoiceRow(L("scCamMode", "Control Mode"), mode), ChoiceRow(L("scExtCamMode", "External Controllers"), others), off),
+				aim, view, cameras,
+			};
 		}
 
 		private void SetCameraMode(CameraControlMode newMode)
@@ -136,64 +114,56 @@ namespace YanK
 			});
 		}
 
-		// ── The list of cameras ──
+		// ── The scene's own cameras ──
 
-		/// <summary>The scene's list is made anew with every change of the hierarchy; the rows only when it is another one.</summary>
-		private void ShowCameras()
+		private VisualElement BuildCustomCameras()
 		{
-			var cameras = sc.sceneCustomCameras.FindAll(e => e != null && e.gameObject != null && !string.IsNullOrEmpty(e.name));
-			// Undone or deleted while its name was typed.
-			if (_naming == null) _naming = _pendingNewCamera = null;
-
-			bool same = ReferenceEquals(_naming, _namingShown) && cameras.Count == _cameraRows.Count;
-			for (int i = 0; same && i < cameras.Count; i++)
-				same = _cameraRows[i].Camera == cameras[i].gameObject && _cameraRows[i].Name == cameras[i].name;
-			if (!same)
+			var ping = YanKUI.Button(null, L("scPing", "Ping"), () => EditorGUIUtility.PingObject(ActiveCamera()));
+			var rename = YanKUI.Button(null, L("scRename", "Rename"), () =>
 			{
-				// Half typed, if it is still for the same camera.
-				string typed = _nameLine != null && ReferenceEquals(_naming, _namingShown) ? _nameLine.Text : null;
-				_namingShown = _naming;
-				_nameLine = null;
-				_cameraRows.Clear();
-				_cameraList.Clear();
-				foreach (var entry in cameras) AddCameraRow(entry, typed);
-			}
-			foreach (var row in _cameraRows)
-				if (row.Pick != null) YanKUI.SetOn(row.Pick, row.Name == sc.activeCustomCameraName);
-		}
-
-		private void AddCameraRow(CustomCameraEntry entry, string typed)
-		{
-			var camera = entry.gameObject;
-			string name = entry.name;
-			var row = new CameraRow { Camera = camera, Name = name };
-			_cameraRows.Add(row);
-			if (_naming != null && camera == _naming)
-			{
-				_nameLine = new SceneNameLine();
-				_nameLine.Saved += SaveCameraName;
-				_nameLine.Cancelled += CancelCameraName;
-				_cameraList.Add(_nameLine);
-				_nameLine.Open(typed ?? name);
-				return;
-			}
-			row.Pick = YanKUI.Button("camera", name, () => PickCamera(name), name);
-			row.Pick.AddToClassList("ysc-wide");
-			var rename = YanKUI.Flat(null, () =>
-			{
-				_naming = camera;
+				_naming = ActiveCamera();
 				Refresh();
-			}, L("scRename", "Rename"));
-			rename.Add(new ScenePencil());
-			var remove = YanKUI.Flat("trash", () => RemoveCamera(camera), L("scRemove", "Remove"));
-			// Built in: it is found by its name, and put back when it is missing.
-			bool own = name != SceneController.FreeFlyCamera;
-			rename.SetEnabled(own);
-			remove.SetEnabled(own);
-			var line = YanKUI.Line(row.Pick, YanKUI.Flat("target", () => EditorGUIUtility.PingObject(camera), L("scPing", "Ping")), rename, remove);
-			line.SetEnabled(_naming == null);
-			_cameraList.Add(line);
+			});
+			var line = new ScenePresetLine(L("scActiveCam", "Active"),
+				under => YanKSearchableDropdown.Show(under, SceneCameras().ConvertAll(e => new YanKSearchableDropdown.Item { label = e.name, payload = e.name }), name => PickCamera((string)name)),
+				AddCamera, RemovableCameras, null, RemoveCameras, ping, rename);
+			line.Saved += SaveCameraName;
+			line.Cancelled += CancelCameraName;
+			Follow(() => _naming != null ? _naming : null, camera =>
+			{
+				if (camera != null)
+				{
+					line.OpenName(camera.name);
+					return;
+				}
+				// Maybe undone or deleted while its name was typed.
+				_naming = _pendingNewCamera = null;
+				line.CloseName();
+			});
+			// The scene's list is made anew with every change of the hierarchy.
+			Follow(() => (list: sc.sceneCustomCameras, active: sc.activeCustomCameraName, naming: _naming != null), now =>
+			{
+				var active = ActiveCamera();
+				// Also the default one, left over in a scene where an older version removed the active camera.
+				line.Set(string.IsNullOrEmpty(now.active) ? L("scDefaultCam", "(Default Camera)") : now.active);
+				line.Open.SetEnabled(!now.naming);
+				ping.SetEnabled(active != null);
+				rename.SetEnabled(!now.naming && IsOwn(active));
+			});
+			_shows.Add(line.RefreshRemovable);
+			return YanKUI.Block(YanKUI.Title(L("scCustomCameras", "Custom Cameras")), line);
 		}
+
+		private List<CustomCameraEntry> SceneCameras() => sc.sceneCustomCameras.FindAll(e => e != null && e.gameObject != null && !string.IsNullOrEmpty(e.name));
+
+		private GameObject ActiveCamera() =>
+			string.IsNullOrEmpty(sc.activeCustomCameraName) ? sc.defaultCameraGo : SceneCameras().Find(e => e.name == sc.activeCustomCameraName)?.gameObject;
+
+		/// <summary>Not a built-in one: those are found by their names, and put back when they are missing.</summary>
+		private bool IsOwn(GameObject camera) => camera != null && camera != sc.defaultCameraGo && camera.name != SceneController.FreeFlyCamera;
+
+		private List<SceneRemovable> RemovableCameras() =>
+			SceneCameras().FindAll(e => IsOwn(e.gameObject)).ConvertAll(e => new SceneRemovable(e.gameObject, e.name));
 
 		private void PickCamera(string name) => Change("Switch Active Camera", () =>
 		{
@@ -212,16 +182,22 @@ namespace YanK
 			Refresh();
 		}
 
-		private void RemoveCamera(GameObject camera)
+		private void RemoveCamera(GameObject camera) => RemoveCameras(new List<object> { camera });
+
+		/// <summary>All of them in one undo step.</summary>
+		private bool RemoveCameras(List<object> picked)
 		{
-			if (camera == null) return;
+			var cameras = picked.Cast<GameObject>().Where(c => c != null).ToList();
+			if (cameras.Count == 0) return true;
 			Change("Remove Custom Camera", () =>
 			{
-				if (sc.activeCustomCameraName == camera.name) ActivateBuiltInCamera();
-				Undo.DestroyObjectImmediate(camera);
+				// While it is still there: the view goes back to the built-in camera with that one's own field of view.
+				if (cameras.Exists(c => c.name == sc.activeCustomCameraName)) ActivateBuiltInCamera();
+				foreach (var camera in cameras) Undo.DestroyObjectImmediate(camera);
 				sc.RefreshSceneCustomCameras();
 				ApplyActiveCamera();
 			});
+			return true;
 		}
 
 		/// <summary>In place of an active camera that is gone: Free Fly's own one in that mode, else the default one.</summary>
