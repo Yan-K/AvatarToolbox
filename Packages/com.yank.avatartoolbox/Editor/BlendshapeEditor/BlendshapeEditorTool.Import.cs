@@ -56,7 +56,9 @@ namespace YanK
 
 			timeLine = YanKUI.Line();
 			timeSlider = null;
-			return YanKUI.Box("bse-import", YanKUI.Line(clipField, previewButton), YanKUI.Line(importModes), timeLine);
+			cancelButton = YanKUI.Button(null, L("bseCancelPreview", "Cancel"), () => ChangeClip(null));
+			applyButton = YanKUI.Primary(null, L("bseApply", "Apply"), CommitImport);
+			return YanKUI.Box("bse-import", YanKUI.Line(clipField, previewButton), YanKUI.Line(importModes), timeLine, YanKUI.Line(cancelButton, YanKUI.Space(), applyButton));
 		}
 
 		private void RefreshImport()
