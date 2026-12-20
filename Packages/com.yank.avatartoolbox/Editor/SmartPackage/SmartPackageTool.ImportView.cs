@@ -31,14 +31,14 @@ namespace YanK
 			policyChoice.At((int)ConflictPolicy.Skip).tooltip = L("yspSkipTip", "On a conflict, keep the file in the project.");
 			policyChoice.At((int)ConflictPolicy.Ask).tooltip = L("yspAskTip", "Ask about each conflict. Plain updates are imported without asking.");
 			policyChoice.Picked += index => SetPolicy((ConflictPolicy)index);
-			expandAll = YanKUI.Flat("down", () => SetAllPackagesExpanded(true), L("yspExpandAll", "Expand All"));
-			foldAll = YanKUI.Flat("right", () => SetAllPackagesExpanded(false), L("yspFoldAll", "Fold All"));
-			return importHead = YanKUI.Head(YanKUI.Line(
-				YanKUI.Flat("plus", AddPackage, L("yspAddPackage", "Add Package…")),
-				policyChoice,
-				expandAll,
-				foldAll,
-				YanKUI.Flat("trash", ClearPackages, L("yspClearPackages", "Clear"))));
+			expandAll = YanKUI.Button(null, L("yspExpandAll", "Expand All"), () => SetAllPackagesExpanded(true));
+			foldAll = YanKUI.Button(null, L("yspFoldAll", "Fold All"), () => SetAllPackagesExpanded(false));
+			VisualElement first = Group(YanKUI.Button(null, L("yspAddPackage", "Add Package…"), AddPackage), policyChoice);
+			VisualElement others = Group(expandAll, foldAll, YanKUI.Button(null, L("yspClearPackages", "Clear"), ClearPackages));
+			first.AddToClassList("sp-group--grows");
+			others.AddToClassList("sp-end");
+			policyChoice.AddToClassList("sp-policy");
+			return importHead = YanKUI.Head(Wrap(first, others));
 		}
 
 		private void AddPackage()
@@ -106,6 +106,8 @@ namespace YanK
 			foreach (LoadedPackage package in loadedPackages)
 			{
 				rows.Add(new TreeItem { Node = package.Tree, Package = package, IsPackage = true });
+				if (TalliesBelow(package))
+					rows.Add(new TreeItem { Node = package.Tree, Package = package, IsPackage = true, IsTally = true });
 				if (!package.IsExpanded) continue;
 				foreach (PackageAssetNode child in package.Tree.Children)
 					AddImportRows(package, child, 1, rows);
@@ -120,24 +122,34 @@ namespace YanK
 				AddImportRows(package, child, depth + 1, rows);
 		}
 
+		// How many files of a package are of which kind stands behind its name, or in a row of its own where there is no room.
+		private bool TalliesBelow(LoadedPackage package)
+		{
+			EnsurePackageTally(package);
+			int kinds = new[] { package.BlockedCount, package.PathConflictCount, package.GuidConflictCount, package.UpdateCount, package.DuplicateCount }.Count(count => count > 0);
+			return kinds > (wide ? 3 : 0);
+		}
+
 		private void BindImportRow(TreeRow row, TreeItem item)
 		{
 			LoadedPackage package = item.Package;
-			EnsurePackageTally(package);
+			bool name = item.IsPackage && !item.IsTally, below = item.IsPackage && TalliesBelow(package);
 			row.EnableInClassList("sp-row--package", item.IsPackage);
+			row.EnableInClassList("sp-row--above", name && below);
 			YanKUI.Show(row.Picture, !item.IsPackage);
-			YanKUI.Show(row.Count, item.IsPackage);
-			YanKUI.Show(row.Close, item.IsPackage);
+			YanKUI.Show(row.Count, name);
+			YanKUI.Show(row.Close, name);
 			if (item.IsPackage)
 			{
 				row.Name.text = Path.GetFileName(package.FilePath);
 				row.Name.tooltip = package.FilePath;
 				row.Count.text = package.SelectedCount + " / " + package.LeafCount;
-				SetTally(row, 0, package.BlockedCount, L("yspBlockedCount", "{0} Blocked"), ImportConflictKind.Blocked);
-				SetTally(row, 1, package.PathConflictCount, L("yspPathConflictCount", "{0} Path Taken"), ImportConflictKind.PathConflict);
-				SetTally(row, 2, package.GuidConflictCount, L("yspGuidConflictCount", "{0} GUID Conflict"), ImportConflictKind.GuidConflict);
-				SetTally(row, 3, package.UpdateCount, L("yspUpdateCount", "{0} Update"), ImportConflictKind.Update);
-				SetTally(row, 4, package.DuplicateCount, L("yspIdenticalCount", "{0} Identical"), ImportConflictKind.Duplicate);
+				bool tallies = item.IsTally == below;
+				SetTally(row, 0, tallies ? package.BlockedCount : 0, L("yspBlockedCount", "{0} Blocked"), ImportConflictKind.Blocked);
+				SetTally(row, 1, tallies ? package.PathConflictCount : 0, L("yspPathConflictCount", "{0} Path Taken"), ImportConflictKind.PathConflict);
+				SetTally(row, 2, tallies ? package.GuidConflictCount : 0, L("yspGuidConflictCount", "{0} GUID Conflict"), ImportConflictKind.GuidConflict);
+				SetTally(row, 3, tallies ? package.UpdateCount : 0, L("yspUpdateCount", "{0} Update"), ImportConflictKind.Update);
+				SetTally(row, 4, tallies ? package.DuplicateCount : 0, L("yspIdenticalCount", "{0} Identical"), ImportConflictKind.Duplicate);
 				return;
 			}
 			row.Picture.image = GetCachedIconFor(item.Node);
@@ -150,11 +162,10 @@ namespace YanK
 				row.SetBadge(i, null);
 		}
 
-		// In a narrow window only the number has room; its colour and tooltip say what it counts.
-		private void SetTally(TreeRow row, int index, int count, string format, ImportConflictKind kind)
+		private static void SetTally(TreeRow row, int index, int count, string format, ImportConflictKind kind)
 		{
-			string text = string.Format(format, count);
-			row.SetBadge(index, count == 0 ? null : wide ? text : count.ToString(), kind, text);
+			string text = count == 0 ? null : string.Format(format, count);
+			row.SetBadge(index, text, kind, text);
 		}
 
 		// A badge per checked leaf, and on a folder the kind that most needs a look among its
@@ -208,11 +219,11 @@ namespace YanK
 			ShowPages();
 		}
 
-		// The same rows, ticked otherwise or compared with the project.
+		// The same files, ticked otherwise or compared with the project: a package may need a row for its tallies now.
 		private void RefreshImportValues()
 		{
 			if (!IsBuilt) return;
-			importTree.Refresh();
+			importTree.Rebuild();
 			RefreshImportTotals();
 		}
 

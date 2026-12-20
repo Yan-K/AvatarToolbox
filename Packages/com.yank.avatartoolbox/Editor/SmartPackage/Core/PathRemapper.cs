@@ -11,6 +11,8 @@ namespace YanK
 		private readonly FolderCollectionMode mode;
 		private readonly string rootFolderName;
 		private readonly HashSet<string> taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		// The last number each path was given, as all before it are taken.
+		private readonly Dictionary<string, int> numbers = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
 		public PathRemapper(FolderCollectionMode mode, string rootFolderName)
 		{
@@ -30,50 +32,36 @@ namespace YanK
 				case FolderCollectionMode.KeepStructure:
 					return normalized;
 				case FolderCollectionMode.AutoOrganize:
-					return Reserve(BuildAutoOrganize(normalized), reserve: true);
+					return Reserve("Assets/" + rootFolderName + "/" + BucketOf(normalized), Path.GetFileName(normalized));
 				case FolderCollectionMode.SingleFolder:
-					return Reserve(BuildSingleFolder(normalized), reserve: true);
+					return Reserve("Assets/" + rootFolderName, Path.GetFileName(normalized));
 				default:
 					return normalized;
 			}
 		}
 
-		private string BuildAutoOrganize(string normalized)
+		/// <summary>The folder for this kind of file under Auto Organize.</summary>
+		public static string BucketOf(string assetPath)
 		{
-			string fileName = Path.GetFileName(normalized);
-			string ext = Path.GetExtension(fileName).ToLowerInvariant();
-			string bucket = BucketByExtension.TryGetValue(ext, out string b) ? b : "Other";
-			return "Assets/" + rootFolderName + "/" + bucket + "/" + fileName;
+			string ext = Path.GetExtension(Path.GetFileName(assetPath)).ToLowerInvariant();
+			return BucketByExtension.TryGetValue(ext, out string bucket) ? bucket : "Other";
 		}
 
-		private string BuildSingleFolder(string normalized)
+		// The folder is never given to Path: its name may be half typed, and Path throws on characters that no name can have.
+		private string Reserve(string folder, string fileName)
 		{
-			string fileName = Path.GetFileName(normalized);
-			return "Assets/" + rootFolderName + "/" + fileName;
-		}
-
-		private string Reserve(string candidate, bool reserve)
-		{
-			if (!reserve)
-			{
-				taken.Add(candidate);
-				return candidate;
-			}
-
+			string candidate = folder + "/" + fileName;
 			if (taken.Add(candidate))
 				return candidate;
 
-			string dir = Path.GetDirectoryName(candidate).Replace('\\', '/');
-			string stem = Path.GetFileNameWithoutExtension(candidate);
-			string ext = Path.GetExtension(candidate);
-			int n = 1;
-			while (true)
-			{
-				string next = (string.IsNullOrEmpty(dir) ? "" : dir + "/") + stem + "_" + n + ext;
-				if (taken.Add(next))
-					return next;
-				n++;
-			}
+			string stem = Path.GetFileNameWithoutExtension(fileName);
+			string ext = Path.GetExtension(fileName);
+			numbers.TryGetValue(candidate, out int n);
+			string next;
+			do next = folder + "/" + stem + "_" + ++n + ext;
+			while (!taken.Add(next));
+			numbers[candidate] = n;
+			return next;
 		}
 
 		private static Dictionary<string, string> BuildBucketTable()

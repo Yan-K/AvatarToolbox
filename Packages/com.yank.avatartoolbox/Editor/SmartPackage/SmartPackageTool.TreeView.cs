@@ -169,6 +169,8 @@ namespace YanK
 			public PackageAssetNode Node;
 			public LoadedPackage Package;
 			public bool IsPackage;
+			/// <summary>The second row of a package: how many of its files are of which kind.</summary>
+			public bool IsTally;
 			public int Depth;
 
 			public bool CanFold => Node.IsFolder && Node.Children.Count > 0;
@@ -186,13 +188,16 @@ namespace YanK
 		{
 			public const int BadgeCount = 5;
 			private const float IndentWidth = 14f;
+			// Below a package's name, behind its arrow and box.
+			private const float TallyIndent = 36f;
 
 			public readonly Button Fold = YanKUI.Flat(null, null, null);
 			public readonly Toggle Check = YanKUI.Check(null, false, null);
 			public readonly Image Picture = new Image { scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
 			public readonly Label Name = YanKUI.Text(null, "yk-name");
 			public readonly Label Count = YanKUI.Text(null, "sp-count");
-			public readonly Button Close = YanKUI.Flat("close", null, L("yspRemove", "Remove"), 10f);
+			public readonly Button Close = YanKUI.Button(null, L("yspRemove", "Remove"), null);
+			private readonly Label origin = YanKUI.Text(null, "sp-row__origin");
 			private readonly VisualElement indent = YanKUI.Box("sp-row__indent");
 			private readonly VisualElement closedArrow = new YanKIcon("right", 10f), openArrow = new YanKIcon("down", 10f);
 			private readonly Label[] badges = new Label[BadgeCount];
@@ -210,6 +215,9 @@ namespace YanK
 				Picture.AddToClassList("sp-row__picture");
 				Count.AddToClassList("sp-row__count");
 				Close.AddToClassList("sp-row__close");
+				// Also a name that is still being typed stands there.
+				Name.enableRichText = origin.enableRichText = false;
+				YanKUI.Show(origin, false);
 				// The list keeps the keys.
 				Fold.focusable = Check.focusable = Close.focusable = false;
 				Add(indent);
@@ -217,6 +225,7 @@ namespace YanK
 				Add(Check);
 				Add(Picture);
 				Add(Name);
+				Add(origin);
 				Add(Count);
 				for (int i = 0; i < badges.Length; i++)
 					Add(badges[i] = YanKUI.Text(null, "sp-badge"));
@@ -225,11 +234,24 @@ namespace YanK
 
 			public void Set(TreeItem item, PackageAssetNode.ToggleState state)
 			{
-				indent.style.width = item.Depth * IndentWidth;
+				indent.style.width = item.IsTally ? TallyIndent : item.Depth * IndentWidth;
+				YanKUI.Show(Fold, !item.IsTally);
+				YanKUI.Show(Check, !item.IsTally);
+				YanKUI.Show(Name, !item.IsTally);
 				Fold.EnableInClassList("sp-row__fold--none", !item.CanFold);
 				YanKUI.Show(closedArrow, !item.IsOpen);
 				YanKUI.Show(openArrow, item.IsOpen);
 				SetState(Check, state);
+			}
+
+			/// <summary>Where a file is in the project, behind the name it has in the package; null = nothing there.</summary>
+			public void SetOrigin(string text, string tip = null, bool renamed = false)
+			{
+				YanKUI.Show(origin, text != null);
+				EnableInClassList("sp-row--moved", text != null);
+				origin.text = text;
+				origin.tooltip = tip;
+				origin.EnableInClassList("sp-row__origin--renamed", renamed);
 			}
 
 			/// <param name="text">null = no badge there.</param>
@@ -289,9 +311,6 @@ namespace YanK
 				int index = picked == null ? -1 : items.FindIndex(item => item.Node == picked);
 				if (index >= 0) View.SetSelectionWithoutNotify(new[] { index });
 			}
-
-			/// <summary>The same rows with other values.</summary>
-			public void Refresh() => View.RefreshItems();
 
 			/// <summary>The picked row belongs to what was taken away.</summary>
 			public void Forget() => picked = null;
