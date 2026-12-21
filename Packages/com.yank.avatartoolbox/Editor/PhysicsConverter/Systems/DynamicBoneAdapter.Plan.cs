@@ -15,6 +15,7 @@ namespace YanK.PhysicsConverter
         private const float kLeastFollow = 0.01f;
 
         private static readonly FitTarget kTarget = new FitTarget { Accumulates = false, OneForce = true, Falloff = FalloffBasis.RootRotation };
+        private static readonly FitTarget kTargetWithInert = new FitTarget { Accumulates = false, OneForce = true, Falloff = FalloffBasis.RootRotation, Inert = true };
 
         /// <summary>A root with everything that moves with it, and the fields as they would be for it alone.</summary>
         private sealed class Tree
@@ -57,7 +58,7 @@ namespace YanK.PhysicsConverter
             foreach (var tree in trees)
             {
                 CalculateLimits(tree, type, context);
-                tree.Inert = tree.ForEach(i => InertOf(set, tree, i, context.Options));
+                tree.Inert ??= tree.ForEach(i => InertOf(set, tree, i, context.Options));
                 tree.Radius = tree.ForEach(i => tree.Chain.Bones[i].Radius);
                 var alone = new List<Tree> { tree };
                 tree.Params = new[] { FieldOf(alone, t => t.Elasticity), FieldOf(alone, t => t.Damping), FieldOf(alone, t => t.Stiffness), FieldOf(alone, t => t.Inert), FieldOf(alone, t => t.Radius, 0) };
@@ -164,10 +165,23 @@ namespace YanK.PhysicsConverter
 
         #region Forces
 
+        /// <summary>Every frame until the options offer the choice.</summary>
+        private static DynamicBoneSteps StepsOf(ConvertOptions options) => DynamicBoneSteps.EveryFrame;
+
+        /// <summary>
+        /// The steps per second that the fields are for, and what they are multiplied with in a step. Without a choice of mode
+        /// there are always 60 steps of their own.
+        /// </summary>
+        private static (float fps, float time) RateOf(Type type, ConvertOptions options)
+        {
+            if (!Has(type, "m_UpdateMode")) return (60f, 1f);
+            float fps = Mathf.Clamp(options.DynamicBoneFps, 30f, 240f);
+            return (fps, StepsOf(options) == DynamicBoneSteps.EveryFrame ? 60f / fps : 1f);
+        }
+
         private void CalculateForces(ChainSet set, List<Tree> trees, Type type, PlanContext context)
         {
-            // Without the mode that takes one step per frame there are always 60 of them.
-            float fps = Has(type, "m_UpdateMode") ? Mathf.Clamp(context.Options.DynamicBoneFps, 30f, 240f) : 60f;
+            var (fps, time) = RateOf(type, context.Options);
             var issues = new List<Issue>();
             (float needed, float used) worst = default;
             foreach (var tree in trees)
@@ -177,11 +191,13 @@ namespace YanK.PhysicsConverter
                 bool pulled = tree.Chain.Bones.Exists(b => b.Gravity.Exists(g => g.Acceleration != 0f || g.SagDegrees != 0f));
                 if (pulled) tree.Chain.Bones.ForEach(Loosen);
 
-                var fit = Fit(set, tree, context.Options);
+                var (fit, formula) = Fit(set, tree, context.Options);
                 issues.AddRange(fit.Issues);
                 Response At60(int i) => new Response(fit.Segments[tree.Chain.Bones[i]].Return, fit.Segments[tree.Chain.Bones[i]].Keep);
+                // The answer fit finds it together with the rest. An exact fit keeps it.
+                if (Answers(set, context.Options) && context.Options.ApproximateImmobile)
+                    tree.Inert = tree.ForEach(i => i == 0 ? 0f : formula.Segments[tree.Chain.Bones[i]].Inert);
 
-                float time = 60f / fps;
                 tree.Elasticity = new float[tree.Count];
                 tree.Damping = new float[tree.Count];
                 for (int i = 1; i < tree.Count; i++)
@@ -194,7 +210,7 @@ namespace YanK.PhysicsConverter
                 }
 
                 if (fit.AlwaysStep == 0f && fit.FalloffStep == 0f) continue;
-                float share = ForceShare(At60(1), tree.Elasticity[1] * time, 1f - tree.Damping[1], fps);
+                float share = ForceShare(At60(1), new Response(tree.Elasticity[1] * time, 1f - tree.Damping[1]), fps) / time;
                 tree.Force = fit.Down * (fit.AlwaysStep * share);
                 tree.Gravity = fit.Down * (fit.FalloffStep * share);
             }
@@ -205,7 +221,11 @@ namespace YanK.PhysicsConverter
                 context.Report(new Issue(IssueLevel.Approximate, "ypcForceRange", "{0} would need {1}. Uses {2}", ObjectNames.NicifyVariableName("m_Elasticity"), worst.needed, worst.used));
         }
 
-        private FitResult Fit(ChainSet set, Tree tree, ConvertOptions options)
+        /// <summary>Whether the elasticity, damping and inert of every segment come from <see cref="AnswerFit"/>.</summary>
+        private static bool Answers(ChainSet set, ConvertOptions options) => options.FitLongChains && set.Accumulates;
+
+        /// <returns>What is used, and what the formula gave before an exact fit.</returns>
+        private (FitResult fit, FitResult formula) Fit(ChainSet set, Tree tree, ConvertOptions options)
         {
             var alone = new ChainSet { System = set.System, Host = set.Host, Accumulates = set.Accumulates, Step = set.Step };
             alone.Inertias.AddRange(set.Inertias);
@@ -213,8 +233,9 @@ namespace YanK.PhysicsConverter
             var chain = new Chain { Root = tree.From.Root };
             chain.Bones.AddRange(tree.Chain.Bones);
             alone.Chains.Add(chain);
-            var fit = ChainFit.Fit(alone, kTarget, options.FitLongChains, DisplayName);
-            return options.ExactFit && set.Accumulates != kTarget.Accumulates ? ExactFit.Apply(alone, kTarget, fit) : fit;
+            var target = options.ApproximateImmobile ? kTargetWithInert : kTarget;
+            var fit = ChainFit.Fit(alone, target, options.FitLongChains, DisplayName);
+            return (options.ExactFit && set.Accumulates != target.Accumulates ? ExactFit.Apply(alone, target, fit) : fit, fit);
         }
 
         /// <summary>For a bone that goes nearly all the way back in every step: less of that, and the gravity that makes it hang as far as before.</summary>
@@ -232,14 +253,14 @@ namespace YanK.PhysicsConverter
         }
 
         /// <summary>
-        /// From a movement per step of 1/60 s to the force field on a component of scale 1. The field is multiplied by the time of
-        /// a step, and the chain is to hang the same at the other rate. Without any way back it is to fall as fast.
+        /// From a movement per step of 1/60 s to one per step of 1/<paramref name="fps"/> s, with which the chain hangs the same.
+        /// Without any way back it is to fall as fast.
         /// </summary>
-        /// <param name="ret">What really acts in a step of 1/<paramref name="fps"/> s, as <paramref name="keep"/>.</param>
-        private static float ForceShare(Response at60, float ret, float keep, float fps)
+        /// <param name="now">What really acts in a step of 1/<paramref name="fps"/> s.</param>
+        private static float ForceShare(Response at60, Response now, float fps)
         {
-            if (at60.Return < 1e-4f) return at60.Keep < 1f ? (1f - keep) / (1f - at60.Keep) : 60f / fps;
-            return ret * (1f - at60.Return) / (at60.Return * Mathf.Max(1f - ret, 1e-4f)) * fps / 60f;
+            if (at60.Return < 1e-4f) return 60f / fps * (at60.Keep < 1f ? (1f - now.Keep) / (1f - at60.Keep) : 60f / fps);
+            return now.Return * (1f - at60.Return) / (at60.Return * Mathf.Max(1f - now.Return, 1e-4f));
         }
 
         #endregion
@@ -387,9 +408,10 @@ namespace YanK.PhysicsConverter
             ops.Set(component, "m_Root", roots[0]);
             ops.SetArray(component, "m_Roots", roots.GetRange(1, roots.Count - 1), optional: true);
 
-            // Fixed steps would jitter in frames without one. The price is that the movement depends on the frame rate a little.
-            ops.Set(component, "m_UpdateMode", Whole(type, "m_UpdateMode", kEveryFrame), optional: true);
-            ops.Set(component, "m_UpdateRate", FieldValue.Of(60f));
+            var (fps, _) = RateOf(type, context.Options);
+            bool fixedRate = Has(type, "m_UpdateMode") && StepsOf(context.Options) == DynamicBoneSteps.FixedRate;
+            ops.Set(component, "m_UpdateMode", Whole(type, "m_UpdateMode", fixedRate ? kFixedStep : kEveryFrame), optional: true);
+            ops.Set(component, "m_UpdateRate", FieldValue.Of(fixedRate ? fps : 60f));
             SetParam(ops, component, "m_Damping", FieldOf(group, t => t.Damping));
             SetParam(ops, component, "m_Elasticity", FieldOf(group, t => t.Elasticity));
             SetParam(ops, component, "m_Stiffness", FieldOf(group, t => t.Stiffness));

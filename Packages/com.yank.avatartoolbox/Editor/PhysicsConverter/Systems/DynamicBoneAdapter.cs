@@ -6,6 +6,15 @@ using UnityEngine;
 
 namespace YanK.PhysicsConverter
 {
+    /// <summary>How the Dynamic Bone components that are written take their steps.</summary>
+    public enum DynamicBoneSteps
+    {
+        /// <summary>One step in every frame (its Default mode): smooth, but the movement changes a little with the frame rate.</summary>
+        EveryFrame,
+        /// <summary>A fixed number of steps per second (its Normal mode): the same at any frame rate, but frames without a step stand still.</summary>
+        FixedRate,
+    }
+
     /// <summary>
     /// Dynamic Bone. It has no assembly definition, so nothing here can refer to its types. This part reads; writing is in
     /// DynamicBoneAdapter.Plan.cs and the colliders are in DynamicBoneAdapter.Colliders.cs.

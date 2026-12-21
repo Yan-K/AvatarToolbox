@@ -29,8 +29,13 @@ namespace YanK.PhysicsConverter
         public FalloffBasis Basis;
         public Vector3 Down = Vector3.down;
         public bool Accumulates;
-        /// <summary>How far the segments go along with the parent of the root, see <see cref="ChainFit.HoldOf"/>. Null = not at all. Only for simulating.</summary>
+        /// <summary>How far the segments go along with the parent of the root, see <see cref="ChainFit.HoldOf"/>. Null = not at all.</summary>
         public float[] Hold;
+        /// <summary>
+        /// 0–1: how much of the turning and of the movement of what the root is fixed to the segments go along with besides
+        /// <see cref="Hold"/>, all inertias together. Null = none.
+        /// </summary>
+        public float[] TurnFollow, MoveFollow;
         /// <summary>Only for simulating.</summary>
         public SourceStep Step;
     }
@@ -44,10 +49,17 @@ namespace YanK.PhysicsConverter
         public bool OneForce;
         /// <summary>What its gravity falloff looks at; None = it has none.</summary>
         public FalloffBasis Falloff;
+        /// <summary>With <see cref="OneForce"/>: it has a following of the movement alone (m_Inert), with which immobile and stiffness are made up.</summary>
+        public bool Inert;
     }
 
     /// <summary>At 60 steps per second; signs as in <see cref="ForceRun"/>.</summary>
-    public struct SegmentForce { public float Return, Keep, Pull, Acceleration, Falloff; }
+    public struct SegmentForce
+    {
+        public float Return, Keep, Pull, Acceleration, Falloff;
+        /// <summary>0–1, only with <see cref="FitTarget.Inert"/>: how much of the movement of what the root is fixed to the segment goes along with.</summary>
+        public float Inert;
+    }
 
     public sealed class FitResult
     {
@@ -76,6 +88,11 @@ namespace YanK.PhysicsConverter
         private const float kLeastStrength = 1e-9f;
         // What gravity this much stronger than the way back can't reach, no gravity can.
         private const float kMostPull = 10f;
+        // One force for a chain that the source bends further down than the target can ever hang: so many times the strongest
+        // force of the source at most. More would only hold the chain still.
+        private const float kMostOneForce = 4f;
+        // Degrees short of the most a force can bend the chain down, which is near enough.
+        private const float kNearEnough = 1f;
 
         #region Reading the model
 
@@ -137,8 +154,22 @@ namespace YanK.PhysicsConverter
                 Down = down,
                 Accumulates = set.Accumulates,
                 Hold = hold >= 0 ? bones.Select(b => hold < b.Follow.Length ? b.Follow[hold] : 0f).ToArray() : null,
+                TurnFollow = new float[count],
+                MoveFollow = new float[count],
                 Step = set.Step,
             };
+            for (int i = 0; i < count; i++)
+            {
+                float turn = 1f, move = 1f;
+                for (int j = 0; j < set.Inertias.Count && j < bones[i].Follow.Length; j++)
+                {
+                    if (j == hold) continue;
+                    float left = 1f - Mathf.Clamp01(bones[i].Follow[j]);
+                    if (set.Inertias[j].Rotation) turn *= left;
+                    if (set.Inertias[j].Position) move *= left;
+                }
+                (run.TurnFollow[i], run.MoveFollow[i]) = (1f - turn, 1f - move);
+            }
             for (int i = 0; i < count; i++)
             {
                 float faded = 0f;
@@ -278,6 +309,8 @@ namespace YanK.PhysicsConverter
             var turned = turn ?? PoseTurn(source);
             var rest = turned * TipDirection(source.Rest, source.Length);
             float wanted = Shapes.Angle(rest, TipDirection(Hang(source, falloff, turned), source.Length));
+            // Near the most it can reach the angle hardly grows, and the force that is still added makes the chain stiff.
+            wanted = Mathf.Min(wanted, Shapes.Angle(rest, TipDirection(pose(max, turned), source.Length)) - kNearEnough);
             float low = 0f, high = max;
             for (int i = 0; i < 40; i++)
             {
@@ -292,7 +325,10 @@ namespace YanK.PhysicsConverter
 
         #region Strength
 
-        /// <summary>What to multiply the strength ρ of a segment with, the first one being 1, so that the chain swings about as far.</summary>
+        /// <summary>
+        /// What to multiply the strength ρ of a segment with, the first one being 1, so that the chain swings about as far. Not for a
+        /// chain whose bending adds up going to one force, which <see cref="AnswerFit"/> does.
+        /// </summary>
         public static float Taper(bool sourceAccumulates, bool targetAccumulates, int segment) =>
             sourceAccumulates == targetAccumulates ? 1f : sourceAccumulates ? 1f / segment : segment;
 
@@ -335,7 +371,7 @@ namespace YanK.PhysicsConverter
         // What a run comes to in the target. Always and Fading are signed like ForceRun.Pull.
         private sealed class Fitted
         {
-            public float[] Strength, Return, Pull, Falloff;
+            public float[] Strength, Return, Keep, Inert, Pull, Falloff;
             public float Always, Fading;
         }
 
@@ -353,10 +389,11 @@ namespace YanK.PhysicsConverter
                     result.Segments[runs[r].Bones[i]] = new SegmentForce
                     {
                         Return = fits[r].Return[i],
-                        Keep = runs[r].Keep[i],
+                        Keep = fits[r].Keep[i],
                         Pull = fits[r].Pull[i],
                         Acceleration = 3600f * fits[r].Pull[i] * Low(fits[r].Strength[i], runs[r].Length[i]),
                         Falloff = fits[r].Falloff[i],
+                        Inert = fits[r].Inert[i],
                     };
             AddShort(set, result);
             AddIssues(set, runs, target, targetName, mixed, result.Issues);
@@ -366,15 +403,33 @@ namespace YanK.PhysicsConverter
         private static Fitted Fit(ForceRun run, FitTarget target, bool compensate)
         {
             int count = run.Length.Length;
-            var fit = new Fitted { Strength = new float[count], Return = new float[count], Pull = (float[])run.Pull.Clone(), Falloff = (float[])run.Falloff.Clone() };
-            for (int i = 0; i < count; i++)
+            var fit = new Fitted
             {
-                fit.Strength[i] = Strength(run.Return[i]) * (compensate ? Taper(run.Accumulates, target.Accumulates, i + 1) : 1f);
-                fit.Return[i] = run.Return[i] >= 1f ? 1f : ReturnOf(fit.Strength[i]);
-            }
-
+                Strength = new float[count], Return = new float[count], Keep = (float[])run.Keep.Clone(), Inert = new float[count],
+                Pull = (float[])run.Pull.Clone(), Falloff = (float[])run.Falloff.Clone(),
+            };
             var steps = Steps(run);
             var shares = Dominances(run, steps);
+            if (compensate && target.OneForce && run.Accumulates && !target.Accumulates)
+            {
+                // The force pulls back as well, and how strong it has to be depends on the elasticity: first as if the target hung
+                // like the source with the source's force, then once more with the force that came out.
+                var hang = Hang(run, true, Quaternion.identity, out var facing);
+                var source = new float[count];
+                for (int i = 0; i < count; i++)
+                    if ((run.Step & (SourceStep.FixedLength | SourceStep.Unknown)) == 0) source[i] = PulledBack(run, i, steps[i] * (1f - run.Falloff[i] * facing[i]), hang[i]);
+                Answer(run, target, source, Enumerable.Range(0, count).Select(i => PulledBack(run, i, steps[i], hang[i])).ToArray(), fit);
+                SolveOneForce(run, target, compensate, steps, shares, fit);
+                Answer(run, target, source, Enumerable.Range(0, count).Select(i =>
+                    PulledBack(run, i, fit.Always, Bend(run.Rest[i], fit.Always / Low(fit.Strength[i], run.Length[i]), run.Down))).ToArray(), fit);
+            }
+            else
+                for (int i = 0; i < count; i++)
+                {
+                    fit.Strength[i] = Strength(run.Return[i]) * (compensate ? Taper(run.Accumulates, target.Accumulates, i + 1) : 1f);
+                    fit.Return[i] = run.Return[i] >= 1f ? 1f : ReturnOf(fit.Strength[i]);
+                }
+
             if (target.OneForce) SolveOneForce(run, target, compensate, steps, shares, fit);
             else
             {
@@ -383,6 +438,40 @@ namespace YanK.PhysicsConverter
             }
             return fit;
         }
+
+        /// <summary>From a chain whose bending adds up to one force, whose bending does not.</summary>
+        private static void Answer(ForceRun run, FitTarget target, float[] source, float[] made, Fitted fit)
+        {
+            var segments = new AnswerFit.Segment[run.Length.Length];
+            for (int i = 0; i < segments.Length; i++)
+                segments[i] = new AnswerFit.Segment
+                {
+                    Return = run.Return[i],
+                    Keep = run.Keep[i],
+                    Length = run.Length[i],
+                    Hold = run.Hold != null ? run.Hold[i] : 0f,
+                    TurnFollow = run.TurnFollow != null ? run.TurnFollow[i] : 0f,
+                    MoveFollow = run.MoveFollow != null ? run.MoveFollow[i] : 0f,
+                    Gravity = source[i],
+                    TargetGravity = made[i],
+                    Limit = LimitOf(run.Bones?[i]?.Limit),
+                };
+            var answers = AnswerFit.ToDynamicBone(segments, target.Inert);
+            for (int i = 0; i < answers.Length; i++)
+            {
+                fit.Return[i] = answers[i].Return;
+                fit.Strength[i] = Strength(answers[i].Return);
+                fit.Keep[i] = answers[i].Keep;
+                fit.Inert[i] = answers[i].Inert;
+            }
+        }
+
+        private static float LimitOf(AngleLimit limit) =>
+            limit == null ? 0f : Mathf.Max(limit.Shape == LimitShape.Polar ? Mathf.Max(limit.MaxDegrees, limit.MaxYawDegrees) : limit.MaxDegrees, 1e-3f);
+
+        /// <summary>See <see cref="AnswerFit.Segment.Gravity"/>; <paramref name="step"/> with the sign of <see cref="ForceRun.Pull"/>.</summary>
+        private static float PulledBack(ForceRun run, int i, float step, Vector3 direction) =>
+            Mathf.Max(step * Vector3.Dot(direction, run.Down), 0f) / Mathf.Max(run.Length[i], 1e-6f);
 
         /// <summary>f of every segment, in meters per step.</summary>
         private static float[] Steps(ForceRun run)
@@ -499,8 +588,9 @@ namespace YanK.PhysicsConverter
                     return directions;
                 }
 
-                float still = MatchTip(run, true, 2f, Pose), level = still;
-                if (fades && Array.Exists(run.Falloff, f => f != 0f)) level = Mathf.Max(still, MatchTip(run, true, 2f, Pose, LevelTurn(run)));
+                float strongest = Mathf.Min(2f, kMostOneForce * steps.Max(s => Mathf.Abs(s)));
+                float still = MatchTip(run, true, strongest, Pose), level = still;
+                if (fades && Array.Exists(run.Falloff, f => f != 0f)) level = Mathf.Max(still, MatchTip(run, true, strongest, Pose, LevelTurn(run)));
                 fit.Fading = sign * Mathf.Min((level - still) / Vector3.Dot(PoseTurn(run) * run.Down, run.Down), level);
                 fit.Always = sign * level - fit.Fading;
             }
