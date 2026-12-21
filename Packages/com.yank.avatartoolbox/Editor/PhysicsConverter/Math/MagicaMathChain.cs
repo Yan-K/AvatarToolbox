@@ -90,14 +90,30 @@ namespace YanK.PhysicsConverter
             return directions;
         }
 
+        /// <summary>Whether <see cref="Hang"/> for <paramref name="rest"/> goes on from where one for <paramref name="before"/> left the chain, rather than from rest.</summary>
+        public static bool GoesOn(IReadOnlyList<Vector3> before, IReadOnlyList<Vector3> rest)
+        {
+            for (int i = 0; i < rest.Count; i++)
+                if (!IsSame(DirectionOf(rest[i]), DirectionOf(before[i]))) return false;
+            return true;
+        }
+
+        private static Point DirectionOf(Vector3 rest)
+        {
+            var direction = new Point(rest);
+            direction *= 1.0 / Math.Max(direction.Size, 1e-9);
+            return direction;
+        }
+
+        private static bool IsSame(Point direction, Point before) => (direction - before).Size < 1e-7;
+
         private void StartAt(IReadOnlyList<Vector3> rest)
         {
             bool same = _started;
             for (int i = 0; i < _count; i++)
             {
-                var direction = new Point(rest[i]);
-                direction *= 1.0 / Math.Max(direction.Size, 1e-9);
-                same &= (direction - _rest[i]).Size < 1e-7;
+                var direction = DirectionOf(rest[i]);
+                same &= IsSame(direction, _rest[i]);
                 _rest[i] = direction;
             }
             if (same) return;

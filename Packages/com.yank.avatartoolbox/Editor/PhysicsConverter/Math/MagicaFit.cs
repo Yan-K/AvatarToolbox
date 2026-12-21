@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using Complex = System.Numerics.Complex;
 
 namespace YanK.PhysicsConverter
@@ -203,13 +204,20 @@ namespace YanK.PhysicsConverter
             else
             {
                 var chosen = problem;
-                var (start, found) = Solve(problem, search);
                 // What follows the movement more than the turning: the component can give it all of the movement and only some of
-                // the turning instead.
-                if (source.Any(s => s.MoveFollow > s.TurnFollow + kNoticed))
+                // the turning instead. Fitted at the same time as the other.
+                var withCarried = source.Any(s => s.MoveFollow > s.TurnFollow + kNoticed)
+                    ? Task.Run(() =>
+                    {
+                        var other = new Problem(source, gravity, true, rooms, rawMotion);
+                        var (otherStart, otherFound) = Solve(other, search);
+                        return (problem: other, start: otherStart, found: otherFound);
+                    })
+                    : null;
+                var (start, found) = Solve(problem, search);
+                if (withCarried != null)
                 {
-                    var carriedProblem = new Problem(source, gravity, true, rooms, rawMotion);
-                    var (carriedStart, carried) = Solve(carriedProblem, search);
+                    var (carriedProblem, carriedStart, carried) = withCarried.GetAwaiter().GetResult();
                     if (carried.Error < found.Error) (found, start, chosen) = (carried, carriedStart, carriedProblem);
                 }
                 result = Rehung(found, start, new Problem(source, gravity, chosen.Carried, rooms, rawMotion, hanging));
@@ -498,6 +506,28 @@ namespace YanK.PhysicsConverter
                 _stepWays = Feel.Mix(_ways.Select((w, i) => (w.step, weights[i])).ToList());
             }
 
+            /// <summary>The same problem with room of its own to try settings in, so that both can be used at the same time.</summary>
+            private Problem(Problem other)
+            {
+                Carried = other.Carried;
+                (_source, _count, _length, _depth, _gravity) = (other._source, other._count, other._length, other._depth, other._gravity);
+                (_turn, _step, _size, _turnFeel, _stepFeel) = (other._turn, other._step, other._size, other._turnFeel, other._stepFeel);
+                (_limited, _turnAlong, _stepAlong, _turnAcross, _stepAcross) = (other._limited, other._turnAlong, other._stepAlong, other._turnAcross, other._stepAcross);
+                (_ways, _turnWays, _stepWays, _least, _cone) = (other._ways, other._turnWays, other._stepWays, other._least, other._cone);
+                (_push, _hung, _most) = (other._push, other._hung, other._most);
+                _pulled = (double[])other._pulled.Clone();
+                _chain = new MagicaFitChain(_length);
+                int frequencies = AnswerFit.Hz.Length;
+                _turnTried = Jagged(_count, frequencies);
+                _stepTried = Jagged(_count, frequencies);
+                _place90 = new double[other._place90.Length];
+                _turn90 = new double[other._turn90.Length];
+                _tip90 = new double[other._tip90.Length];
+                _stiffness = new double[_count];
+                _damping = new double[_count];
+                if (_limited) _limit = new double[_count];
+            }
+
             /// <summary>The source with every segment going along with its parent as much as its room is narrow, which is what a limit does to the small swings.</summary>
             private static AnswerFit.Segment[] Held(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<Room> rooms, bool along)
             {
@@ -533,20 +563,22 @@ namespace YanK.PhysicsConverter
                 for (int i = 0; i < _count; i++) reach[i + 1] = reach[i] + _length[i];
 
                 int cells = kReturns * kKeeps;
-                var gain = new Complex[cells, frequencies];
-                var carry = new Complex[cells, frequencies];
-                var below = new Complex[cells, frequencies];
-                var allowed = new bool[cells];
-                var turnPlace = new Complex[frequencies];
-                var stepPlace = new Complex[frequencies];
-                var turnShown = new Complex[frequencies];
-                var stepShown = new Complex[frequencies];
-                var picks = new int[_count];
-                double bestError = double.MaxValue, bestAttenuation = 0.0, bestInertia = 0.0;
-                var bestPicks = new int[_count];
-
-                for (int ai = 0; ai <= kSteps; ai++)
+                // Every attenuation on its own, at the same time; each keeps the inertias that came nearer than the ones before it.
+                // Of all of those, the first that is nearer than all before it in the same order is taken, as one at a time would.
+                var nearer = new List<(double total, int[] picks)>[kSteps + 1];
+                Parallel.For(0, kSteps + 1, MagicaMath.Threads, ai =>
                 {
+                    var gain = new Complex[cells, frequencies];
+                    var carry = new Complex[cells, frequencies];
+                    var allowed = new bool[cells];
+                    var turnPlace = new Complex[frequencies];
+                    var stepPlace = new Complex[frequencies];
+                    var turnShown = new Complex[frequencies];
+                    var stepShown = new Complex[frequencies];
+                    var picks = new int[_count];
+                    double bestError = double.MaxValue;
+                    var kept = nearer[ai] = new List<(double total, int[] picks)>();
+
                     double attenuation = (double)ai / kSteps;
                     for (int a = 0; a < kReturns; a++)
                         for (int b = 0; b < kKeeps; b++)
@@ -564,7 +596,6 @@ namespace YanK.PhysicsConverter
                                 var x = 1.0 - (1.0 - s) * (zk + d * zk * (1.0 - zk)) / denominator;
                                 gain[cell, k] = (s - (1.0 - s) * d * zk * attenuation * s / denominator) / x;
                                 carry[cell, k] = (1.0 - s) * (1.0 - d * zk) / denominator / x;
-                                below[cell, k] = x;
                             }
                         }
 
@@ -606,11 +637,25 @@ namespace YanK.PhysicsConverter
                                 stepShown[k] = stepPlace[k] * (2.0 - zk) - stepCarried;
                             }
                         }
-                        if (total >= bestError) continue;
-                        (bestError, bestAttenuation, bestInertia) = (total, attenuation, inertia);
+                        if (total >= bestError) kept.Add((double.MaxValue, null));
+                        else
+                        {
+                            bestError = total;
+                            kept.Add((total, (int[])picks.Clone()));
+                        }
+                    }
+                });
+
+                double bestAttenuation = 0.0, bestInertia = 0.0, nearest = double.MaxValue;
+                var bestPicks = new int[_count];
+                for (int ai = 0; ai <= kSteps; ai++)
+                    for (int mi = 0; mi <= kSteps; mi++)
+                    {
+                        var (total, picks) = nearer[ai][mi];
+                        if (total >= nearest) continue;
+                        (nearest, bestAttenuation, bestInertia) = (total, (double)ai / kSteps, (double)mi / kSteps);
                         Array.Copy(picks, bestPicks, _count);
                     }
-                }
 
                 var result = new Result { Stiffness = new float[_count], Damping = new float[_count], Attenuation = (float)bestAttenuation, Inertia = (float)bestInertia };
                 for (int i = 0; i < _count; i++)
@@ -636,38 +681,61 @@ namespace YanK.PhysicsConverter
                     stiffness0[i] = Math.Max(start.Stiffness[i], 1e-4);
                     damping0[i] = start.Damping[i];
                 }
-                var stiffness = new float[_count];
-                var damping = new float[_count];
-
-                double ErrorAt(double[] x)
+                int count = _limited ? 7 : 6;
+                // The ways from the best so far are tried in turn and the first one that is nearer is taken. A few of them are
+                // tried at the same time, each on a copy of the problem, and the first nearer one in the same order is taken, so the
+                // search goes the same way and counts the same tries as one at a time.
+                var copies = new Problem[Math.Max(1, Math.Min(MagicaMath.Threads.MaxDegreeOfParallelism, 2 * count))];
+                var stiffness = new float[copies.Length][];
+                var damping = new float[copies.Length][];
+                for (int c = 0; c < copies.Length; c++)
                 {
-                    Settings(x, stiffness0, damping0, stiffness, damping);
-                    return ErrorOf(stiffness, damping, x[4], x[5], x[6]);
+                    copies[c] = c == 0 ? this : new Problem(this);
+                    stiffness[c] = new float[_count];
+                    damping[c] = new float[_count];
                 }
 
-                int count = _limited ? 7 : 6;
+                double ErrorAt(int copy, double[] x)
+                {
+                    Settings(x, stiffness0, damping0, stiffness[copy], damping[copy]);
+                    return copies[copy].ErrorOf(stiffness[copy], damping[copy], x[4], x[5], x[6]);
+                }
+
                 var best = new[] { 0.0, 0.0, 0.0, 0.0, start.Attenuation, start.Inertia, 1.0 };
-                double bestError = ErrorAt(best);
+                double bestError = ErrorAt(0, best);
                 var moves = (double[])s_firstMoves.Clone();
-                var tried = new double[7];
+                var tried = new double[2 * count][];
+                for (int i = 0; i < tried.Length; i++) tried[i] = new double[7];
+                var errors = new double[tried.Length];
                 int tries = 1;
                 while (tries < kMostTries)
                 {
-                    bool moved = false;
-                    for (int j = 0; j < count && !moved; j++)
+                    int ways = 0;
+                    for (int j = 0; j < count; j++)
                         foreach (double sign in s_signs)
                         {
-                            Array.Copy(best, tried, 7);
-                            tried[j] = Math.Min(Math.Max(tried[j] + sign * moves[j], s_lowest[j]), s_highest[j]);
-                            if (tried[j] == best[j]) continue;
-                            double error = ErrorAt(tried);
-                            tries++;
-                            if (error >= bestError) continue;
-                            (bestError, moved) = (error, true);
-                            Array.Copy(tried, best, 7);
-                            break;
+                            var way = tried[ways];
+                            Array.Copy(best, way, 7);
+                            way[j] = Math.Min(Math.Max(way[j] + sign * moves[j], s_lowest[j]), s_highest[j]);
+                            if (way[j] != best[j]) ways++;
                         }
-                    if (moved) continue;
+                    int taken = -1;
+                    for (int from = 0; from < ways && taken < 0; from += copies.Length)
+                    {
+                        int to = Math.Min(from + copies.Length, ways), first = from;
+                        if (to - from == 1) errors[from] = ErrorAt(0, tried[from]);
+                        else Parallel.For(from, to, MagicaMath.Threads, i => errors[i] = ErrorAt(i - first, tried[i]));
+                        for (int i = from; i < to && taken < 0; i++)
+                            if (!(errors[i] >= bestError)) taken = i;
+                    }
+                    if (taken >= 0)
+                    {
+                        tries += taken + 1;
+                        bestError = errors[taken];
+                        Array.Copy(tried[taken], best, 7);
+                        continue;
+                    }
+                    tries += ways;
                     double most = 0.0;
                     for (int j = 0; j < count; j++) most = Math.Max(most, moves[j] *= 0.5);
                     if (most < kFinest) break;

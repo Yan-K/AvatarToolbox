@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using UnityEngine;
 using Complex = System.Numerics.Complex;
 
@@ -23,6 +24,9 @@ namespace YanK.PhysicsConverter
         // The fields go from 0 to 1 and count for this much of a step.
         private const double kFieldShare = 0.2;
         private const double kRateRatio = StepRate / 60.0;
+
+        /// <summary>For what is worked out side by side. On a busy computer more of them would mostly wait for the slowest.</summary>
+        internal static readonly ParallelOptions Threads = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(Environment.ProcessorCount / 2, 6)) };
 
         public readonly struct Setting
         {
@@ -193,31 +197,63 @@ namespace YanK.PhysicsConverter
         private const float kSearchGravity = 60f;
 
         private static readonly Dictionary<string, (float gravity, float falloff)> s_weights = new Dictionary<string, (float gravity, float falloff)>();
+        private const int kMostWeights = 4096;
 
         /// <summary>
-        /// The gravity in m/s², positive along <see cref="ForceRun.Down"/>, and the falloff with which a chain hangs as far as in
-        /// the source.
+        /// For every run, the gravity in m/s², positive along <see cref="ForceRun.Down"/>, and the falloff with which the chain
+        /// hangs as far as in the source.
         /// </summary>
-        /// <param name="stiffness">One for each segment; the one in <paramref name="setting"/> only says whether there is any.</param>
+        /// <param name="stiffness">One for each segment of each run; the one in <paramref name="setting"/> only says whether there is any.</param>
+        /// <param name="damping">The same; null = the one in <paramref name="setting"/> for all.</param>
         /// <param name="whole">Looks at the end of the chain; otherwise at the first segment as if it were alone.</param>
-        public static (float gravity, float falloff) Gravity(ForceRun run, IReadOnlyList<float> stiffness, Setting setting, bool whole) => Gravity(run, stiffness, null, setting, whole);
-
-        /// <param name="damping">One for each segment; null = the one in <paramref name="setting"/> for all.</param>
-        public static (float gravity, float falloff) Gravity(ForceRun run, IReadOnlyList<float> stiffness, IReadOnlyList<float> damping, Setting setting, bool whole)
+        public static (float gravity, float falloff)[] Gravity(IReadOnlyList<ForceRun> runs, IReadOnlyList<IReadOnlyList<float>> stiffness, IReadOnlyList<IReadOnlyList<float>> damping, Setting setting,
+            bool whole)
         {
-            if (Array.TrueForAll(run.Pull, w => w == 0f)) return (0f, 0f);
-            // Bisecting simulates thousands of steps, and the same chain is planned again whenever an option changes.
-            string key = KeyOf(run, stiffness, damping, setting, whole);
-            if (s_weights.TryGetValue(key, out var known)) return known;
-            if (s_weights.Count > 4096) s_weights.Clear();
-            return s_weights[key] = GravityAnew(run, stiffness, damping, setting, whole);
+            // Bisecting simulates thousands of steps, and the same chain is planned again whenever an option changes. Runs that
+            // aren't known are found side by side; what is known, and what is shared, is taken as it would be one run at a time
+            // in the same order, with the same forgetting when there are too many, since a key only rounds what it was found for.
+            int count = runs.Count, kept = s_weights.Count;
+            var answers = new (float gravity, float falloff)[count];
+            var anew = new List<(int run, string key)>();
+            var shared = new Dictionary<string, int>();
+            var from = new int[count];
+            bool forgotten = false;
+            for (int i = 0; i < count; i++)
+            {
+                from[i] = -1;
+                if (Array.TrueForAll(runs[i].Pull, w => w == 0f)) continue;
+                string key = KeyOf(runs[i], stiffness[i], damping?[i], setting, whole);
+                if (!forgotten && s_weights.TryGetValue(key, out answers[i])) continue;
+                if (shared.TryGetValue(key, out from[i])) continue;
+                if (kept > kMostWeights)
+                {
+                    (forgotten, kept) = (true, 0);
+                    shared.Clear();
+                }
+                shared[key] = from[i] = anew.Count;
+                anew.Add((i, key));
+                kept++;
+            }
+
+            var found = new (float gravity, float falloff)[anew.Count];
+            if (found.Length == 1) found[0] = GravityAnew(runs[anew[0].run], stiffness[anew[0].run], damping?[anew[0].run], setting, whole);
+            else if (found.Length > 1) Parallel.For(0, found.Length, Threads, j => found[j] = GravityAnew(runs[anew[j].run], stiffness[anew[j].run], damping?[anew[j].run], setting, whole));
+            for (int j = 0; j < found.Length; j++)
+            {
+                if (s_weights.Count > kMostWeights) s_weights.Clear();
+                s_weights[anew[j].key] = found[j];
+            }
+            for (int i = 0; i < count; i++)
+                if (from[i] >= 0) answers[i] = found[from[i]];
+            return answers;
         }
 
         private static (float gravity, float falloff) GravityAnew(ForceRun run, IReadOnlyList<float> stiffness, IReadOnlyList<float> damping, Setting setting, bool whole)
         {
             float sign = run.Pull.Sum() < 0f ? -1f : 1f, falloff = run.Basis == FalloffBasis.RootRotation ? run.Falloff[0] : run.Falloff.Max();
             Quaternion still = ChainFit.PoseTurn(run), level = ChainFit.LevelTurn(run);
-            Func<Quaternion, float> solve;
+            bool both = falloff > 0f && run.Basis != FalloffBasis.RootRotation;
+            Func<Quaternion, float> solve, apart = null;
             if (setting.Stiffness <= 0f)
             {
                 // Nothing to hang against: it falls, and only how fast matters.
@@ -228,8 +264,11 @@ namespace YanK.PhysicsConverter
             {
                 var each = new float[run.Length.Length];
                 for (int i = 0; i < each.Length; i++) each[i] = damping != null ? damping[i] : setting.Damping;
-                var chain = new MagicaChain(run.Length, stiffness, each, setting.Attenuation);
-                solve = turn => ChainFit.MatchTip(run, true, kSearchGravity, (x, turned) => chain.Hang(Array.ConvertAll(run.Rest, r => turned * r), run.Down * sign, x), turn);
+                Vector3[] Turned(Quaternion turn) => Array.ConvertAll(run.Rest, r => turn * r);
+                Func<Quaternion, float> On(MagicaChain chain) => turn => ChainFit.MatchTip(run, true, kSearchGravity, (x, turned) => chain.Hang(Turned(turned), run.Down * sign, x), turn);
+                solve = On(new MagicaChain(run.Length, stiffness, each, setting.Attenuation));
+                // The second pose starts the chain from rest again, so it can be found on a chain of its own at the same time.
+                if (both && !MagicaChain.GoesOn(Turned(level), Turned(still))) apart = On(new MagicaChain(run.Length, stiffness, each, setting.Attenuation));
             }
             else
             {
@@ -242,7 +281,18 @@ namespace YanK.PhysicsConverter
             }
 
             // A falloff that looks at the root only is known already, so one pose is enough.
-            float b = falloff > 0f ? solve(level) : 0f, a = falloff > 0f && run.Basis == FalloffBasis.RootRotation ? b : solve(still);
+            float a, b;
+            if (apart != null)
+            {
+                var first = Task.Run(() => solve(level));
+                a = apart(still);
+                b = first.GetAwaiter().GetResult();
+            }
+            else
+            {
+                b = falloff > 0f ? solve(level) : 0f;
+                a = falloff > 0f && run.Basis == FalloffBasis.RootRotation ? b : solve(still);
+            }
             if (a < 0.001f && b < 0.001f) return (0f, 0f);
             var (gravity, share) = WithFalloff(run.Basis, falloff, a, b, Vector3.Dot(still * run.Down, run.Down));
             return (gravity * sign, share);

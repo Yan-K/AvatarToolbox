@@ -484,20 +484,35 @@ namespace YanK.PhysicsConverter
 
         private static void SolveGravity(ChainSet set, Group group, bool fitLongChains)
         {
-            var solved = new List<(ForceRun run, float[] stiffness, float[] damping, float gravity, float falloff)>();
             var owners = group.Trees.SelectMany(tree => tree.Chain.Bones.Select(bone => (tree, bone))).ToDictionary(o => o.bone, o => o.tree);
             var lengths = group.Trees.ToDictionary(t => t, t => 0f);
             foreach (var tree in group.Trees) group.Own[tree] = 0f;
             // Solved again after the fit.
             (group.Gravity, group.Falloff, group.Down) = (0f, 0f, Vector3.down);
             float all = 0f;
-            foreach (var run in ChainFit.Runs(SetOf(set, group.Chains)))
+            var runs = ChainFit.Runs(SetOf(set, group.Chains));
+            var stiffness = runs.ConvertAll(run => Array.ConvertAll(run.Bones, b => group.Stiffness[b]));
+            var damping = runs.ConvertAll(run => Array.ConvertAll(run.Bones, b => group.Damping[b]));
+            // A run that hangs like one before it takes its gravity; the others are found together.
+            var like = new int[runs.Count];
+            var asked = new List<int>();
+            for (int r = 0; r < runs.Count; r++)
             {
-                var stiffness = Array.ConvertAll(run.Bones, b => group.Stiffness[b]);
-                var damping = Array.ConvertAll(run.Bones, b => group.Damping[b]);
-                int known = solved.FindIndex(s => IsAlike(s.run, s.stiffness, s.damping, run, stiffness, damping));
-                var (gravity, falloff) = known >= 0 ? (solved[known].gravity, solved[known].falloff) : MagicaMath.Gravity(run, stiffness, damping, group.Setting, fitLongChains);
-                solved.Add((run, stiffness, damping, gravity, falloff));
+                like[r] = -1;
+                for (int s = 0; s < r && like[r] < 0; s++)
+                    if (IsAlike(runs[s], stiffness[s], damping[s], runs[r], stiffness[r], damping[r])) like[r] = s;
+                if (like[r] < 0) asked.Add(r);
+            }
+            var found = MagicaMath.Gravity(asked.ConvertAll(r => runs[r]), asked.ConvertAll(r => (IReadOnlyList<float>)stiffness[r]), asked.ConvertAll(r => (IReadOnlyList<float>)damping[r]),
+                group.Setting, fitLongChains);
+            var solved = new (float gravity, float falloff)[runs.Count];
+            for (int a = 0; a < asked.Count; a++) solved[asked[a]] = found[a];
+
+            for (int r = 0; r < runs.Count; r++)
+            {
+                var run = runs[r];
+                if (like[r] >= 0) solved[r] = solved[like[r]];
+                var (gravity, falloff) = solved[r];
 
                 var tree = owners[run.Bones[0]];
                 float length = run.Length.Sum();
