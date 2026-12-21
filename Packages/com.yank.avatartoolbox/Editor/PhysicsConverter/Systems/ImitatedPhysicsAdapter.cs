@@ -14,9 +14,10 @@ namespace YanK.PhysicsConverter
         public ImitatedPhysicsAdapter() : base(
             new TypeSpec("ImitatedPhysics")
             {
-                Required = new[]
+                Essential = new[] { "rootTransform" },
+                Expected = new[]
                 {
-                    "version", "integrationType", "rootTransform", "ignoreTransforms", "ignoreOtherPhysBones", "endpointPosition", "multiChildType", "immobileType",
+                    "version", "integrationType", "ignoreTransforms", "ignoreOtherPhysBones", "endpointPosition", "multiChildType", "immobileType",
                     "limitType", "limitRotation", "limitRotationXCurve", "limitRotationYCurve", "limitRotationZCurve", "allowCollision", "colliders",
                     "collisionFilter", "avatarCollisionFilter", "allowGrabbing", "allowPosing", "grabMovement", "snapToHand", "pull", "pullCurve", "spring",
                     "springCurve", "momentum", "momentumCurve", "stiffness", "stiffnessCurve", "gravity", "gravityCurve", "gravityFalloff",
@@ -26,7 +27,7 @@ namespace YanK.PhysicsConverter
             },
             new TypeSpec("ImitatedPhysicsCollider")
             {
-                Required = new[] { "rootTransform", "shapeType", "radius", "height", "position", "rotation", "insideBounds", "bonesAsSphere", "isAvatar" },
+                Expected = new[] { "rootTransform", "shapeType", "radius", "height", "position", "rotation", "insideBounds", "bonesAsSphere", "isAvatar" },
             }) { }
 
         public override SystemId Id => SystemId.ImitatedPhysics;

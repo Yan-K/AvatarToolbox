@@ -7,16 +7,18 @@ namespace YanK.PhysicsConverter
     /// <summary>The constraints of the VRChat SDK. They can move another object than their own, and any number of them can be on one object.</summary>
     public sealed class VrcConstraintAdapter : ConstraintAdapter
     {
+        // Without the place of the first source there is no telling where any of them are.
+        private static readonly string[] s_sources = { "Sources.source0.SourceTransform" };
         private static readonly string[] s_common =
         {
             "IsActive", "GlobalWeight", "Locked", "TargetTransform", "SolveInLocalSpace", "FreezeToWorld", "RebakeOffsetsWhenUnfrozen",
-            "Sources.totalLength", "Sources.source0.SourceTransform", "Sources.source0.Weight", "Sources.source0.ParentPositionOffset",
+            "Sources.totalLength", "Sources.source0.Weight", "Sources.source0.ParentPositionOffset",
             "Sources.source0.ParentRotationOffset", "Sources.source15.SourceTransform", "Sources.overflowList",
         };
 
         public VrcConstraintAdapter() : base(SystemId.VrcConstraint, "VRChat Constraints", int.MaxValue)
         {
-            Types = Kinds.Select(kind => new TypeSpec(NameOf(kind)) { Required = s_common.Concat(Names.Of(kind)).ToArray(), Optional = Names.Optional }).ToArray();
+            Types = Kinds.Select(kind => new TypeSpec(NameOf(kind)) { Essential = s_sources, Expected = s_common.Concat(Names.Of(kind)).ToArray(), Optional = Names.Optional }).ToArray();
         }
 
         public override IReadOnlyList<TypeSpec> Types { get; }

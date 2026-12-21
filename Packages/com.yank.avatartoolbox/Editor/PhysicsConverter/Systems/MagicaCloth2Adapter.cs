@@ -22,9 +22,10 @@ namespace YanK.PhysicsConverter
 
         private static readonly TypeSpec ClothType = new TypeSpec("MagicaCloth2.MagicaCloth")
         {
-            Required = new[]
+            Essential = new[] { Data + "rootBones" },
+            Expected = new[]
                 {
-                    "clothType", "rootBones", "connectionMode", "rootRotation", "rotationalInterpolation", "gravity", "gravityDirection.x", "gravityDirection.y", "gravityDirection.z", "gravityFalloff",
+                    "clothType", "connectionMode", "rootRotation", "rotationalInterpolation", "gravity", "gravityDirection.x", "gravityDirection.y", "gravityDirection.z", "gravityFalloff",
                     Restoration + "useAngleRestoration", Restoration + "velocityAttenuation", Restoration + "gravityFalloff",
                     Inertia + "worldInertia", Inertia + "localInertia", Inertia + "depthInertia", Inertia + "movementInertiaSmoothing", Inertia + "centrifualAcceleration",
                     Inertia + "anchor", Inertia + "anchorInertia", Inertia + "teleportMode", Inertia + "movementSpeedLimit.value",
@@ -50,7 +51,7 @@ namespace YanK.PhysicsConverter
 
         private static TypeSpec ColliderSpecOf(string fullName, params string[] also) => new TypeSpec(fullName)
         {
-            Required = new[] { "center", "size" }.Concat(also).ToArray(),
+            Expected = new[] { "center", "size" }.Concat(also).ToArray(),
             Optional = also.Length > 0 ? new[] { "symmetryMode", "symmetryTarget", "reverseDirection" } : new[] { "symmetryMode", "symmetryTarget" },
         };
 

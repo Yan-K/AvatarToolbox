@@ -169,16 +169,25 @@ namespace YanK.PhysicsConverter
             if (reason != null) draft.Tell(reason);
         }
 
+        /// <summary>Also lists once what the target's version lacks and so leaves out.</summary>
         private Issue WhyNotWrite(SystemId target)
         {
             if (_cannotWrite.TryGetValue(target, out var reason)) return reason;
             try
             {
-                var status = AdapterOf(target)?.Check(Types);
+                var adapter = AdapterOf(target);
+                var status = adapter?.Check(Types);
                 if (status == null || !status.CanWrite)
                     // What is only a warning about a source is the reason why it can't be a target.
                     reason = status?.Reason != null ? new Issue(IssueLevel.Error, status.Reason.Key, status.Reason.Fallback, status.Reason.Args)
                         : new Issue(IssueLevel.Error, "ypcNotInstalled", "{0} is not installed", target);
+                else
+                    foreach (var skipped in status.Warnings)
+                    {
+                        var issue = skipped.Copy();
+                        issue.Category = adapter.Category;
+                        TypeCheck.AddSkipped(Plan.Issues, issue);
+                    }
             }
             catch (Exception e) when (!(e is OperationCanceledException)) { reason = Scanner.Unexpected(e); }
             _cannotWrite.Add(target, reason);

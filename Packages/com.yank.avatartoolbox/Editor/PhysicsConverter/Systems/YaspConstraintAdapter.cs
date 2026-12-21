@@ -39,16 +39,18 @@ namespace YanK.PhysicsConverter
             },
         };
 
+        // Without the place of the first source there is no telling where any of them are.
+        private static readonly string[] kSources = { "sources.item0.transform" };
         private static readonly string[] kCommon =
         {
             kVersion, "target", "active", "weight", "locked", kAnimated, "inLocalSpace", "holdInWorld", "rebakeWhenReleased", "smoothingSeconds",
-            "sources.count", "sources.item0.transform", "sources.item0.weight", "sources.item0.positionOffset", "sources.item0.rotationOffsetDegrees",
+            "sources.count", "sources.item0.weight", "sources.item0.positionOffset", "sources.item0.rotationOffsetDegrees",
             "sources.item15.transform", "sources.more",
         };
 
         public YaspConstraintAdapter() : base(YaspConstraints, "YASP Constraints", int.MaxValue, kNames)
         {
-            Types = Kinds.Select(kind => new TypeSpec(NameOf(kind)) { CreateIn = new[] { "YanK.Yasp" }, Required = kCommon.Concat(Names.Of(kind)).ToArray() }).ToArray();
+            Types = Kinds.Select(kind => new TypeSpec(NameOf(kind)) { CreateIn = new[] { "YanK.Yasp" }, Essential = kSources, Expected = kCommon.Concat(Names.Of(kind)).ToArray() }).ToArray();
         }
 
         public override IReadOnlyList<TypeSpec> Types { get; }

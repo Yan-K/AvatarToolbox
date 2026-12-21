@@ -280,7 +280,7 @@ namespace YanK.PhysicsConverter
                 return true;
             }
 
-            /// <summary>Whether this version of the type has all that the adapter needs.</summary>
+            /// <summary>Whether this version of the type has what the adapter can't do without. What else it lacks is skipped, with a warning.</summary>
             private bool IsSupported(ISystemAdapter adapter, Component component)
             {
                 var type = component.GetType();
@@ -288,13 +288,32 @@ namespace YanK.PhysicsConverter
                 supported = true;
                 foreach (var spec in adapter.Types)
                 {
-                    var issue = spec.FullName == type.FullName ? TypeCheck.Unsupported(type, spec) : null;
-                    if (issue == null) continue;
-                    Issue.Add(_result.Issues, issue);
-                    supported = false;
+                    if (spec.FullName != type.FullName) continue;
+                    var issue = TypeCheck.Unsupported(type, spec);
+                    if (issue != null)
+                    {
+                        issue.Category = adapter.Category;
+                        Issue.Add(_result.Issues, issue);
+                        supported = false;
+                    }
+                    else if (TypeCheck.Skipped(type, spec) is Issue skipped) Skip(skipped, adapter);
                 }
                 _supported.Add((adapter, type), supported);
                 return supported;
+            }
+
+            /// <summary>One warning for each type about all that it lacks, for the scan as a whole rather than for every item.</summary>
+            private void Skip(Issue skipped, ISystemAdapter adapter)
+            {
+                skipped.Category ??= adapter.Category;
+                TypeCheck.AddSkipped(_result.Issues, skipped);
+            }
+
+            /// <summary>Where an issue that comes up while reading goes.</summary>
+            private void Tell(List<Issue> issues, Issue issue, ISystemAdapter adapter)
+            {
+                if (issue.Key == TypeCheck.SkippedKey) Skip(issue, adapter);
+                else Issue.Add(issues, issue);
             }
 
             private void ReportMissingScripts()
@@ -309,7 +328,7 @@ namespace YanK.PhysicsConverter
 
             private void Read(SourceItem item, ISystemAdapter adapter)
             {
-                void Report(Issue issue) => Issue.Add(item.Issues, issue);
+                void Report(Issue issue) => Tell(item.Issues, issue, adapter);
                 var context = new ReadContext(item.Root, _types, _defaults, Report, collider => Collider(collider, item, adapter), _cache);
                 try { item.Model = adapter.Read(item, context); }
                 catch (Exception e) when (!(e is OperationCanceledException)) { Report(Unexpected(e)); }
@@ -331,7 +350,7 @@ namespace YanK.PhysicsConverter
                         if (reader != null)
                         {
                             var root = _result.Roots.Find(r => r.Covers(collider.transform)) ?? user.Root;
-                            known.specs = reader.ReadCollider(collider, new ReadContext(root, _types, _defaults, issue => Issue.Add(issues, issue), null, _cache)) ?? known.specs;
+                            known.specs = reader.ReadCollider(collider, new ReadContext(root, _types, _defaults, issue => Tell(issues, issue, reader), null, _cache)) ?? known.specs;
                         }
                     }
                     catch (Exception e) when (!(e is OperationCanceledException)) { Issue.Add(issues, Unexpected(e)); }

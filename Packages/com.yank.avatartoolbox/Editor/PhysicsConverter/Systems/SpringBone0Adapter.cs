@@ -21,12 +21,13 @@ namespace YanK.PhysicsConverter
         private readonly TypeSpec _spring = new TypeSpec("VRM.VRMSpringBone")
         {
             CreateIn = kOfficial,
-            Required = new[]
+            Essential = new[] { kRoots },
+            Expected = new[]
             {
-                kComment, SpringForce.StiffnessPath, SpringForce.PowerPath, SpringForce.DirectionPath, SpringForce.DragPath, kCenter, kRoots, kHitRadius, kGroups, kUpdate,
+                kComment, SpringForce.StiffnessPath, SpringForce.PowerPath, SpringForce.DirectionPath, SpringForce.DragPath, kCenter, kHitRadius, kGroups, kUpdate,
             },
         };
-        private readonly TypeSpec _group = new TypeSpec("VRM.VRMSpringBoneColliderGroup") { CreateIn = kOfficial, Required = new[] { "Colliders.[].Offset", "Colliders.[].Radius" } };
+        private readonly TypeSpec _group = new TypeSpec("VRM.VRMSpringBoneColliderGroup") { CreateIn = kOfficial, Expected = new[] { "Colliders.[].Offset", "Colliders.[].Radius" } };
 
         public SpringBone0Adapter() { Types = new[] { _spring, _group }; }
 

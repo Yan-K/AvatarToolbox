@@ -32,7 +32,7 @@ namespace YanK.PhysicsConverter
             ["ypcNotOnBasis"] = ("ypcNotOnBasisShort", "Removed by Basis"),
             ["ypcBasisLimit"] = ("ypcBasisLimitShort", "Basis keeps {1} of {0} chains"),
             ["ypcLimitVersion"] = ("ypcLimitVersionShort", "Angle limits need UniVRM 0.131.4"),
-            ["ypcUnknownVersion"] = ("ypcUnknownVersionShort", "{0}: version not supported"),
+            ["ypcUnknownVersion"] = ("ypcUnknownVersionShort", "{0}: unknown version, some settings skipped"),
         };
 
         /// <summary>What there is to say about one item.</summary>
@@ -189,13 +189,18 @@ namespace YanK.PhysicsConverter
                     if (adapter.Category != _category) continue;
                     var status = adapter.Check(s_types);
                     var reason = status.CanWrite ? null : status.Reason;
-                    yield return new TargetOption(adapter.DisplayName, adapter.Id, status.CanWrite, NoteOf(reason), reason != null && reason.Key != "ypcNotInstalled");
+                    string note = reason != null ? NoteOf(reason) : OnLine(status);
+                    yield return new TargetOption(adapter.DisplayName, adapter.Id, status.CanWrite, note, reason != null ? reason.Key != "ypcNotInstalled" : note != null);
                 }
             }
 
             /// <summary>Why a system can't be picked. A version that is not supported says so in full.</summary>
             private static string NoteOf(Issue reason) =>
                 reason == null ? null : reason.Key == "ypcNotInstalled" ? ShortOf(reason) : PhysicsConverterText.Of(reason);
+
+            /// <summary>What a version that can be picked leaves out, in full; null when nothing.</summary>
+            private static string OnLine(SystemStatus status) =>
+                status.Warnings.Count == 0 ? null : string.Join("\n", status.Warnings.Select(PhysicsConverterText.Of));
 
             /// <summary>The one that is picked already is taken back, so that nothing on this page is converted; null takes back any.</summary>
             private void Pick(TargetOption? option)
@@ -258,15 +263,19 @@ namespace YanK.PhysicsConverter
             /// <summary>What there is to say about the target, the scenes and the sources as a whole, the worst first.</summary>
             private List<Issue> Notices()
             {
-                // Why the picked target can't be used is on its line already.
-                string onLine = Target is SystemId target && Registry.Of(target)?.Check(s_types) is SystemStatus status && !status.CanWrite && status.Reason != null
-                    ? PhysicsConverterText.Of(status.Reason) : null;
+                // Why the picked target can't be used, or what its version leaves out, is on its line already.
+                var onLine = new HashSet<string>();
+                if (Target is SystemId target && Registry.Of(target)?.Check(s_types) is SystemStatus status)
+                {
+                    if (!status.CanWrite && status.Reason != null) onLine.Add(PhysicsConverterText.Of(status.Reason));
+                    if (status.CanWrite) onLine.UnionWith(status.Warnings.Select(PhysicsConverterText.Of));
+                }
                 var notices = new List<Issue>();
                 foreach (var issue in _window._sceneNotes.Concat(Choice.Issues))
                 {
                     if (PageOf(issue) is Category page && page != _category) continue;
                     string text = PhysicsConverterText.Of(issue);
-                    if (text != onLine && !notices.Exists(n => n.Level == issue.Level && PhysicsConverterText.Of(n) == text)) notices.Add(issue);
+                    if (!onLine.Contains(text) && !notices.Exists(n => n.Level == issue.Level && PhysicsConverterText.Of(n) == text)) notices.Add(issue);
                 }
                 var levels = IssueText.Levels.ToList();
                 return notices.OrderBy(n => levels.IndexOf(n.Level)).ToList();

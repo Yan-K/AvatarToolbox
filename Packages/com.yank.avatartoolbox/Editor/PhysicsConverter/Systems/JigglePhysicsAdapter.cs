@@ -25,10 +25,11 @@ namespace YanK.PhysicsConverter
 
         private static readonly TypeSpec RigType = new TypeSpec("GatorDragonGames.JigglePhysics.JiggleRig")
         {
-            Required = new[] { "animatedParameters" }
+            Essential = new[] { kData + "rootBone" },
+            Expected = new[] { "animatedParameters" }
                 .Concat(new[]
                 {
-                    "hasSerializedData", "serializedVersion", "rootBone", "excludeRoot", "excludedTransforms", "transformCachedData.[].restLocalPosition",
+                    "hasSerializedData", "serializedVersion", "excludeRoot", "excludedTransforms", "transformCachedData.[].restLocalPosition",
                     "jiggleColliders.[].transform", "jiggleColliders.[].collider.type", "jiggleColliders.[].collider.radius",
                     "jiggleColliders.[].collider.height", "jiggleColliders.[].collider.capsuleAxis",
                 }.Select(name => kData + name))
@@ -41,7 +42,7 @@ namespace YanK.PhysicsConverter
         /// <summary>A collider that hits every chain in the scene. Only for reading: Basis takes it off avatars.</summary>
         private static readonly TypeSpec SceneColliderType = new TypeSpec("GatorDragonGames.JigglePhysics.JiggleColliderExample")
         {
-            Required = new[] { "jiggleCollider.transform", "jiggleCollider.collider.type", "jiggleCollider.collider.radius", "jiggleCollider.collider.height", "jiggleCollider.collider.capsuleAxis" },
+            Expected = new[] { "jiggleCollider.transform", "jiggleCollider.collider.type", "jiggleCollider.collider.radius", "jiggleCollider.collider.height", "jiggleCollider.collider.capsuleAxis" },
             Optional = new[] { "jiggleCollider.collider.localOffset" },
         };
 

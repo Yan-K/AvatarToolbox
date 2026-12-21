@@ -30,9 +30,10 @@ namespace YanK.PhysicsConverter
 
         private static readonly TypeSpec ChainType = new TypeSpec("DynamicBone")
         {
-            Required = new[]
+            Essential = new[] { "m_Root" },
+            Expected = new[]
             {
-                "m_Root", "m_UpdateRate", "m_Damping", "m_DampingDistrib", "m_Elasticity", "m_ElasticityDistrib", "m_Stiffness", "m_StiffnessDistrib",
+                "m_UpdateRate", "m_Damping", "m_DampingDistrib", "m_Elasticity", "m_ElasticityDistrib", "m_Stiffness", "m_StiffnessDistrib",
                 "m_Inert", "m_InertDistrib", "m_Radius", "m_RadiusDistrib", "m_EndLength", "m_EndOffset", "m_Gravity", "m_Force", "m_Colliders", "m_Exclusions",
             },
             Optional = new[]
@@ -43,10 +44,10 @@ namespace YanK.PhysicsConverter
         };
         private static readonly TypeSpec ColliderType = new TypeSpec("DynamicBoneCollider")
         {
-            Required = new[] { "m_Direction", "m_Center", "m_Bound", "m_Radius", "m_Height" },
+            Expected = new[] { "m_Direction", "m_Center", "m_Bound", "m_Radius", "m_Height" },
             Optional = new[] { "m_Radius2" },
         };
-        private static readonly TypeSpec PlaneType = new TypeSpec("DynamicBonePlaneCollider") { Required = new[] { "m_Direction", "m_Center", "m_Bound" } };
+        private static readonly TypeSpec PlaneType = new TypeSpec("DynamicBonePlaneCollider") { Expected = new[] { "m_Direction", "m_Center", "m_Bound" } };
 
         public SystemId Id => SystemId.DynamicBone;
         public Category Category => Category.Physics;

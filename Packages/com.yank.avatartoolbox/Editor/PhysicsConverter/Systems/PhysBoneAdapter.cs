@@ -13,9 +13,10 @@ namespace YanK.PhysicsConverter
         public PhysBoneAdapter() : base(
             new TypeSpec(kChain)
             {
-                Required = new[]
+                Essential = new[] { "rootTransform" },
+                Expected = new[]
                 {
-                    "version", "integrationType", "rootTransform", "ignoreTransforms", "endpointPosition", "multiChildType", "immobileType", "limitType",
+                    "version", "integrationType", "ignoreTransforms", "endpointPosition", "multiChildType", "immobileType", "limitType",
                     "limitRotation", "limitRotationXCurve", "limitRotationYCurve", "limitRotationZCurve", "allowCollision", "colliders", "allowGrabbing",
                     "allowPosing", "grabMovement", "isAnimated", "parameter", "pull", "pullCurve", "spring", "springCurve", "stiffness", "stiffnessCurve",
                     "gravity", "gravityCurve", "gravityFalloff", "gravityFalloffCurve", "immobile", "immobileCurve", "radius", "radiusCurve",
@@ -31,7 +32,7 @@ namespace YanK.PhysicsConverter
             },
             new TypeSpec(kCollider)
             {
-                Required = new[] { "rootTransform", "shapeType", "insideBounds", "radius", "height", "position", "rotation", "bonesAsSpheres" },
+                Expected = new[] { "rootTransform", "shapeType", "insideBounds", "radius", "height", "position", "rotation", "bonesAsSpheres" },
                 Optional = new[] { "globalCollisionFlags", "globalCollision", "globalCollisionAllowSelf", "globalCollisionAllowOthers", "globalIgnoredPhysBones" },
             }) { }
 

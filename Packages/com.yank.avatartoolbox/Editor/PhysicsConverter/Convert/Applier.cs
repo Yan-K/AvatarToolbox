@@ -70,6 +70,7 @@ namespace YanK.PhysicsConverter
                 report.NewAssets.AddRange(run.NewFiles);
                 if (done)
                 {
+                    foreach (var skipped in run.Skipped) TypeCheck.AddSkipped(report.Issues, skipped);
                     foreach (var converted in run.Entries.Where(e => e.Item.Source != null))
                     {
                         var entry = EntryOf(converted.Item.Source);

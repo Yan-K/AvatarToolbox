@@ -19,9 +19,9 @@ namespace YanK.PhysicsConverter
             var common = new[]
             {
                 "kind", Names.Target, Names.Active, Names.Weight, Names.LocalSpace, Names.FreezeToWorld, Names.RebakeOffsets, Names.Smoothing, kOrder,
-                "sources", "sources.[].transform", "sources.[].weight", "sources.[].positionOffset", "sources.[].rotationOffset",
+                "sources", "sources.[].weight", "sources.[].positionOffset", "sources.[].rotationOffset",
             };
-            Types = new[] { new TypeSpec(kType) { Required = common.Concat(Kinds.SelectMany(Names.Of)).Distinct().ToArray(), Optional = Names.Optional } };
+            Types = new[] { new TypeSpec(kType) { Essential = new[] { "sources.[].transform" }, Expected = common.Concat(Kinds.SelectMany(Names.Of)).Distinct().ToArray(), Optional = Names.Optional } };
         }
 
         public override IReadOnlyList<TypeSpec> Types { get; }
@@ -172,7 +172,7 @@ namespace YanK.PhysicsConverter
             foreach (var existing in context.Existing)
             {
                 if (!(existing.Model is ConstraintSpec model) || model.Target != target) continue;
-                using (var fields = new SerializedObject(existing.Component)) first = Mathf.Max(first, fields.FindProperty(kOrder).intValue + 1);
+                using (var fields = new SerializedObject(existing.Component)) first = Mathf.Max(first, (fields.FindProperty(kOrder)?.intValue ?? -1) + 1);
             }
             return first;
         }

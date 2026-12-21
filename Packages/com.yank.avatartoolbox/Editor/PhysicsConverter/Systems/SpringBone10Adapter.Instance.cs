@@ -68,8 +68,8 @@ namespace YanK.PhysicsConverter
             }
             using (var fields = new SerializedObject(instance))
             {
-                if (fields.FindProperty("UpdateType").intValue == 0) context.ReportOnce(NoUpdate(instance));
-                if (fields.FindProperty("Vrm").objectReferenceValue) return true;
+                if (fields.FindProperty("UpdateType")?.intValue == 0) context.ReportOnce(NoUpdate(instance));
+                if (fields.FindProperty("Vrm")?.objectReferenceValue) return true;
             }
             if (!context.Options.AddVrmInstance) context.ReportOnce(NoObject(instance));
             else

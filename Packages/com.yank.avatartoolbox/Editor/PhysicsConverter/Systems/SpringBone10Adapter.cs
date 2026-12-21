@@ -25,21 +25,22 @@ namespace YanK.PhysicsConverter
         private readonly TypeSpec _instance = new TypeSpec("UniVRM10.Vrm10Instance")
         {
             CreateIn = kOfficial,
-            Required = new[]
+            Essential = new[] { kSprings + ".[]." + kJoints },
+            Expected = new[]
             {
-                "Vrm", "UpdateType", kGroups, kSprings + ".[]." + kName, kSprings + ".[]." + kSpringGroups, kSprings + ".[]." + kJoints, kSprings + ".[]." + kCenter,
+                "Vrm", "UpdateType", kGroups, kSprings + ".[]." + kName, kSprings + ".[]." + kSpringGroups, kSprings + ".[]." + kCenter,
             },
         };
         private readonly TypeSpec _joint = new TypeSpec(SpringBones.JointType)
         {
             CreateIn = kOfficial,
-            Required = new[] { SpringForce.StiffnessPath, SpringForce.PowerPath, SpringForce.DirectionPath, SpringForce.DragPath, kRadius },
+            Expected = new[] { SpringForce.StiffnessPath, SpringForce.PowerPath, SpringForce.DirectionPath, SpringForce.DragPath, kRadius },
             Optional = new[] { kLimit, kLimitOffset, kPitch, kYaw },
         };
-        private readonly TypeSpec _collider = new TypeSpec("UniVRM10.VRM10SpringBoneCollider") { CreateIn = kOfficial, Required = new[] { "ColliderType", "Offset", "Radius", "Tail", "Normal" } };
-        private readonly TypeSpec _group = new TypeSpec("UniVRM10.VRM10SpringBoneColliderGroup") { CreateIn = kOfficial, Required = new[] { "Name", "Colliders" } };
-        private readonly TypeSpec _object = new TypeSpec("UniVRM10.VRM10Object") { CreateIn = kOfficial, Required = new[] { kLookAtType } };
-        private readonly TypeSpec _humanoid = new TypeSpec("UniHumanoid.Humanoid") { Required = new[] { "m_Head", "m_Hips" } };
+        private readonly TypeSpec _collider = new TypeSpec("UniVRM10.VRM10SpringBoneCollider") { CreateIn = kOfficial, Expected = new[] { "ColliderType", "Offset", "Radius", "Tail", "Normal" } };
+        private readonly TypeSpec _group = new TypeSpec("UniVRM10.VRM10SpringBoneColliderGroup") { CreateIn = kOfficial, Expected = new[] { "Name", "Colliders" } };
+        private readonly TypeSpec _object = new TypeSpec("UniVRM10.VRM10Object") { CreateIn = kOfficial, Expected = new[] { kLookAtType } };
+        private readonly TypeSpec _humanoid = new TypeSpec("UniHumanoid.Humanoid") { Expected = new[] { "m_Head", "m_Hips" } };
 
         public SpringBone10Adapter() { Types = new[] { _instance, _joint, _collider, _group, _object, _humanoid }; }
 

@@ -145,10 +145,11 @@ namespace YanK.PhysicsConverter
             new TypeSpec(kChain)
             {
                 CreateIn = new[] { "YanK.Yasp" },
+                Essential = new[] { "root" },
                 // Only what every version has.
-                Required = new[]
+                Expected = new[]
                 {
-                    "dataVersion", "root", "ignored", "excludeOtherChains", "tipOffset", "branchMode", "colliders", "useGlobalColliders", "settings.model",
+                    "dataVersion", "ignored", "excludeOtherChains", "tipOffset", "branchMode", "colliders", "useGlobalColliders", "settings.model",
                     "settings.motionMode", "settings.steadyMode", "settings.limitMode", "settings.grabFollow", "bonesAreAnimated", "settingsAreAnimated",
                     "detectTeleports", "teleportSpeed", "settleSeconds", "pauseWhenInvisible", "movementBase", "canBeGrabbed", "canBePosed",
                 }.Concat(kNumbers.SelectMany(n => new[] { $"settings.{n}.value", $"settings.{n}.useCurve", $"settings.{n}.curve" })).ToArray(),
@@ -156,7 +157,7 @@ namespace YanK.PhysicsConverter
             new TypeSpec(kCollider)
             {
                 CreateIn = new[] { "YanK.Yasp" },
-                Required = new[] { "root", "shape", "radius", "height", "position", "rotationDegrees", "keepInside", "bonesAsSpheres", "isGlobal" },
+                Expected = new[] { "root", "shape", "radius", "height", "position", "rotationDegrees", "keepInside", "bonesAsSpheres", "isGlobal" },
             },
             NewChainNames(), kColliderNames)
         {

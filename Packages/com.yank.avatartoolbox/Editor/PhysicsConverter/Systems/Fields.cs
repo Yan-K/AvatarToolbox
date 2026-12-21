@@ -53,8 +53,8 @@ namespace YanK.PhysicsConverter
 
     /// <summary>
     /// Reads the fields of one component and keeps track of them: which feature each belongs to and whether it is in use, and, when
-    /// disposed of, which fields that are not at their default were never looked at. A field that is not there or of another type is
-    /// reported as an error.
+    /// disposed of, which fields that are not at their default were never looked at. A field that is not there or of another type
+    /// reads as its value for "off" or the default; when disposed of, one warning lists all of them.
     /// </summary>
     public sealed class Fields : IDisposable
     {
@@ -70,7 +70,7 @@ namespace YanK.PhysicsConverter
         private readonly string _typeName;
         // What was looked at as a whole, and all that has such a path under it.
         private readonly HashSet<string> _seen = new HashSet<string>(), _above = new HashSet<string>();
-        private readonly HashSet<string> _missing = new HashSet<string>();
+        private readonly List<string> _missing = new List<string>();
         private bool _done;
 
         /// <param name="defaults">Null when there are none. Then every field that is given no value for "off" counts as in use.</param>
@@ -220,11 +220,12 @@ namespace YanK.PhysicsConverter
         /// <summary>Looked at: they are only for display, for the editor, or kept by the component itself.</summary>
         public void Ignore(params string[] paths) => SeeAll(paths);
 
-        /// <summary>Finds the fields that were never looked at.</summary>
+        /// <summary>Finds the fields that were never looked at, and tells about those that are not there.</summary>
         public void Dispose()
         {
             if (_done) return;
             _done = true;
+            if (_missing.Count > 0) _report(TypeCheck.Skipped(_typeName, _missing));
             // Without defaults there is no telling which fields are in use.
             if (_defaults != null)
             {
@@ -270,10 +271,7 @@ namespace YanK.PhysicsConverter
 
         private void Missing(string path)
         {
-            if (!_missing.Add(path)) return;
-            var issue = new Issue(IssueLevel.Error, "ypcFieldMissing", "{0} has no field {1}", _typeName, path);
-            issue.Fields.Add(path);
-            _report(issue);
+            if (!_missing.Contains(path)) _missing.Add(path);
         }
 
         private bool IsDefault(SerializedProperty property)

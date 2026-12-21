@@ -48,6 +48,10 @@ namespace YanK.PhysicsConverter
         private readonly List<Component> _broughtAlong = new List<Component>();
         private readonly List<UnityEngine.Object> _assets = new List<UnityEngine.Object>();
         private readonly Dictionary<int, int> _elements = new Dictionary<int, int>();
+        /// <summary>Elements of lists that this version does not have, so that nothing is written into them either.</summary>
+        private readonly HashSet<int> _noElements = new HashSet<int>();
+        /// <summary>The fields that this version of each type does not have, by the name of the type.</summary>
+        private readonly Dictionary<string, List<string>> _skipped = new Dictionary<string, List<string>>();
         private readonly Dictionary<(UnityEngine.Object on, string path), int> _appended = new Dictionary<(UnityEngine.Object on, string path), int>();
         private Dictionary<(UnityEngine.Object on, string path), Write> _writes = new Dictionary<(UnityEngine.Object on, string path), Write>();
         private SerializedObject _open;
@@ -62,6 +66,8 @@ namespace YanK.PhysicsConverter
         public Issue Broken { get; private set; }
         /// <summary>Also when it failed: those that could not be deleted again.</summary>
         public readonly List<string> NewFiles = new List<string>();
+        /// <summary>What was left out because this version has no such field, one warning for each type.</summary>
+        public IEnumerable<Issue> Skipped => _skipped.Select(s => TypeCheck.Skipped(s.Key, s.Value));
 
         public ApplyRun(ConversionPlan plan, int session, IApplyTarget target)
         {
@@ -247,8 +253,13 @@ namespace YanK.PhysicsConverter
         {
             var on = Writable(append.Component);
             string path = PathOf(append.ArrayPath);
-            var list = Open(on).FindProperty(path);
-            if (list == null || !list.isArray) throw Missing(on, path);
+            var list = path != null ? Open(on).FindProperty(path) : null;
+            if (list == null || !list.isArray)
+            {
+                if (path != null) Skip(on, path);
+                _noElements.Add(append.ElementId);
+                return;
+            }
             int index = list.arraySize;
             list.arraySize = index + 1;
             _elements.Add(append.ElementId, index);
@@ -257,18 +268,32 @@ namespace YanK.PhysicsConverter
             _writes[(on, path)] = new Write { By = entry, Value = FieldValue.Size(index + 1), Verify = true };
         }
 
+        /// <summary>A field that this version does not have, or has with another type, is left out; one that is optional without a word.</summary>
         private void Set(Entry entry, UnityEngine.Object on, string path, FieldValue value, bool optional, bool verify)
         {
+            if (path == null) return;
             var property = Open(on).FindProperty(path);
             if (property == null && optional) return;
             UnityEngine.Object reference = null;
-            if (value.Kind == ValueKind.Reference && !value.Reference.IsNull)
+            if (property != null && value.Kind == ValueKind.Reference && !value.Reference.IsNull)
             {
                 reference = Resolve(value.Reference);
                 if (!reference) throw new InvalidOperationException("What " + path + " points to is gone");
             }
-            if (!FieldIO.Write(property, value, reference)) throw Missing(on, path);
+            if (!FieldIO.Write(property, value, reference))
+            {
+                Skip(on, path);
+                return;
+            }
             _writes[(on, path)] = new Write { By = entry, Value = value, Reference = reference, Verify = verify };
+        }
+
+        private void Skip(UnityEngine.Object on, string path)
+        {
+            string type = on.GetType().Name;
+            if (!_skipped.TryGetValue(type, out var paths)) _skipped.Add(type, paths = new List<string>());
+            path = TypeCheck.Plain(path);
+            if (!paths.Contains(path)) paths.Add(path);
         }
 
         private static void Call(UnityEngine.Object on, CallMethod call)
@@ -276,12 +301,6 @@ namespace YanK.PhysicsConverter
             var method = on.GetType().GetMethod(call.Method, BindingFlags.Instance | BindingFlags.Public, null, Type.EmptyTypes, null);
             if (method != null) method.Invoke(on, null);
             else if (!call.Optional) throw new MissingMethodException(on.GetType().Name, call.Method);
-        }
-
-        private static IssueException Missing(UnityEngine.Object on, string path)
-        {
-            var issue = new Issue(IssueLevel.Error, "ypcFieldMissing", "{0} has no field {1}", on.GetType().Name, path);
-            return new IssueException(issue);
         }
 
         // Fields that are written one after the other go in together: some only make sense that way.
@@ -320,8 +339,19 @@ namespace YanK.PhysicsConverter
             return o ? o : throw new InvalidOperationException(reference + " is gone");
         }
 
-        private string PathOf(string path) => kElement.Replace(path, match =>
-            _elements.TryGetValue(int.Parse(match.Groups[1].Value), out int index) ? "[" + index + "]" : throw new NotMadeException("The element of " + path));
+        /// <summary>Null when it goes through an element that this version has no list for.</summary>
+        private string PathOf(string path)
+        {
+            bool none = false;
+            string found = kElement.Replace(path, match =>
+            {
+                int id = int.Parse(match.Groups[1].Value);
+                if (_elements.TryGetValue(id, out int index)) return "[" + index + "]";
+                none |= _noElements.Contains(id);
+                return none ? match.Value : throw new NotMadeException("The element of " + path);
+            });
+            return none ? null : found;
+        }
 
         // ── Reading back ──
 
