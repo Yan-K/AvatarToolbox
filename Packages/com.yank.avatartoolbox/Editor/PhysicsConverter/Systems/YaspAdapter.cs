@@ -20,23 +20,84 @@ namespace YanK.PhysicsConverter
         // What this tool knows. Data of a newer version could mean something else.
         private const int kDataVersion = 1, kModel = 1;
 
-        // Numbers with a curve that have another name than in PhysBone.
+        // Numbers with a curve that have another name than in PhysBone. Inertia is a name of YASP's own.
         private static readonly Dictionary<string, string> kNumberNames = new Dictionary<string, string>
         {
+            ["pull"] = "returnStrength",
+            ["spring"] = "sway",
             ["immobile"] = "steadiness",
-            ["maxAngleX"] = "maxBendDegrees",
-            ["maxAngleZ"] = "maxSideBendDegrees",
+            ["maxAngleX"] = "angleLimitDegrees",
+            ["maxAngleZ"] = "sideAngleLimitDegrees",
+            ["maxStretch"] = "stretchLimit",
+            ["maxSquish"] = "squashLimit",
+            ["stretchMotion"] = "stretchResponse",
         };
 
+        // Numbers that have had the same name in every version; the others are in Names.
         private static readonly string[] kNumbers =
         {
-            "pull", "spring", "momentum", "stiffness", "gravity", "gravityFalloff", "steadiness", "wind", "maxBendDegrees", "maxSideBendDegrees",
-            "limitPitchDegrees", "limitYawDegrees", "limitRollDegrees", "radius", "maxStretch", "maxSquish", "stretchMotion",
+            "stiffness", "gravity", "gravityFalloff", "steadiness", "wind", "limitPitchDegrees", "limitYawDegrees", "limitRollDegrees", "radius",
         };
 
-        private static readonly string[] kParameters = { "angleParameter", "stretchParameter", "squishParameter", "grabbedParameter", "posedParameter" };
+        private static readonly string[] kParameters = { "angleParameter", "stretchParameter", "squashParameter", "grabbedParameter", "posedParameter" };
 
-        private static readonly PhysBoneNames kChainNames = new PhysBoneNames
+        /// <summary>
+        /// The names one type has. YASP renamed some fields before its first release without reading the old names, so a copy from
+        /// before keeps the old ones in its type and in what it saved. A field is read and written under the newest name that the
+        /// type has.
+        /// </summary>
+        private sealed class Names
+        {
+            // The newest name first.
+            private static readonly Dictionary<string, string[]> kOlder = new Dictionary<string, string[]>
+            {
+                ["returnStrength"] = new[] { "return", "pull" },
+                ["sway"] = new[] { "spring" },
+                ["inertia"] = new[] { "momentum" },
+                ["angleLimitDegrees"] = new[] { "maxBendDegrees" },
+                ["sideAngleLimitDegrees"] = new[] { "maxSideBendDegrees" },
+                ["stretchLimit"] = new[] { "maxStretch" },
+                ["squashLimit"] = new[] { "maxSquish" },
+                ["stretchResponse"] = new[] { "stretchMotion" },
+                ["resetOnDisable"] = new[] { "resetWhenDisabled" },
+                ["squashParameter"] = new[] { "squishParameter" },
+            };
+
+            private static readonly Dictionary<System.Type, Names> s_types = new Dictionary<System.Type, Names>();
+            /// <summary>When no type is known: the newest names.</summary>
+            public static readonly Names Newest = new Names(null);
+
+            private readonly System.Type _type;
+            private readonly Dictionary<string, string> _paths = new Dictionary<string, string>();
+            /// <summary>The <see cref="ChainRules"/> with these names, made when first needed.</summary>
+            public IReadOnlyList<MirrorRule> Rules;
+
+            private Names(System.Type type) { _type = type; }
+
+            public static Names Of(System.Type type)
+            {
+                if (type == null) return Newest;
+                if (!s_types.TryGetValue(type, out var names)) s_types.Add(type, names = new Names(type));
+                return names;
+            }
+
+            /// <summary>The path of a field by its newest name. <paramref name="parent"/>: the path it is in, with the dot.</summary>
+            public string Path(string name, string parent = "")
+            {
+                if (_type == null || !kOlder.TryGetValue(name, out var older)) return parent + name;
+                if (!_paths.TryGetValue(parent + name, out string path))
+                {
+                    path = new[] { name }.Concat(older).Select(n => parent + n).FirstOrDefault(p => TypeCheck.Missing(_type, new[] { p }).Count == 0) ?? parent + name;
+                    _paths.Add(parent + name, path);
+                }
+                return path;
+            }
+        }
+
+        // Those of the component being read, or of the type being added.
+        private Names _names = Names.Newest;
+
+        private static PhysBoneNames NewChainNames() => new PhysBoneNames
         {
             Paths = new Dictionary<string, string>
             {
@@ -56,7 +117,6 @@ namespace YanK.PhysicsConverter
                 // A held joint always stays where it was taken.
                 ["snapToHand"] = null,
             },
-            Curves = Number,
             Switches = new[] { "allowCollision", "allowGrabbing", "allowPosing" },
             LimitRotation = null,
             LimitAngles = new[] { "limitPitchDegrees", "limitYawDegrees", "limitRollDegrees" },
@@ -75,21 +135,22 @@ namespace YanK.PhysicsConverter
             },
         };
 
-        private static CurveSlot Number(string name)
+        private CurveSlot Number(string name)
         {
-            string own = kNumberNames.TryGetValue(name, out string renamed) ? renamed : name;
-            return new CurveSlot($"settings.{own}.value", $"settings.{own}.curve", $"settings.{own}.useCurve");
+            string own = _names.Path(kNumberNames.TryGetValue(name, out string renamed) ? renamed : name, "settings.");
+            return new CurveSlot($"{own}.value", $"{own}.curve", $"{own}.useCurve");
         }
 
         public YaspAdapter() : base(
             new TypeSpec(kChain)
             {
                 CreateIn = new[] { "YanK.Yasp" },
+                // Only what every version has.
                 Required = new[]
                 {
                     "dataVersion", "root", "ignored", "excludeOtherChains", "tipOffset", "branchMode", "colliders", "useGlobalColliders", "settings.model",
                     "settings.motionMode", "settings.steadyMode", "settings.limitMode", "settings.grabFollow", "bonesAreAnimated", "settingsAreAnimated",
-                    "resetWhenDisabled", "detectTeleports", "teleportSpeed", "settleSeconds", "pauseWhenInvisible", "movementBase", "canBeGrabbed", "canBePosed",
+                    "detectTeleports", "teleportSpeed", "settleSeconds", "pauseWhenInvisible", "movementBase", "canBeGrabbed", "canBePosed",
                 }.Concat(kNumbers.SelectMany(n => new[] { $"settings.{n}.value", $"settings.{n}.useCurve", $"settings.{n}.curve" })).ToArray(),
             },
             new TypeSpec(kCollider)
@@ -97,7 +158,10 @@ namespace YanK.PhysicsConverter
                 CreateIn = new[] { "YanK.Yasp" },
                 Required = new[] { "root", "shape", "radius", "height", "position", "rotationDegrees", "keepInside", "bonesAsSpheres", "isGlobal" },
             },
-            kChainNames, kColliderNames) { }
+            NewChainNames(), kColliderNames)
+        {
+            ChainNames.Curves = Number;
+        }
 
         public override SystemId Id => Yasp;
         public override string DisplayName => "YASP";
@@ -110,7 +174,9 @@ namespace YanK.PhysicsConverter
         // "Other" lets more than nobody do it.
         private static FieldValue ToSwitch(FieldValue choice) => FieldValue.Of(choice.Int != 0);
 
-        protected override IReadOnlyList<MirrorRule> ChainRules { get; } = new[]
+        protected override IReadOnlyList<MirrorRule> ChainRules => _names.Rules ??= NewChainRules();
+
+        private MirrorRule[] NewChainRules() => new[]
         {
             new MirrorRule("endpointPosition", "tipOffset"),
             new MirrorRule("multiChildType", "branchMode"),
@@ -130,9 +196,9 @@ namespace YanK.PhysicsConverter
             new MirrorRule("version", "settings.model", group: ForceGroup),
             new MirrorRule("integrationType", "settings.motionMode", group: ForceGroup),
             new MirrorRule("pull", Number("pull"), CurveAxis.BoneIndex, group: ForceGroup),
-            // Spring of PhysBone is Momentum in Advanced mode.
+            // Spring of PhysBone is Inertia in Advanced mode.
             new MirrorRule("spring", Number("spring"), CurveAxis.BoneIndex, group: ForceGroup, readWhen: kSimple),
-            new MirrorRule("spring", Number("momentum"), CurveAxis.BoneIndex, group: ForceGroup, readWhen: kAdvanced),
+            new MirrorRule("spring", Number("inertia"), CurveAxis.BoneIndex, group: ForceGroup, readWhen: kAdvanced),
             new MirrorRule("stiffness", Number("stiffness"), CurveAxis.BoneIndex, group: ForceGroup),
             new MirrorRule("gravity", Number("gravity"), CurveAxis.BoneIndex, group: ForceGroup),
             new MirrorRule("gravityFalloff", Number("gravityFalloff"), CurveAxis.BoneIndex, group: ForceGroup),
@@ -168,6 +234,7 @@ namespace YanK.PhysicsConverter
 
         protected override bool Runs(Component component, Transform root, ReadContext context)
         {
+            _names = Names.Of(component.GetType());
             using (var data = new SerializedObject(component))
             {
                 int version = data.FindProperty("dataVersion")?.intValue ?? kDataVersion, model = data.FindProperty("settings.model")?.intValue ?? kModel;
@@ -188,7 +255,8 @@ namespace YanK.PhysicsConverter
                 using (var data = new SerializedObject(output))
                 {
                     if (data.FindProperty("chain")?.objectReferenceValue != component) continue;
-                    foreach (string parameter in kParameters)
+                    var names = Names.Of(output.GetType());
+                    foreach (string parameter in kParameters.Select(p => names.Path(p)))
                         if (!string.IsNullOrEmpty(data.FindProperty(parameter)?.stringValue)) _around.Outputs.Add(output.GetType().Name + "." + parameter);
                 }
             return true;
@@ -208,8 +276,8 @@ namespace YanK.PhysicsConverter
 
         protected override string ReadSpringName(Fields fields, bool simplified)
         {
-            InactiveNumbers(fields, simplified ? "momentum" : "spring");
-            return simplified ? "spring" : "momentum";
+            InactiveNumbers(fields, simplified ? "inertia" : "spring");
+            return simplified ? "spring" : "inertia";
         }
 
         protected override void ReadLimitNames(Fields fields, int kind, out string main, out string yaw)
@@ -228,7 +296,7 @@ namespace YanK.PhysicsConverter
             var around = _around;
             _around = null;
             set.FollowsAnimation = fields.Bool("bonesAreAnimated", Feature.AnimatedRest, false);
-            set.ResetOnDisable = fields.Bool("resetWhenDisabled", Feature.ResetOnDisable, false);
+            set.ResetOnDisable = fields.Bool(_names.Path("resetOnDisable"), Feature.ResetOnDisable, false);
             fields.Bool("settingsAreAnimated", Feature.Other, false);
             fields.Float("settleSeconds", Feature.Other, 0f);
             fields.Reference<Transform>("movementBase", Feature.Other);

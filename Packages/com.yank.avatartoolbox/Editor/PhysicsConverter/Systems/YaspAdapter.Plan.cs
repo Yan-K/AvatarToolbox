@@ -14,7 +14,19 @@ namespace YanK.PhysicsConverter
         protected override ICollection<string> CopiedGroups(ChainSet set) =>
             set.System == SystemId.PhysBone && set.Mirror != null && set.Mirror.Values.TryGetValue("version", out var version) && version.Int == 1 ? kForces : null;
 
-        protected override IReadOnlyList<string> SpringNames { get; } = new[] { "momentum", "spring" };
+        protected override IReadOnlyList<string> SpringNames { get; } = new[] { "inertia", "spring" };
+
+        protected override void Adding(System.Type type) => _names = Names.Of(type);
+
+        // As the Inspector of YASP calls them: without the unit, and Return Strength only Return.
+        protected override string Label(string name)
+        {
+            const string unit = " Degrees";
+            string own = kNumberNames.TryGetValue(name, out string renamed) ? renamed : name;
+            if (own == "returnStrength") return "Return";
+            string label = ObjectNames.NicifyVariableName(own);
+            return label.EndsWith(unit, System.StringComparison.Ordinal) ? label.Substring(0, label.Length - unit.Length) : label;
+        }
 
         // The same choice as for PhysBone: users don't think of them as two.
         protected override bool AddsInteraction(SystemId source, ConvertOptions options) => options.PhysBoneInteraction && source != SystemId.ImitatedPhysics;
@@ -52,7 +64,7 @@ namespace YanK.PhysicsConverter
         {
             var context = sheet.Context;
             sheet.Write("bonesAreAnimated", FieldValue.Of(sheet.Set.FollowsAnimation));
-            sheet.Write("resetWhenDisabled", FieldValue.Of(sheet.Set.ResetOnDisable));
+            sheet.Write(_names.Path("resetOnDisable"), FieldValue.Of(sheet.Set.ResetOnDisable));
             sheet.Write("settingsAreAnimated", FieldValue.Of(false));
             sheet.Write("detectTeleports", FieldValue.Of(true));
             sheet.Write("teleportSpeed", FieldValue.Of(30f));

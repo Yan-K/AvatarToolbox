@@ -28,6 +28,10 @@ namespace YanK.PhysicsConverter
         protected virtual IEnumerable<Transform> ForksThatDiffer(Chain chain, ForkMode fork) => fork == ForkMode.Shift ? Forks(chain) : Enumerable.Empty<Transform>();
         /// <summary>Groups of <see cref="ChainRules"/> that are copied from this source as well, such as all forces together.</summary>
         protected virtual ICollection<string> CopiedGroups(ChainSet set) => null;
+        /// <summary>The type of a new component, before anything of it is written.</summary>
+        protected virtual void Adding(Type type) { }
+        /// <summary>What a field is called in reports, by the name of PhysBone or one of the system's own.</summary>
+        protected virtual string Label(string name) => ObjectNames.NicifyVariableName(name);
 
         #endregion
 
@@ -37,6 +41,7 @@ namespace YanK.PhysicsConverter
             private readonly HashSet<string> _copied;
             private readonly int _deepest;
             private readonly PhysBoneNames _names;
+            private readonly Func<string, string> _label;
 
             public readonly ChainSet Set;
             public readonly Chain Chain;
@@ -44,9 +49,10 @@ namespace YanK.PhysicsConverter
             public readonly ObjectRef Component;
             public readonly IReadOnlyList<BoneSample> Segments;
 
-            public Sheet(ChainSet set, Chain chain, PlanContext context, ObjectRef component, HashSet<string> copied, PhysBoneNames names)
+            public Sheet(ChainSet set, Chain chain, PlanContext context, ObjectRef component, HashSet<string> copied, PhysBoneNames names, Func<string, string> label)
             {
                 _names = names;
+                _label = label;
                 Set = set;
                 Chain = chain;
                 Context = context;
@@ -115,7 +121,7 @@ namespace YanK.PhysicsConverter
             /// <summary>A value that does not fit into a field. Nothing for differences nobody would notice.</summary>
             public void ReportRange(string field, float needed, float used)
             {
-                if (Mathf.Abs(needed - used) > 0.005f) Report(IssueLevel.Approximate, "ypcForceRange", "{0} would need {1}. Uses {2}", Feature.None, ObjectNames.NicifyVariableName(field), needed, used);
+                if (Mathf.Abs(needed - used) > 0.005f) Report(IssueLevel.Approximate, "ypcForceRange", "{0} would need {1}. Uses {2}", Feature.None, _label(field), needed, used);
             }
         }
 
@@ -154,11 +160,13 @@ namespace YanK.PhysicsConverter
         private void PlanChain(SourceItem item, Chain chain, FitResult fit, PlanContext context)
         {
             var set = (ChainSet)item.Model;
-            var component = context.Ops.AddComponent(ObjectRef.To(set.Host), context.TypeOf(ChainType.FullName));
+            var type = context.TypeOf(ChainType.FullName);
+            Adding(type);
+            var component = context.Ops.AddComponent(ObjectRef.To(set.Host), type);
             context.Chains(component, new[] { chain });
             context.Ops.SetEnabled(component, set.Enabled);
             var copied = Mirror.Copy(set.Mirror, Mirror.PhysBone, ChainRules, component, context.Ops, ChainNames.NoCurve, CopiedGroups(set));
-            var sheet = new Sheet(set, chain, context, component, copied, ChainNames);
+            var sheet = new Sheet(set, chain, context, component, copied, ChainNames, Label);
 
             sheet.Write("version", FieldValue.OfEnum(1));
             sheet.Write("integrationType", FieldValue.OfEnum(1));
