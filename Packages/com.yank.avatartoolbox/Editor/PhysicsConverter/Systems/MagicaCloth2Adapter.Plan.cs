@@ -19,6 +19,9 @@ namespace YanK.PhysicsConverter
         private const float kNoLimit = 180f;
         // Gravity is found again after each loosening, and only looked for up to a limit, so one loosening can fall short.
         private const int kMostLoosening = 4;
+        // Up to this many times the most gravity, a searched chain only hangs a little higher than the source, and how it swings
+        // counts for more: taking the start there made some hair go deeper into the body.
+        private const float kFarTooHeavy = 2f;
 
         /// <summary>A root with everything that moves with it.</summary>
         private sealed class Tree
@@ -83,7 +86,7 @@ namespace YanK.PhysicsConverter
                 return;
             }
 
-            var groups = Divide(set, trees, context.Options.FitLongChains, SearchOf(context.Options));
+            var groups = Divide(set, trees, context.Options.FitLongChains, SearchOf(context.Options), context.Options.Preview);
             bool springs = context.Options.MagicaBoneSpring && trees.TrueForAll(t => t.Segments <= 2) && Has(context.TypeOf(ClothType.FullName), Data + Spring + "useSpring");
             foreach (var group in groups)
                 if (!AddCloth(set, group, springs, context)) return;
@@ -205,17 +208,18 @@ namespace YanK.PhysicsConverter
         /// <summary>Whether the curves of a chain whose bending adds up are searched for, which takes longer.</summary>
         private static bool SearchOf(ConvertOptions options) => options.ExactFit;
 
-        private static List<Group> Divide(ChainSet set, List<Tree> trees, bool fitLongChains, bool search)
+        /// <param name="quick">For a preview: the formula instead of fitting and simulating, which only changes numbers.</param>
+        private static List<Group> Divide(ChainSet set, List<Tree> trees, bool fitLongChains, bool search, bool quick)
         {
             // A curve means something else on a shorter chain. Without any, the lengths don't matter.
             bool curves = fitLongChains && set.Accumulates || Varies(trees.SelectMany(t => t.Chain.Bones).Where(b => !b.Anchored).ToList());
             var groups = new List<Group>();
             foreach (var alike in Together(trees, (a, b) => a.Turns == b.Turns && !IsNested(a, b) && (!curves || a.Segments == b.Segments && !Differ(a.Length, b.Length, 0.1f))))
             {
-                var group = Solve(set, alike, fitLongChains, search);
+                var group = Solve(set, alike, fitLongChains, search, quick);
                 var parts = Together(alike, (a, b) => !Differ(group.Own[a], group.Own[b], kApart));
                 if (parts.Count == 1) groups.Add(group);
-                else groups.AddRange(parts.ConvertAll(part => Solve(set, part, fitLongChains, search)));
+                else groups.AddRange(parts.ConvertAll(part => Solve(set, part, fitLongChains, search, quick)));
             }
             return groups;
         }
@@ -243,7 +247,7 @@ namespace YanK.PhysicsConverter
 
         private static float StrengthOf(float ret) => Mathf.Min(ret / Mathf.Max(1f - ret, 1e-6f), kMostStrength);
 
-        private static Group Solve(ChainSet set, List<Tree> trees, bool fitLongChains, bool search)
+        private static Group Solve(ChainSet set, List<Tree> trees, bool fitLongChains, bool search, bool quick)
         {
             var group = new Group { Trees = trees, Length = trees.Max(t => t.Length) };
             var bones = group.Bones.ToList();
@@ -258,9 +262,15 @@ namespace YanK.PhysicsConverter
             {
                 // Gravity pulls back as well, and how strong it has to be depends on the rest: first the start without it, then the
                 // whole fit with the gravity that came out.
-                Fit(group, run, null, false);
-                SolveGravity(set, group, fitLongChains);
-                Fit(group, run, group, search);
+                if (quick) Take(group, run, MagicaFit.Formula(SegmentsOf(run)));
+                else
+                {
+                    Fit(group, run, null, false);
+                    SolveGravity(set, group, fitLongChains);
+                    var hung = search ? Copy(group) : null;
+                    Fit(group, run, group, search);
+                    if (hung != null && group.Searched) group = Steadier(set, group, hung, run, fitLongChains);
+                }
             }
             else
             {
@@ -276,9 +286,11 @@ namespace YanK.PhysicsConverter
             }
             if (!group.Fitted)
                 foreach (var (bone, _) in bones) group.Damping[bone] = group.Setting.Damping;
-            SolveGravity(set, group, fitLongChains);
-            if (group.Fitted && !group.Searched) Loosen(set, group, fitLongChains);
-            if (!group.Fitted && set.Accumulates && strongest.Return >= kLeastReturn && FollowsMovementOnly(set, group) && LongestRun(set, group) is ForceRun only)
+            // Gravity that is simulated along the whole chain takes long as well.
+            bool whole = fitLongChains && !quick;
+            SolveGravity(set, group, whole);
+            if (group.Fitted && !group.Searched) Loosen(set, group, whole);
+            if (!quick && !group.Fitted && set.Accumulates && strongest.Return >= kLeastReturn && FollowsMovementOnly(set, group) && LongestRun(set, group) is ForceRun only)
             {
                 group.Inertia = MagicaFit.InertiaFor(SegmentsOf(only), Pulls(only, group), Array.ConvertAll(only.Bones, b => group.Stiffness[b]), Array.ConvertAll(only.Bones, b => group.Damping[b]),
                     group.Setting.Attenuation, true, out bool carried);
@@ -296,10 +308,13 @@ namespace YanK.PhysicsConverter
         /// the curves run along the longest one, and the others of a component are of about the same length.
         /// </summary>
         /// <param name="hung">The group with the gravity it came to, null = none yet.</param>
-        private static void Fit(Group group, ForceRun run, Group hung, bool search)
+        private static void Fit(Group group, ForceRun run, Group hung, bool search) =>
+            Take(group, run, MagicaFit.Fit(SegmentsOf(run), hung != null ? Pulls(run, hung) : null, search, group.Trees[0].Chain.Root ? group.Trees[0].Chain.Root.name : null,
+                RoomsOf(run, group), (run.Step & SourceStep.RawMotion) != 0, hung != null ? HangingOf(run, hung) : null));
+
+        /// <summary>Gives the group what was fitted on the run.</summary>
+        private static void Take(Group group, ForceRun run, MagicaFit.Result fit)
         {
-            var fit = MagicaFit.Fit(SegmentsOf(run), hung != null ? Pulls(run, hung) : null, search, group.Trees[0].Chain.Root ? group.Trees[0].Chain.Root.name : null,
-                RoomsOf(run, group), (run.Step & SourceStep.RawMotion) != 0, hung != null ? HangingOf(run, hung) : null);
             var along = Along(run, group.Length);
             foreach (var (bone, t) in group.Bones)
             {
@@ -439,7 +454,8 @@ namespace YanK.PhysicsConverter
         /// A chain that would need more gravity than the component takes to hang as far as the source is made looser instead: the
         /// stiffness of every segment takes back as much less as the gravity is too strong, which lets the gravity there is bend it
         /// about that much further, until it is enough. Not after the search, which weighs how it swings against how far it hangs
-        /// and is measured by how it swings; looser fields settle more slowly.
+        /// and is measured by how it swings; looser fields settle more slowly. Where what it found needs far too much gravity, the
+        /// start is taken instead when it is nearer (<see cref="Steadier"/>).
         /// </summary>
         private static void Loosen(ChainSet set, Group group, bool fitLongChains)
         {
@@ -451,6 +467,55 @@ namespace YanK.PhysicsConverter
                 group.Setting = new MagicaMath.Setting(Looser(group.Setting.Stiffness), group.Setting.Damping, group.Setting.Attenuation, group.Setting.Exact);
                 SolveGravity(set, group, fitLongChains);
             }
+        }
+
+        /// <summary>
+        /// What the search found, or the start made looser where that is nearer the source with the gravity each of them gets. The
+        /// search weighs how far a chain hangs with a model that only holds for small angles, and for a chain that stands up in its
+        /// first pose and falls over in the source (an upright ear) it can need far more gravity than the component takes, and then
+        /// stays standing.
+        /// </summary>
+        /// <param name="hung">The group with the gravity the search was given.</param>
+        private static Group Steadier(ChainSet set, Group found, Group hung, ForceRun run, bool fitLongChains)
+        {
+            SolveGravity(set, found, fitLongChains);
+            if (found.Gravity <= MagicaMath.MostGravity * kFarTooHeavy) return found;
+            // The same start as without searching, so that it is made looser later on in the same way.
+            var start = Copy(hung);
+            Fit(start, run, hung, false);
+            SolveGravity(set, start, fitLongChains);
+            var loose = Copy(start);
+            Loosen(set, loose, fitLongChains);
+            return ErrorOf(loose, run) < ErrorOf(found, run) ? start : found;
+        }
+
+        /// <summary>How far the group is from the source on the run with the gravity the component takes, and as much more as that falls short.</summary>
+        private static double ErrorOf(Group group, ForceRun run)
+        {
+            var fit = new MagicaFit.Result
+            {
+                Stiffness = Array.ConvertAll(run.Bones, b => group.Stiffness[b]),
+                Damping = Array.ConvertAll(run.Bones, b => group.Damping[b]),
+                Attenuation = group.Setting.Attenuation,
+                Inertia = group.Inertia,
+                Carried = group.Carried,
+                LimitScale = group.LimitScale,
+            };
+            double held = group.Gravity > MagicaMath.MostGravity ? MagicaMath.MostGravity / group.Gravity : 1.0;
+            return MagicaFit.ErrorOf(SegmentsOf(run), Pulls(run, group), fit, held, RoomsOf(run, group), (run.Step & SourceStep.RawMotion) != 0);
+        }
+
+        private static Group Copy(Group group)
+        {
+            var copy = new Group
+            {
+                Trees = group.Trees, Length = group.Length, Setting = group.Setting, Inertia = group.Inertia, Carried = group.Carried, Fitted = group.Fitted, Searched = group.Searched,
+                LimitScale = group.LimitScale, Gravity = group.Gravity, Falloff = group.Falloff, Down = group.Down, Differs = group.Differs,
+            };
+            foreach (var pair in group.Stiffness) copy.Stiffness[pair.Key] = pair.Value;
+            foreach (var pair in group.Damping) copy.Damping[pair.Key] = pair.Value;
+            foreach (var pair in group.Own) copy.Own[pair.Key] = pair.Value;
+            return copy;
         }
 
         /// <summary>Where the end of every segment of the run is on the curves.</summary>

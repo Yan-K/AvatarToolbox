@@ -189,11 +189,11 @@ namespace YanK.PhysicsConverter
             var clock = Stopwatch.StartNew();
             var problem = new Problem(source, gravity, false, rooms, rawMotion);
             Result result;
-            if (problem.Still || source.All(s => s.TurnFollow >= kAll && s.MoveFollow >= kAll))
+            if (GoesAlong(problem, source))
             {
                 // What does not swing at all goes along with the root, and swings as it would without that at what moves it
                 // otherwise, such as the bones between the root and the component.
-                var free = source.Select(s => new AnswerFit.Segment { Return = s.Return, Keep = s.Keep, Length = s.Length, Hold = s.Hold }).ToArray();
+                var free = Free(source);
                 var alone = new Problem(free, gravity, false);
                 var (start, found) = Solve(alone, search);
                 result = Rehung(found, start, new Problem(free, gravity, false, null, false, hanging));
@@ -233,6 +233,11 @@ namespace YanK.PhysicsConverter
             }
             return result.Copy();
         }
+
+        private static bool GoesAlong(Problem problem, IReadOnlyList<AnswerFit.Segment> source) => problem.Still || source.All(s => s.TurnFollow >= kAll && s.MoveFollow >= kAll);
+
+        private static AnswerFit.Segment[] Free(IReadOnlyList<AnswerFit.Segment> source) =>
+            source.Select(s => new AnswerFit.Segment { Return = s.Return, Keep = s.Keep, Length = s.Length, Hold = s.Hold }).ToArray();
 
         /// <returns>The start, and what the search found from it (the start itself without searching).</returns>
         private static (Result start, Result found) Solve(Problem problem, bool search)
@@ -389,6 +394,23 @@ namespace YanK.PhysicsConverter
         public static Comparison Compare(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, Result fit, IReadOnlyList<Room> rooms = null, bool rawMotion = false,
             Hanging hanging = null) =>
             new Problem(source, gravity, fit.Carried, rooms, rawMotion, hanging).Compare(fit);
+
+        /// <summary>
+        /// How far a fit is from the source with the gravity it gets, as <see cref="Result.Error"/>, and as much more as that gravity
+        /// falls short of what it would need to hang as far as the source.
+        /// </summary>
+        /// <param name="held">The share of the gravity it needs that it gets, 1 = all.</param>
+        public static double ErrorOf(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, Result fit, double held, IReadOnlyList<Room> rooms = null, bool rawMotion = false)
+        {
+            if (rooms != null && rooms.All(r => r.IsFree)) rooms = null;
+            var problem = new Problem(source, gravity, fit.Carried, rooms, rawMotion);
+            // As it was fitted.
+            if (GoesAlong(problem, source)) problem = new Problem(Free(source), gravity, false);
+            double error = problem.Still ? 0.0 : problem.ErrorOf(fit.Stiffness, fit.Damping, fit.Attenuation, fit.Inertia, fit.LimitScale);
+            if (!(held < 1.0)) return error;
+            double off = Math.Log(Math.Max(held, 1e-6));
+            return error + kHangWeight * off * off;
+        }
 
         /// <summary>For looking at a fit: the peak, the seconds until settled and the swing back after a quick turn and a quick step, of the source and of the target.</summary>
         internal static string Describe(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, Result fit, IReadOnlyList<Room> rooms = null, bool rawMotion = false,

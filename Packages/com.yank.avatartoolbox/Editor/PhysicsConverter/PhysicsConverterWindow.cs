@@ -175,6 +175,7 @@ namespace YanK.PhysicsConverter
         {
             var options = ReadOptions();
             options.ExactFit = false;
+            options.Preview = true;
             return NewRequest(options);
         }
 

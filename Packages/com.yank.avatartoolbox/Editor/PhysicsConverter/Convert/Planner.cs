@@ -32,6 +32,12 @@ namespace YanK.PhysicsConverter
         public float DynamicBoneFps = 60f;
         /// <summary>Physics steps per second of the project that will use a JigglePhysics result, 30–240.</summary>
         public float JiggleStepRate = 50f;
+        /// <summary>
+        /// Only to show what would become of the items: what takes long and changes only numbers is worked out the quick way
+        /// (MagicaCloth2 takes the formula instead of fitting and simulating), so what is said about them can differ a little from
+        /// converting.
+        /// </summary>
+        public bool Preview;
     }
 
     public sealed class ConversionRequest
