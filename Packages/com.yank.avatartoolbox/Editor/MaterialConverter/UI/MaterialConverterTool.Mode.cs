@@ -107,7 +107,7 @@ namespace YanK.MaterialConverter
 
         // ── Copy ──
 
-        bool FolderIsUsable(string folder) => OutputFolder.IsValid(folder) || OutputFolder.CanWrite(OutputFolder.Normalize(folder)) && AssetDatabase.IsValidFolder(OutputFolder.Normalize(folder));
+        bool FolderIsUsable(string folder) => OutputFolder.IsUsable(folder);
 
         /// <summary>Next to Original, the folder chosen last, Choose Folder…</summary>
         List<string> SaveToNames()
@@ -170,7 +170,12 @@ namespace YanK.MaterialConverter
         }
 
         /// <summary>The counts beside the rows of Replace. Every so many rows it lets the window draw.</summary>
-        void TickFacts()
+        void TickFacts() => WorkFacts(EditorApplication.timeSinceStartup + kTickTime);
+
+        /// <summary>All at once, as the conversion starts.</summary>
+        void FinishFacts() => WorkFacts(double.PositiveInfinity);
+
+        void WorkFacts(double end)
         {
             if (_factsDue)
             {
@@ -179,7 +184,6 @@ namespace YanK.MaterialConverter
                 if (_facts == null) { _shownFacts = null; RefreshMode(); }
             }
             if (_facts == null) return;
-            double end = EditorApplication.timeSinceStartup + kTickTime;
             try
             {
                 while (_facts.MoveNext()) if (EditorApplication.timeSinceStartup > end) return;

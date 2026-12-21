@@ -136,7 +136,7 @@ namespace YanK.MaterialConverter
             {
                 int i = m.emissions.Count;
                 r.Note(F.Emission, nameof(EmissionBlock.map), "_EmissionMap", i);
-                m.emissions.Add(new EmissionBlock { color = ColorValue.White, map = glow, strength = r.Number("_EmissionMapPower", 1f, F.Emission, nameof(EmissionBlock.strength)), gi = s.Material.globalIlluminationFlags });
+                m.emissions.Add(new EmissionBlock { color = ColorValue.White, map = glow, strength = r.Number("_EmissionMapPower", 1f, F.Emission, nameof(EmissionBlock.strength)), gi = s.GlobalIllumination });
             }
             if (s.Has("_EmissionFluro") && s.GetFloat("_EmissionFluro", 0f) > 0f) Unsupported("emissionEdgeFade", "_EmissionFluro");
             if (s.Keyword("_SHADING_CLOTH")) Unsupported("clothShading", "_Shading");
@@ -216,7 +216,7 @@ namespace YanK.MaterialConverter
                 r.Note(F.Emission, nameof(EmissionBlock.color), "_EmissionColor", i);
                 r.Note(F.Emission, nameof(EmissionBlock.strength), "_Emission", i);
                 if (moes != null) r.Note(F.EmissionMask, nameof(EmissionBlock.mask), "_MOESMap", i);
-                m.emissions.Add(new EmissionBlock { color = color, strength = power, albedoTint = 1f, mask = moes != null ? ScalarInput.From(moes, glow) : null, gi = s.Material.globalIlluminationFlags });
+                m.emissions.Add(new EmissionBlock { color = color, strength = power, albedoTint = 1f, mask = moes != null ? ScalarInput.From(moes, glow) : null, gi = s.GlobalIllumination });
             }
         }
 

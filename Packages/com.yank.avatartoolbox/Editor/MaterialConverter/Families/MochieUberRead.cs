@@ -503,7 +503,7 @@ namespace YanK.MaterialConverter
                 var color = s.GetColor("_EmissionColor" + k, ColorValue.Black, out _) * Float("_EmissIntensity" + k, 1f);
                 if (color.IsBlack) continue;
                 int i = m.emissions.Count, blend = Int("_EmissBlending" + k);
-                var e = new EmissionBlock { color = color, mask = mask, blink = blink, fadeWithAlpha = fades, gi = s.Material.globalIlluminationFlags, blend = blend == 1 ? BlendKind.Normal : MochieUberRead.BlendOf(blend), useMapAlpha = blend == 1 };
+                var e = new EmissionBlock { color = color, mask = mask, blink = blink, fadeWithAlpha = fades, gi = s.GlobalIllumination, blend = blend == 1 ? BlendKind.Normal : MochieUberRead.BlendOf(blend), useMapAlpha = blend == 1 };
                 r.Note(F.Emission, nameof(EmissionBlock.color), "_EmissionColor" + k, i);
                 if (blend != 0) r.Note(F.Emission, nameof(EmissionBlock.blend), "_EmissBlending" + k, i, blend == 3 || blend == 6 ? "blendClose" : null);
                 var map = s.GetTexture("_EmissionMap" + k, TexRole.Color, UvBase.Raw, true);

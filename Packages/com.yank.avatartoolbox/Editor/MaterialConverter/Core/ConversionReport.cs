@@ -64,7 +64,8 @@ namespace YanK.MaterialConverter
                 row.isDefault = own.Count > 0 ? own.All(r => r.isDefault) : e.isDefault;
                 if (own.Count > 0) row.confidence = own.Max(r => r.confidence);
             }
-            if (source.gammaProject)
+            // A copy within the family keeps the stored values as they are, so it looks the same in Gamma too.
+            if (source.gammaProject && !native)
                 foreach (var row in report.rows)
                     if (row.kind == ReportKind.Field && row.grade == Grade.Exact) row.grade = Grade.Approx;
             return report;

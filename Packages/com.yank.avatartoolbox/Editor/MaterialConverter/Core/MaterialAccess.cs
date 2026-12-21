@@ -89,8 +89,12 @@ namespace YanK.MaterialConverter
         public void GetTiling(string property, out Vector2 tiling, out Vector2 offset) { if (!TryTexture(property, out _, out tiling, out offset)) { tiling = Vector2.one; offset = Vector2.zero; } }
         public string GetTag(string tag) => State.tags.TryGetValue(tag, out string value) ? value : null;
         public int RawQueue => State.queue;
-        public int RenderQueue => LiveShader != null ? Material.renderQueue : RawQueue;
-        public bool PassEnabled(string lightMode) => Material.GetShaderPassEnabled(lightMode);
+        // These read what is stored, as the getters of Material would answer: those can make Unity validate a source (see LiveMaterialAccess.Values).
+        public int RenderQueue { get { int raw = RawQueue; return raw >= 0 || LiveShader == null ? raw : LiveShader.renderQueue; } }
+        public bool PassEnabled(string lightMode) => !State.disabledPasses.Exists(pass => string.Equals(pass, lightMode, StringComparison.OrdinalIgnoreCase));
+        public bool Instancing => State.instancing;
+        public bool DoubleSidedGI => State.doubleSidedGI;
+        public MaterialGlobalIlluminationFlags GlobalIllumination => State.gi;
 
         public float GetFloat(string property, float fallback, ValueEncoding encoding = ValueEncoding.Auto) =>
             TryNumber(property, out float stored) ? PropertyEncoding.ToLinear(stored, encoding, Converts(property, ShaderPropertyType.Float)) : fallback;
@@ -230,10 +234,43 @@ namespace YanK.MaterialConverter
                 if (_writable) return Material;
                 if (s_copyOf == this && s_copy != null) return s_copy;
                 DropCopy();
-                s_copy = new Material(Material) { hideFlags = HideFlags.HideAndDontSave };
+                s_copy = Material.isVariant ? Rebuilt() : new Material(Material);
+                s_copy.hideFlags = HideFlags.HideAndDontSave;
                 s_copyOf = this;
                 return s_copy;
             }
+        }
+
+        /// <summary>A variant is not copied: a copy of one is validated when read (MeasuredFactsTests: Standard logs "Render queue value outside…" and the copy loses ZWrite and _NORMALMAP), and one whose parent is gone logs the missing parent once more.
+        /// What its files hold is laid over a copy of its topmost parent, which is a plain material, or over the shader's defaults when there is none.</summary>
+        Material Rebuilt()
+        {
+            var shader = Material.shader;
+            var root = Material;
+            for (int i = 0; i < 64 && root.parent != null; i++) root = root.parent;
+            var copy = root != Material && !root.isVariant && root.shader == shader ? new Material(root) : new Material(shader);
+            var state = State;
+            for (int i = 0; i < shader.GetPropertyCount(); i++)
+            {
+                string name = shader.GetPropertyName(i);
+                switch (shader.GetPropertyType(i))
+                {
+                    case ShaderPropertyType.Texture:
+                        if (state.textures.TryGetValue(name, out var t)) { copy.SetTexture(name, t.texture); copy.SetTextureScale(name, t.tiling); copy.SetTextureOffset(name, t.offset); }
+                        break;
+                    case ShaderPropertyType.Color:
+                    case ShaderPropertyType.Vector:
+                        if (state.vectors.TryGetValue(name, out var vector)) copy.SetVector(name, vector);
+                        break;
+                    case ShaderPropertyType.Int:
+                        if (state.numbers.TryGetValue(name, out float whole)) copy.SetInteger(name, Mathf.RoundToInt(whole));
+                        break;
+                    default:
+                        if (state.numbers.TryGetValue(name, out float number)) copy.SetFloat(name, number);
+                        break;
+                }
+            }
+            return copy;
         }
 
         /// <summary>Frees the copy. Not needed for the next one, only when nothing is going to be read for a while.</summary>

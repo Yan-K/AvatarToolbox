@@ -72,7 +72,10 @@ namespace YanK.MaterialConverter
                 try
                 {
                     Undo.RegisterFullObjectHierarchyUndo(root, "Add NiloToon Character Component");
-                    setup.Invoke(null, new object[] { root, false, false });
+                    var had = new HashSet<Component>(root.GetComponentsInChildren<Component>(true));
+                    try { setup.Invoke(null, new object[] { root, false, false }); }
+                    // For the history, which takes them away again; also what a setup that stopped half way added.
+                    finally { foreach (var made in root.GetComponentsInChildren<Component>(true)) if (made != null && !had.Contains(made)) ComponentLog.Added(made); }
                     if (root.GetComponent(controller) != null) added++;
                 }
                 catch (TargetInvocationException e) { Debug.LogWarning($"[Material Converter] NiloToon setup of {root.name}: {e.InnerException?.Message}"); skipped++; }

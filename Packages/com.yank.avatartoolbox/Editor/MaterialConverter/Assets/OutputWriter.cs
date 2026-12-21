@@ -8,7 +8,7 @@ using Object = UnityEngine.Object;
 
 namespace YanK.MaterialConverter
 {
-    /// <summary>The folder new materials go to: in Assets, or in a package of the user's own (embedded or local).</summary>
+    /// <summary>The folder new materials go to: in Assets, or in a package on the disk (embedded or local) when the user chooses one.</summary>
     internal static class OutputFolder
     {
         /// <summary>"Assets/…" and "Packages/(name)/…" also from a whole path, or from one typed with the wrong slashes.</summary>
@@ -21,7 +21,7 @@ namespace YanK.MaterialConverter
             string assets = Application.dataPath.Replace('\\', '/').TrimEnd('/');
             if (IsIn(path, assets)) path = "Assets" + path.Substring(assets.Length);
             else if (Path.IsPathRooted(path))
-                foreach (var package in OwnPackages())
+                foreach (var package in PackagesOnDisk())
                 {
                     string root = package.resolvedPath.Replace('\\', '/').TrimEnd('/');
                     if (IsIn(path, root)) { path = package.assetPath + path.Substring(root.Length); break; }
@@ -36,6 +36,13 @@ namespace YanK.MaterialConverter
             // Unity makes no assets of what is in StreamingAssets, nor of what is in folders with such names.
             bool place = IsIn(path, "Assets") ? !IsIn(path, "Assets/StreamingAssets") : RootOf(path) != null;
             return place && path.Split('/').All(part => part.Trim() == part && part.Length > 0 && part[0] != '.' && !part.EndsWith(".", StringComparison.Ordinal) && !part.EndsWith("~", StringComparison.Ordinal) && part.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && !CopyOutput.IsReserved(part));
+        }
+
+        /// <summary><see cref="IsValid"/>, or a folder Unity already has whose name the rules above would not allow (made on another system).</summary>
+        public static bool IsUsable(string folder)
+        {
+            string path = Normalize(folder);
+            return IsValid(path) || AssetDatabase.IsValidFolder(path) && IsOnDisk(path) && !IsIn(path, "Assets/StreamingAssets");
         }
 
         /// <summary>Makes the folder, with those above it. False when it can't be used.</summary>
@@ -53,23 +60,27 @@ namespace YanK.MaterialConverter
             return true;
         }
 
-        /// <summary>"Packages/(name)" of a package whose files are the user's and are on the disk; null for any other path.</summary>
+        /// <summary>"Packages/(name)" of a package whose files are on the disk; null for any other path.</summary>
         static string RootOf(string path)
         {
             if (!IsIn(path, "Packages")) return null;
             string[] parts = path.Split('/');
             if (parts.Length < 2 || parts[1].Length == 0) return null;
             string root = "Packages/" + parts[1];
-            return CanWrite(root) && Directory.Exists(FileUtil.GetPhysicalPath(root)) ? root : null;
+            return IsOnDisk(root) && Directory.Exists(FileUtil.GetPhysicalPath(root)) ? root : null;
         }
 
-        static IEnumerable<UnityEditor.PackageManager.PackageInfo> OwnPackages() =>
+        static IEnumerable<UnityEditor.PackageManager.PackageInfo> PackagesOnDisk() =>
             UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages().Where(p => p.source == UnityEditor.PackageManager.PackageSource.Embedded || p.source == UnityEditor.PackageManager.PackageSource.Local);
 
-        /// <summary>Beside an asset. Assets when nothing can be written there: in an installed package, or when there is no file at all.</summary>
+        /// <summary>Beside an asset. Assets when it is not in Assets: in a package, or when there is no file at all.</summary>
         public static string Beside(string assetPath) => CanWrite(assetPath) ? Path.GetDirectoryName(assetPath).Replace('\\', '/') : "Assets";
 
-        public static bool CanWrite(string assetPath)
+        /// <summary>Whether the tool may change or add files there by itself: only in Assets. Every package is somebody's, also one VCC or ALCOM put into Packages, whose next update would wipe what was written; only a folder the user chooses can be in one.</summary>
+        public static bool CanWrite(string assetPath) => !string.IsNullOrEmpty(assetPath) && IsIn(assetPath, "Assets");
+
+        /// <summary>In Assets, or in a package whose files are on the disk (embedded or local): files there can be written, whoever they belong to.</summary>
+        public static bool IsOnDisk(string assetPath)
         {
             if (string.IsNullOrEmpty(assetPath)) return false;
             if (IsIn(assetPath, "Assets")) return true;
@@ -197,7 +208,7 @@ namespace YanK.MaterialConverter
             return changed;
         }
 
-        /// <summary>A model can't be changed, nor a prefab in an installed package.</summary>
+        /// <summary>A model can't be changed, nor a prefab in a package: objects in scenes that use it still get the new material.</summary>
         static bool CanChange(Object owner) => !EditorUtility.IsPersistent(owner) || PrefabOf(owner) is string path && !FileLock.IsReadOnly(path);
         static string PrefabOf(Object owner) { string path = AssetDatabase.GetAssetPath(owner); return path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase) && OutputFolder.CanWrite(path) ? path : null; }
 

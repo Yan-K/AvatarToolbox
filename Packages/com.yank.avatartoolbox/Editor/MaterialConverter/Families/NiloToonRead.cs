@@ -706,7 +706,7 @@ namespace YanK.MaterialConverter
             var color = s.GetColor("_EmissionColor", ColorValue.Black, out _) * s.GetFloat("_EmissionIntensity", 1f);
             if (color.IsBlack) return;
             Note(F.Emission, nameof(EmissionBlock.color), "_EmissionColor");
-            var e = new EmissionBlock { color = color, fadeWithAlpha = true, gi = s.Material.globalIlluminationFlags };
+            var e = new EmissionBlock { color = color, fadeWithAlpha = true, gi = s.GlobalIllumination };
             e.map = Tex("_EmissionMap", TexRole.Color);
             if (e.map != null)
             {

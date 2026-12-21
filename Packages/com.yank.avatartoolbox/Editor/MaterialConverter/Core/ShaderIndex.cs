@@ -130,7 +130,7 @@ namespace YanK.MaterialConverter
 
         static bool IsText(string path) => path != null && path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase);
 
-        /// <summary>Reads one file when it changed. Returns whether that can change what the families find.</summary>
+        /// <summary>Reads one file when it changed. Returns whether that changes the index: what the families find, or the name and guid of a file (the id of All Shaders is made of the guid).</summary>
         static bool Look(string path)
         {
             string file;
@@ -145,7 +145,7 @@ namespace YanK.MaterialConverter
             read.path = path; read.guid = AssetDatabase.AssetPathToGUID(path); read.ticks = ticks; read.size = size;
             s_files[path] = read;
             s_dirty = true;
-            return read.marks.Count > 0 || known != null && (known.marks.Count > 0 || known.name != read.name);
+            return known == null || known.name != read.name || known.guid != read.guid || read.marks.Count > 0 || known.marks.Count > 0;
         }
 
         /// <summary>The text before the first SubShader: the name and the properties. The rest can be megabytes.</summary>

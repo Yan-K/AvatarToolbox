@@ -349,10 +349,11 @@ namespace YanK.MaterialConverter
             bool specular = UnityWriter.NeedsSpecular(m);
             bool toon = m.toonSpec != null;
             var s = _base.Shines(specular, plan, true);
+            // Off is the toggle; the strength then stays as a new material has it.
             t.SetInt("_ReflectionsToggle", s.environment > 0f ? 1 : 0);
-            t.SetFloat("_ReflectionStr", Mathf.Max(0f, s.environment));
+            if (s.environment > 0f) t.SetFloat("_ReflectionStr", s.environment);
             t.SetInt("_SpecularToggle", s.highlight > 0f || toon ? 1 : 0);
-            t.SetFloat("_SpecStr", Mathf.Max(0f, s.highlight));
+            if (s.highlight > 0f) t.SetFloat("_SpecStr", s.highlight);
             t.SetInt("_Specular", toon ? 3 : p != null && p.anisotropy != 0f ? 1 : 0);
             t.SetInt("_GSAA", p != null && p.specularAA ? 1 : 0);
             t.SetInt("_Reflections", 0);
@@ -506,7 +507,7 @@ namespace YanK.MaterialConverter
             t.SetInt("_ShadowToggle", flat ? 0 : 1);
             t.SetInt("_ToonRampToggle", 1);
             t.SetInt("_RampWeight", 0);
-            t.SetTexture("_ShadowRamp", null);
+            // _ShadowRamp keeps Mochie's own ramp unless one is written: only _ShadowMode 1 reads it.
             t.SetTexture("_ShadowMask", null);
             float receive = toon ? shade.ramp?.receiveShadow ?? shade.steps[0].receiveShadow : l.receiveShadow;
             t.SetInt("_RealtimeShadowToggle", receive > 0f ? 1 : 0);

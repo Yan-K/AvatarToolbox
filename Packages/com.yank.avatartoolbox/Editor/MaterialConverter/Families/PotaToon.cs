@@ -380,7 +380,8 @@ namespace YanK.MaterialConverter
             foreach (var root in renderers.Where(r => r != null && r.gameObject.scene.IsValid()).Select(r => r.transform.root).Distinct())
             {
                 if (root.GetComponentInChildren(type, true) != null) continue;
-                Undo.AddComponent(root.gameObject, type);
+                // For the history, which takes it away again.
+                ComponentLog.Added(Undo.AddComponent(root.gameObject, type));
                 added++;
             }
             return added;

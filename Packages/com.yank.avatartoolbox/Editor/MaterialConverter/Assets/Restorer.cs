@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
+using UnityEditorInternal;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -42,7 +43,35 @@ namespace YanK.MaterialConverter
         }
 
         static bool IsMaterial(FileChange file) => !file.metaOnly && file.path.EndsWith(".mat", StringComparison.OrdinalIgnoreCase);
-        static bool IsDirty(string path) => AssetDatabase.IsMainAssetAtPathLoaded(path) && EditorUtility.IsDirty(AssetDatabase.LoadMainAssetAtPath(path));
+        /// <summary>Has something that is not in its file. The inspector of a pipeline can set what a material has already: that only makes it dirty.</summary>
+        static bool IsDirty(string path)
+        {
+            if (!AssetDatabase.IsMainAssetAtPathLoaded(path)) return false;
+            var asset = AssetDatabase.LoadMainAssetAtPath(path);
+            return EditorUtility.IsDirty(asset) && !(asset is Material material && AsInFile(material, path));
+        }
+
+        static bool AsInFile(Material material, string path)
+        {
+            var parts = Array.Empty<Object>();
+            // From a copy: the file itself belongs to the asset that is loaded.
+            string copy = FileUtil.GetUniqueTempPathInProject() + ".mat";
+            try
+            {
+                File.Copy(FileUtil.GetPhysicalPath(path), copy);
+                File.SetAttributes(copy, FileAttributes.Normal);
+                parts = InternalEditorUtility.LoadSerializedFileAndForget(copy) ?? parts;
+                var inFile = parts.OfType<Material>().ToList();
+                return inFile.Count == 1 && MaterialState.Same(material, inFile[0]);
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+            finally
+            {
+                foreach (var part in parts) if (part != null) Object.DestroyImmediate(part);
+                try { if (File.Exists(copy)) File.Delete(copy); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+        }
 
         // ── Looking ──
 
@@ -90,11 +119,20 @@ namespace YanK.MaterialConverter
             // The originals are converted and nothing has them as they were; deleting only the rest would leave them without their textures.
             if (record.noBackup) { result.error = new InvalidOperationException(T("ymcNoBackupKept")); return result; }
             var guids = new List<string>();
+            var locks = new List<(string path, bool metaOnly)>();
             SelectionHold.Begin();
-            try { new Work(record, skipChanged, result, guids, progress).Run(); }
+            try { new Work(record, skipChanged, result, guids, locks, progress).Run(); }
             catch (Exception e) { result.error = e; Debug.LogException(e); }
-            finally { SelectionHold.End(() => MaterialState.MatchFiles(guids)); }
+            // Locked only after the last look at the files, which reads each through a copy that would be locked as well.
+            finally { SelectionHold.End(() => { MaterialState.MatchFiles(guids); LockAgain(locks); }); }
             return result;
+        }
+
+        static void LockAgain(List<(string path, bool metaOnly)> files)
+        {
+            foreach (var (path, metaOnly) in files)
+                try { FileLock.Set(path, metaOnly, true); }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Debug.LogWarning(e.Message); }
         }
 
         sealed class Work
@@ -102,14 +140,15 @@ namespace YanK.MaterialConverter
             readonly HistoryRecord _record, _undo;
             readonly RestoreResult _result;
             readonly List<string> _written;                        // guids, and so in the two below
+            readonly List<(string path, bool metaOnly)> _locks;    // to be read-only again, as the user had them
             readonly Action<int, int> _progress;
             readonly HashSet<FileChange> _skipped;
             readonly List<(FileChange then, FileChange now)> _files = new List<(FileChange, FileChange)>();
             readonly HashSet<string> _failed = new HashSet<string>(), _back = new HashSet<string>();
 
-            public Work(HistoryRecord record, bool skipChanged, RestoreResult result, List<string> written, Action<int, int> progress)
+            public Work(HistoryRecord record, bool skipChanged, RestoreResult result, List<string> written, List<(string, bool)> locks, Action<int, int> progress)
             {
-                _record = record; _result = result; _written = written; _progress = progress;
+                _record = record; _result = result; _written = written; _locks = locks; _progress = progress;
                 _skipped = skipChanged ? WithTrees(record, Check(record).changed) : new HashSet<FileChange>();
                 _undo = BackupStore.Begin(HistoryKind.Restored, record.from, record.to);
             }
@@ -132,6 +171,7 @@ namespace YanK.MaterialConverter
                 // Variants go back with their parents or not at all.
                 foreach (var group in _files.Where(f => f.then.existed).OrderBy(f => Turn(f.then)).GroupBy(f => f.then.tree > 0 ? (object)f.then.tree : f.then).ToList()) { _progress?.Invoke(count, total); PutBack(group.ToList()); count += group.Count(); }
                 foreach (var slot in _record.slots) Guarded(() => PutBack(slot));
+                foreach (var change in _record.components) Guarded(() => PutBack(change));
                 RemoveMade();
             }
 
@@ -152,8 +192,9 @@ namespace YanK.MaterialConverter
                 foreach (var note in _record.materials.Where(m => !left.Contains(m.source.guid) && !left.Contains(m.result.guid) && (through || _back.Contains(m.source.guid)))) _undo.materials.Add(note.Reversed());
                 _result.done = _undo.materials.Count;
                 if (all) { _record.restored = true; BackupStore.Save(_record); }
-                if (_undo.files.Count == 0 && _undo.slots.Count == 0 && _undo.shaders.Count == 0) { BackupStore.Delete(_undo); return; }
+                if (_undo.files.Count == 0 && _undo.slots.Count == 0 && _undo.shaders.Count == 0 && _undo.components.Count == 0) { BackupStore.Delete(_undo); return; }
                 _result.record = _undo;
+                BackupStore.KeepLoose(_undo);
                 BackupStore.Save(_undo);
             }
 
@@ -181,8 +222,7 @@ namespace YanK.MaterialConverter
                     if (path != null)
                     {
                         if (FileLock.IsReadOnly(path, then.metaOnly)) throw new UnauthorizedAccessException($"{path} is read-only.");
-                        // Edits that were not saved yet belong to the present state.
-                        if (IsDirty(path)) AssetDatabase.SaveAssetIfDirty(AssetDatabase.LoadMainAssetAtPath(path));
+                        // As it is on the disk. Edits that were not saved yet are taken when the file is written (PutBack).
                         BackupStore.Keep(_undo, now);
                     }
                     _undo.files.Add(now);
@@ -201,18 +241,28 @@ namespace YanK.MaterialConverter
 
             void PutBack(List<(FileChange then, FileChange now)> files)
             {
+                var unsaved = new List<(FileChange now, Unsaved edits)>();
                 try
                 {
                     foreach (var (then, now) in files)
                     {
                         string folder = Path.GetDirectoryName(now.path).Replace('\\', '/');
                         if (!now.existed && !AssetDatabase.IsValidFolder(folder) && !OutputFolder.Ensure(folder)) throw new IOException($"{folder} could not be created.");
-                        if (AssetDatabase.IsMainAssetAtPathLoaded(now.path)) EditorUtility.ClearDirty(AssetDatabase.LoadMainAssetAtPath(now.path));
+                        if (AssetDatabase.IsMainAssetAtPathLoaded(now.path))
+                        {
+                            var asset = AssetDatabase.LoadMainAssetAtPath(now.path);
+                            // Edits that were not saved yet belong to the present state; saved only now that this file is written.
+                            if (now.existed && Unsaved.Of(asset) is Unsaved edits) unsaved.Add((now, edits));
+                            EditorUtility.ClearDirty(asset);
+                        }
                         BackupStore.PutBack(_record, then, now.path);
                     }
                     Read(files);
-                    foreach (var (then, now) in files) if (then.readOnly) FileLock.Set(now.path, then.metaOnly, true);
+                    foreach (var (then, now) in files) if (then.readOnly) _locks.Add((now.path, then.metaOnly));
                     _back.UnionWith(files.Select(f => f.then.guid));
+                    foreach (var (now, edits) in unsaved)
+                        try { BackupStore.Keep(_undo, now, edits.saved); }
+                        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Debug.LogWarning(e.Message); }
                 }
                 catch (Exception e)
                 {
@@ -224,8 +274,10 @@ namespace YanK.MaterialConverter
                         try { if (now.existed) BackupStore.PutBack(_undo, now, now.path); else AssetDatabase.DeleteAsset(now.path); }
                         catch (Exception again) { Debug.LogException(new IOException($"{now.path} could not be put back. Its backup is in {_undo.folder}.", again)); return; }
                     try { Read(files.Where(f => f.now.existed)); } catch (Exception again) { Debug.LogException(again); }
+                    foreach (var (_, edits) in unsaved) try { edits.Again(); } catch (Exception again) { Debug.LogException(again); }
                     BackupStore.Drop(_undo, files.Select(f => f.now).ToList());
                 }
+                finally { foreach (var (_, edits) in unsaved) edits.Dispose(); }
             }
 
             /// <summary>Parents first: a variant only sees what its parent has once that was imported.</summary>
@@ -272,6 +324,8 @@ namespace YanK.MaterialConverter
                     // Not a step of undo: going back one more would bring a material that is gone by then.
                     saved.ApplyModifiedPropertiesWithoutUndo();
                 }
+                // Nor the steps from before: Ctrl+Z, Ctrl+Y would bring back the copies, which are deleted by then.
+                Undo.ClearUndo(owner);
                 // Before anything else, as that can go wrong.
                 var back = slot.Reversed();
                 back.before = now.Select(MaterialRef.Of).ToArray(); back.after = to.Select(MaterialRef.Of).ToArray();
@@ -315,6 +369,39 @@ namespace YanK.MaterialConverter
                 }
                 return to;
             }
+
+            // ── Components the families put on objects ──
+
+            void PutBack(ComponentChange change)
+            {
+                if (!change.added) { PutOn(change); return; }
+                var component = SlotFinder.Find(change.live, change.owner, change.scene, change.place);
+                if (component == null || component.GetType().AssemblyQualifiedName != change.type || StillNeeds(component.gameObject)) return;
+                var back = ComponentChange.Of(component);
+                back.added = false; back.owner = back.place = string.Empty; back.live = null; back.values = EditorJsonUtility.ToJson(component);
+                _undo.components.Add(back);
+                var holder = component.gameObject;
+                Undo.ClearUndo(component);
+                Object.DestroyImmediate(component);
+                EditorSceneManager.MarkSceneDirty(holder.scene);
+            }
+
+            /// <summary>Taking back a restore: the component comes again, with the values it had.</summary>
+            void PutOn(ComponentChange change)
+            {
+                var holder = SlotFinder.Find(change.liveHolder, change.holder, change.scene, change.holderPlace);
+                var type = string.IsNullOrEmpty(change.type) ? null : Type.GetType(change.type);
+                if (holder == null || type == null) return;
+                var component = holder.gameObject.AddComponent(type);
+                if (component == null) return;
+                if (!string.IsNullOrEmpty(change.values)) EditorJsonUtility.FromJsonOverwrite(change.values, component);
+                _undo.components.Add(ComponentChange.Of(component));
+                EditorSceneManager.MarkSceneDirty(holder.gameObject.scene);
+            }
+
+            /// <summary>An object below it still has a material of this conversion, one the user kept or that could not go back.</summary>
+            bool StillNeeds(GameObject root) => root.GetComponentsInChildren<Renderer>(true).SelectMany(r => r.sharedMaterials)
+                .Any(m => m != null && _record.materials.Any(n => n.result != null && n.result.Is(m) && !_back.Contains(n.result.guid)));
 
             // ── What the conversion made ──
 
@@ -427,21 +514,25 @@ namespace YanK.MaterialConverter
         // ── Finding it again ──
 
         /// <summary>Null when it is not there, or its scene is not open.</summary>
-        public static Component Find(SlotChange slot)
+        public static Component Find(SlotChange slot) => Find(slot.live, slot.owner, slot.scene, slot.place);
+
+        /// <param name="owner">GlobalObjectId.</param>
+        /// <param name="scene">Guid; empty = any open one.</param>
+        public static Component Find(Component live, string owner, string scene, string place)
         {
-            if (slot.live != null) return slot.live;
-            if (GlobalObjectId.TryParse(slot.owner, out var id) && GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id) is Component found && found != null) return found;
-            if (string.IsNullOrEmpty(slot.place)) return null;
-            var roots = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Where(s => s.isLoaded && (string.IsNullOrEmpty(slot.scene) || AssetDatabase.AssetPathToGUID(s.path) == slot.scene)).SelectMany(s => s.GetRootGameObjects());
+            if (live != null) return live;
+            if (GlobalObjectId.TryParse(owner, out var id) && GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id) is Component found && found != null) return found;
+            if (string.IsNullOrEmpty(place)) return null;
+            var roots = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Where(s => s.isLoaded && (string.IsNullOrEmpty(scene) || AssetDatabase.AssetPathToGUID(s.path) == scene)).SelectMany(s => s.GetRootGameObjects());
             var stage = PrefabStageUtility.GetCurrentPrefabStage();
             if (stage != null) roots = roots.Append(stage.prefabContentsRoot);
-            var all = roots.SelectMany(r => r.GetComponentsInChildren<Component>(true)).Where(c => c != null && PlaceOf(c) == slot.place).Take(2).ToList();
+            var all = roots.SelectMany(r => r.GetComponentsInChildren<Component>(true)).Where(c => c != null && PlaceOf(c) == place).Take(2).ToList();
             // Two at the same place: nobody can tell which one it was.
             return all.Count == 1 ? all[0] : null;
         }
 
         /// <summary>The names down to it, the type, and which one of that type.</summary>
-        static string PlaceOf(Component c)
+        internal static string PlaceOf(Component c)
         {
             string way = c.GetType().FullName + " " + Array.IndexOf(c.GetComponents(c.GetType()), c);
             for (var at = c.transform; at != null; at = at.parent) way = (at.parent == null ? at.name : at.GetSiblingIndex() + " " + at.name) + "/" + way;

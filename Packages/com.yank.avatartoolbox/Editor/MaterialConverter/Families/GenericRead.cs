@@ -246,7 +246,7 @@ namespace YanK.MaterialConverter
                 if (color != null) Note(ModelField.Emission, nameof(EmissionBlock.color), color, index: i);
                 if (map != null) Note(ModelField.Emission, nameof(EmissionBlock.map), mapName, index: i);
                 if (strengthName != null) Note(ModelField.Emission, nameof(EmissionBlock.strength), strengthName, index: i);
-                m.emissions.Add(new EmissionBlock { color = c, map = map, strength = strength, gi = s.Material.globalIlluminationFlags });
+                m.emissions.Add(new EmissionBlock { color = c, map = map, strength = strength, gi = s.GlobalIllumination });
             }
 
             void Height()

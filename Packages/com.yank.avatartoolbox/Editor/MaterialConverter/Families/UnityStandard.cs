@@ -179,14 +179,14 @@ namespace YanK.MaterialConverter
                 // The base color again, where the alpha of this texture says so. _Emission only counts for baked light.
                 var mask = s.GetTexture("_Illum", TexRole.Data, UvBase.Raw);
                 r.Note(ModelField.Emission, nameof(EmissionBlock.mask), "_Illum", 0);
-                m.emissions.Add(new EmissionBlock { color = ColorValue.White, albedoTint = 1f, mask = mask == null ? null : ScalarInput.From(mask, 3), fadeWithAlpha = true, gi = s.Material.globalIlluminationFlags });
+                m.emissions.Add(new EmissionBlock { color = ColorValue.White, albedoTint = 1f, mask = mask == null ? null : ScalarInput.From(mask, 3), fadeWithAlpha = true, gi = s.GlobalIllumination });
             }
             else if (s.Has("_Emission"))
             {
                 var color = s.GetColor("_Emission", ColorValue.Black, out _);
                 if (color.IsBlack) return;
                 r.Note(ModelField.Emission, nameof(EmissionBlock.color), "_Emission", 0);
-                m.emissions.Add(new EmissionBlock { color = color, fadeWithAlpha = true, gi = s.Material.globalIlluminationFlags });
+                m.emissions.Add(new EmissionBlock { color = color, fadeWithAlpha = true, gi = s.GlobalIllumination });
             }
         }
 

@@ -19,6 +19,7 @@ namespace YanK.MaterialConverter
         readonly Dictionary<string, VisualElement> _familyBlocks = new Dictionary<string, VisualElement>();
         [NonSerialized] DropdownField _textureFolder;
         [NonSerialized] VisualElement _textureRows;
+        [NonSerialized] Label _textureProblem;
         [NonSerialized] List<Toggle> _ofMode;                      // what a render mode decides once one is picked
 
         VisualElement BuildSettings()
@@ -57,7 +58,8 @@ namespace YanK.MaterialConverter
         {
             _textureFolder = new DropdownField();
             _textureFolder.RegisterValueChangedCallback(_ => PickTextureFolder(_textureFolder.index));
-            _textureRows = YanKUI.Box("ymc-rows", Row(T("ymcSaveTo"), _textureFolder), Row(T("ymcMaxSize"), Choice(_settings.MaxSize, s_sizes, s_sizes.Select(s => s.ToString()))));
+            _textureProblem = YanKUI.Text(T("ymcBadFolder"), "ymc-problem");
+            _textureRows = YanKUI.Box("ymc-rows", Row(T("ymcSaveTo"), _textureFolder), _textureProblem, Row(T("ymcMaxSize"), Choice(_settings.MaxSize, s_sizes, s_sizes.Select(s => s.ToString()))));
             return Block(T("ymcNewTextures"), Switch("ymcCreateTextures", _settings.CreateTextures), _textureRows);
         }
 
@@ -131,6 +133,8 @@ namespace YanK.MaterialConverter
             var names = TextureFolderNames();
             _textureFolder.choices = names;
             _textureFolder.SetValueWithoutNotify(names[names.Count > 2 ? 1 : 0]);
+            // As under Save to of the copies: no textures are written there (BakeStore.Ensure).
+            YanKUI.Show(_textureProblem, names.Count > 2 && !OutputFolder.IsUsable(_settings.TextureFolder.Value));
             _textureRows.SetEnabled(_settings.CreateTextures.Value);
             foreach (var toggle in _ofMode) toggle.SetEnabled(_settings.RenderMode.Value == (int)RenderModeChoice.SameAsSource);
             var rows = TargetList.Rows();

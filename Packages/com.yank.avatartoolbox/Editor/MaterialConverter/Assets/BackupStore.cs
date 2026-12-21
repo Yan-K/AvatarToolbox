@@ -6,8 +6,10 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using UnityEditor;
+using UnityEditorInternal;
 using UnityEngine;
 using YanK.MaterialConverter.Bake;
+using Object = UnityEngine.Object;
 
 namespace YanK.MaterialConverter
 {
@@ -22,7 +24,10 @@ namespace YanK.MaterialConverter
         public string guid;                                        // empty = none, or one without a file
         public long id;
         public bool loose;                                         // it has no file, so only this session knows it
+        public string kept;                                        // loose: its copy in the record's folder; empty = none
         [NonSerialized] Material _live;
+
+        internal Material Live => _live;
 
         public static MaterialRef Of(Material material)
         {
@@ -40,13 +45,14 @@ namespace YanK.MaterialConverter
         public Material Load()
         {
             if (_live != null) return _live;
+            if (loose) return _live = BackupStore.LoadLoose(kept);
             string path = string.IsNullOrEmpty(guid) ? null : AssetDatabase.GUIDToAssetPath(guid);
             if (string.IsNullOrEmpty(path)) return null;
             return _live = id == kMain ? AssetDatabase.LoadAssetAtPath<Material>(path) : AssetDatabase.LoadAllAssetsAtPath(path).OfType<Material>().FirstOrDefault(IsFile);
         }
 
         public bool Is(Material material) => material == null ? IsNone : _live == material || IsFile(material);
-        public bool Same(MaterialRef other) => IsNone ? other.IsNone : loose ? other.loose && _live != null && _live == other._live : guid == other.guid && id == other.id;
+        public bool Same(MaterialRef other) => IsNone ? other.IsNone : loose ? other.loose && (_live != null && _live == other._live || !string.IsNullOrEmpty(kept) && kept == other.kept) : guid == other.guid && id == other.id;
         bool IsFile(Material material) => !string.IsNullOrEmpty(guid) && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(material, out string other, out long own) && other == guid && own == id;
     }
 
@@ -85,6 +91,49 @@ namespace YanK.MaterialConverter
         [NonSerialized] public Component live;                     // as long as the scripts are not loaded again
 
         public SlotChange Reversed() => new SlotChange { live = live, scene = scene, owner = owner, place = place, property = property, before = after, after = before };
+    }
+
+    /// <summary>A component a conversion put on an object besides the materials (<see cref="ShaderFamily.AfterAssign"/>), or one that restoring took away.</summary>
+    [Serializable]
+    internal sealed class ComponentChange
+    {
+        public string scene;                                       // as in SlotChange
+        public string owner, place;                                // the component; empty once it was taken away
+        public string holder, holderPlace;                         // the Transform of its object
+        public string type;                                        // assembly-qualified name
+        public bool added;                                         // restoring takes it away; otherwise restoring puts it on again
+        public string values;                                      // EditorJsonUtility, from when it was taken away
+        [NonSerialized] public Component live;
+        [NonSerialized] public Transform liveHolder;
+
+        public static ComponentChange Of(Component component)
+        {
+            bool inScene = !EditorUtility.IsPersistent(component);
+            return new ComponentChange
+            {
+                live = component, liveHolder = component.transform, added = true, type = component.GetType().AssemblyQualifiedName,
+                owner = GlobalObjectId.GetGlobalObjectIdSlow(component).ToString(), place = SlotFinder.PlaceOf(component),
+                holder = GlobalObjectId.GetGlobalObjectIdSlow(component.transform).ToString(), holderPlace = SlotFinder.PlaceOf(component.transform),
+                scene = inScene ? AssetDatabase.AssetPathToGUID(component.gameObject.scene.path) : string.Empty
+            };
+        }
+    }
+
+    /// <summary>What the families put on objects while the window listens (<see cref="ShaderFamily.AfterAssign"/>), so that the history can take it away again.</summary>
+    internal static class ComponentLog
+    {
+        static List<ComponentChange> s_into;
+
+        /// <summary>Until the result is disposed.</summary>
+        public static IDisposable Into(List<ComponentChange> list) { s_into = list; return new Stop(); }
+
+        /// <summary>For the families: a component they added to an object in a scene.</summary>
+        public static void Added(Component component)
+        {
+            if (s_into != null && component != null && !EditorUtility.IsPersistent(component)) s_into.Add(ComponentChange.Of(component));
+        }
+
+        sealed class Stop : IDisposable { public void Dispose() => s_into = null; }
     }
 
     [Serializable]
@@ -127,6 +176,7 @@ namespace YanK.MaterialConverter
         public List<FileChange> files = new List<FileChange>();    // parents before their variants
         public List<SlotChange> slots = new List<SlotChange>();
         public List<FolderChange> shaders = new List<FolderChange>();
+        public List<ComponentChange> components = new List<ComponentChange>();
         public List<string> folders = new List<string>();          // made for the new files; they go once they are empty
 
         [NonSerialized] public string folder;
@@ -246,11 +296,19 @@ namespace YanK.MaterialConverter
             file.existed = true;
         }
 
-        static void Copy(string from, string to)
+        /// <summary>Another content for a kept file: as the user had it in memory, unsaved, when it was written over. Its .meta stays.</summary>
+        public static void Keep(HistoryRecord record, FileChange file, byte[] own) => Store(FileOf(record, file), own);
+
+        static void Copy(string from, string to) => Store(to, File.ReadAllBytes(from));
+
+        /// <summary>A kept file is replaced only by a complete one: what was there stays until the new one was read back.</summary>
+        static void Store(string to, byte[] bytes)
         {
-            byte[] bytes = File.ReadAllBytes(from);
-            File.WriteAllBytes(to, bytes);
-            if (!IsSame(to, bytes)) throw new IOException($"{from} could not be copied.");
+            string fresh = to + ".new";
+            File.WriteAllBytes(fresh, bytes);
+            if (!IsSame(fresh, bytes)) { File.Delete(fresh); throw new IOException($"{to} could not be written."); }
+            if (File.Exists(to)) File.Delete(to);
+            File.Move(fresh, to);
         }
 
         static bool IsSame(string file, byte[] bytes) => File.Exists(file) && bytes.AsSpan().SequenceEqual(File.ReadAllBytes(file));
@@ -368,7 +426,8 @@ namespace YanK.MaterialConverter
         /// <summary>Writes down what came out of a run, and removes what is too old. To be called when nothing writes to the files any more. Null when nothing was saved.</summary>
         /// <param name="record">The one with the backups; null = only copies were made.</param>
         /// <param name="noteOf">For sources that are gone by now, as those inside models. Null = ask them.</param>
-        public static HistoryRecord Complete(HistoryRecord record, DateTime start, string target, IReadOnlyList<ConversionItem> items, IEnumerable<SlotChange> slots, Func<ConversionItem, MaterialNote> noteOf, int keep)
+        /// <param name="components">What the families put on the objects (<see cref="ComponentLog"/>).</param>
+        public static HistoryRecord Complete(HistoryRecord record, DateTime start, string target, IReadOnlyList<ConversionItem> items, IEnumerable<SlotChange> slots, Func<ConversionItem, MaterialNote> noteOf, int keep, IEnumerable<ComponentChange> components = null)
         {
             var saved = items.Where(i => i.state == ConversionState.Saved && i.result != null).ToList();
             if (saved.Count == 0) return null;
@@ -386,11 +445,54 @@ namespace YanK.MaterialConverter
                 if (handle.Key != null && !handle.Reused && handle.Texture != null && Made(record, AssetDatabase.GetAssetPath(handle.Texture))) record.textures++;
             foreach (string path in record.files.Where(f => !f.existed).Select(f => f.path).Concat(record.shaders.Where(f => !f.existed).Select(f => f.path)))
                 for (string folder = Parent(path); folder.Contains('/') && !record.folders.Contains(folder) && IsNew(folder, start); folder = Parent(folder)) record.folders.Add(folder);
+            // In the new files a pipeline can still have something unsaved (HDRP stamps its version on a new material a moment later): that is no change by the user.
+            foreach (var file in record.files.Where(f => !f.existed && !string.IsNullOrEmpty(f.guid))) AssetDatabase.SaveAssetIfDirty(new GUID(file.guid));
             foreach (var file in record.files) file.left = Hash(PathOf(file), file.metaOnly);
             if (slots != null) record.slots.AddRange(slots);
+            if (components != null) record.components.AddRange(components);
+            KeepLoose(record);
             Save(record);
             Prune(keep);
             return record;
+        }
+
+        /// <summary>Materials that live only in a scene are gone once it is saved without them: the record keeps each one in a file of its own, for the slots that had it.</summary>
+        internal static void KeepLoose(HistoryRecord record)
+        {
+            var kept = new Dictionary<Material, string>();
+            foreach (var r in record.slots.SelectMany(s => s.before ?? Array.Empty<MaterialRef>()).Concat(record.materials.Select(m => m.source)))
+            {
+                var live = r != null && r.loose && string.IsNullOrEmpty(r.kept) ? r.Live : null;
+                if (live == null) continue;
+                if (!kept.TryGetValue(live, out string file))
+                {
+                    file = $"{record.folder}/{kFiles}/loose-{kept.Count}.mat";
+                    var copy = Object.Instantiate(live);
+                    copy.name = live.name;
+                    try { InternalEditorUtility.SaveToSerializedFileAndForget(new Object[] { copy }, file, true); }
+                    catch (Exception e) { Debug.LogWarning($"{live.name}: {e.Message}"); }
+                    finally { Object.DestroyImmediate(copy); }
+                    if (!File.Exists(file)) file = null;
+                    kept[live] = file;
+                }
+                r.kept = file;
+            }
+        }
+
+        static readonly Dictionary<string, Material> s_loose = new Dictionary<string, Material>();
+
+        /// <summary>A material that lived only in a scene, from the record's copy. The same copy gives the same material, so the slots that shared it share it again.</summary>
+        internal static Material LoadLoose(string file)
+        {
+            if (string.IsNullOrEmpty(file)) return null;
+            if (s_loose.TryGetValue(file, out var known) && known != null) return known;
+            if (!File.Exists(file)) return null;
+            var parts = InternalEditorUtility.LoadSerializedFileAndForget(file) ?? Array.Empty<Object>();
+            var found = parts.OfType<Material>().FirstOrDefault();
+            foreach (var part in parts) if (part != null && part != found) Object.DestroyImmediate(part);
+            if (found == null) return null;
+            found.hideFlags = HideFlags.None;
+            return s_loose[file] = found;
         }
 
         static string Parent(string path) => path.Contains('/') ? path.Substring(0, path.LastIndexOf('/')) : string.Empty;
@@ -415,9 +517,24 @@ namespace YanK.MaterialConverter
         public static string LockedFolder(Material material)
         {
             var shader = material.shader;
-            if (shader == null || !shader.name.StartsWith("Hidden/", StringComparison.Ordinal) || string.IsNullOrEmpty(material.GetTag("OriginalShader", false, string.Empty))) return null;
+            if (shader == null || !shader.name.StartsWith("Hidden/", StringComparison.Ordinal) || string.IsNullOrEmpty(OwnTag(material, "OriginalShader"))) return null;
             string path = AssetDatabase.GetAssetPath(shader);
             return path.StartsWith("Assets/", StringComparison.Ordinal) && (path.Contains("/_LockedShaderCache/") || path.Contains("/OptimizedShaders/")) ? Parent(path) : null;
+        }
+
+        /// <summary>From what is stored: asking the material itself can make Unity change it.</summary>
+        static string OwnTag(Material material, string tag)
+        {
+            using (var saved = new SerializedObject(material))
+            {
+                var map = saved.FindProperty("stringTagMap");
+                for (int i = 0; map != null && map.isArray && i < map.arraySize; i++)
+                {
+                    var pair = map.GetArrayElementAtIndex(i);
+                    if (pair.FindPropertyRelative("first")?.stringValue == tag) return pair.FindPropertyRelative("second")?.stringValue;
+                }
+            }
+            return null;
         }
     }
 }

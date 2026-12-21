@@ -280,7 +280,7 @@ namespace YanK.MaterialConverter.Bake
             foreach (var file in files)
             {
                 if (file.error != null) continue;
-                if (!(AssetImporter.GetAtPath(file.path) is TextureImporter ti)) { file.error = Texts.T("ymcBake_notImported", file.path); AssetDatabase.DeleteAsset(file.path); continue; }
+                if (!(AssetImporter.GetAtPath(file.path) is TextureImporter ti)) { file.error = Texts.T("ymcBake_notImported", file.path); Delete(file.path); continue; }
                 file.guid = AssetDatabase.AssetPathToGUID(file.path);
                 if (ti.userData == file.note && file.import.IsApplied(ti)) continue;
                 // Not expected: this version of Unity reads the .meta in another way. Then it is imported twice.
@@ -321,15 +321,30 @@ namespace YanK.MaterialConverter.Bake
             }
         }
 
-        /// <summary>Makes the folder and those above it, and adds what it made to the list.</summary>
+        /// <summary>Makes the folder and those above it, and adds what it made to the list. Not in a folder whose files Unity does not import, such as StreamingAssets or one ending in ~: nothing there would become a texture, nor could it be deleted again.</summary>
         public static void Ensure(string folder, List<string> made)
+        {
+            // Outside Assets and the packages on the disk, Make names the part that is not there.
+            if (!OutputFolder.IsUsable(folder) && OutputFolder.IsOnDisk(folder)) throw new IOException(Texts.T("ymcBake_noFolder", folder));
+            Make(folder, made);
+        }
+
+        static void Make(string folder, List<string> made)
         {
             if (AssetDatabase.IsValidFolder(folder)) return;
             int cut = folder.LastIndexOf('/');
             if (cut <= 0) throw new IOException(Texts.T("ymcBake_notInAssets", folder));
-            Ensure(folder.Substring(0, cut), made);
+            Make(folder.Substring(0, cut), made);
             if (string.IsNullOrEmpty(AssetDatabase.CreateFolder(folder.Substring(0, cut), folder.Substring(cut + 1)))) throw new IOException(Texts.T("ymcBake_noFolder", folder));
             made.Add(folder);
+        }
+
+        /// <summary>A file of ours with its .meta, also when Unity does not know it as an asset.</summary>
+        internal static void Delete(string path)
+        {
+            if (AssetDatabase.DeleteAsset(path)) return;
+            string on = FileUtil.GetPhysicalPath(path);
+            try { File.Delete(on); File.Delete(on + ".meta"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 }

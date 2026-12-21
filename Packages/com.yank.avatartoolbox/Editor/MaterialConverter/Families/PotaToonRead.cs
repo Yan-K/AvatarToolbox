@@ -429,7 +429,7 @@ namespace YanK.MaterialConverter
         {
             var color = s.GetColor("_EmissionColor", ColorValue.Black, out float strength);
             if (strength <= 0f || color.Max <= 1e-5f) return;
-            var e = new EmissionBlock { color = color, strength = strength, fadeWithAlpha = true, gi = s.Material != null ? s.Material.globalIlluminationFlags : MaterialGlobalIlluminationFlags.EmissiveIsBlack };
+            var e = new EmissionBlock { color = color, strength = strength, fadeWithAlpha = true, gi = s.GlobalIllumination };
             e.map = Tex("_EmissionMap", TexRole.Color, Simple, "_EmissionMapUV");
             if (!Simple) e.mask = Mask("_EmissionMask", "_EmissionMaskCH", 1, false, "_EmissionMapUV");
             Note(F.Emission, nameof(EmissionBlock.color), "_EmissionColor");

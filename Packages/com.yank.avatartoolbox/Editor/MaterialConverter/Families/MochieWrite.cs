@@ -366,10 +366,11 @@ namespace YanK.MaterialConverter
             bool specular = UnityWriter.NeedsSpecular(m);
             var s = _base.Shines(specular, plan, true);
             LostIf(p?.anisotropy != 0f && p != null, F.PbrAnisotropy);
+            // Off is the toggle; the strength then stays as a new material has it.
             t.SetInt("_SpecularHighlightsToggle", s.highlight > 0f ? 1 : 0);
-            t.SetFloat("_SpecularHighlightStrength", Mathf.Max(s.highlight, 0f));
+            if (s.highlight > 0f) t.SetFloat("_SpecularHighlightStrength", s.highlight);
             t.SetInt("_ReflectionsToggle", s.environment > 0f ? 1 : 0);
-            t.SetFloat("_ReflectionStrength", Mathf.Max(s.environment, 0f));
+            if (s.environment > 0f) t.SetFloat("_ReflectionStrength", s.environment);
             if (p != null) { Kept(F.PbrHighlight, nameof(PbrBlock.highlight), "_SpecularHighlightStrength"); Kept(F.PbrEnvironment, nameof(PbrBlock.environment), "_ReflectionStrength"); }
             t.SetInt("_GSAAToggle", p != null && p.specularAA ? 1 : 0);
             if (p != null && p.specularAA) Kept(F.PbrHighlight, nameof(PbrBlock.specularAA), "_GSAAToggle");
@@ -788,8 +789,8 @@ namespace YanK.MaterialConverter
                 Channel(ao, "_OcclusionMap", 1, F.Occlusion, null, null);
             }
             else t.SetFloat("_Occlusion", 0f);
-            t.SetInt("_SpecularToggle", s.highlight > 0f ? 1 : 0); t.SetFloat("_SpecularStrength", Mathf.Max(0f, s.highlight));
-            t.SetInt("_ReflectionsToggle", s.environment > 0f ? 1 : 0); t.SetFloat("_ReflectionStrength", Mathf.Max(0f, s.environment));
+            t.SetInt("_SpecularToggle", s.highlight > 0f ? 1 : 0); if (s.highlight > 0f) t.SetFloat("_SpecularStrength", s.highlight);
+            t.SetInt("_ReflectionsToggle", s.environment > 0f ? 1 : 0); if (s.environment > 0f) t.SetFloat("_ReflectionStrength", s.environment);
             t.SetInt("_GSAAToggle", p != null && p.specularAA ? 1 : 0);
             if (p != null)
             {

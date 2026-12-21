@@ -115,6 +115,8 @@ namespace YanK.MaterialConverter
             if (skipped != null) foreach (var e in skipped.Except(waiting)) job.Left.Add((e, SkipReason.ByUser));
             if (_settings.Replace.Value)
             {
+                // Pressed before the rows above were worked out: they say what happens all the same.
+                FinishFacts();
                 void Leave(Func<Entry, bool> which, SkipReason why)
                 {
                     foreach (var e in waiting.Where(which).ToList()) { job.Left.Add((e, why)); waiting.Remove(e); }
@@ -131,7 +133,7 @@ namespace YanK.MaterialConverter
                     Leave(e => e.Found.Guid != null && (guids.Contains(e.Found.Guid) || ReplaceScope.IsOwnFile(e.Found.Guid, e.Found.FileId) && index.Tree(e.Found.Guid).Any(guids.Contains)), SkipReason.ReadOnlyFile);
                     scope = ScopeOf(waiting, index);
                 }
-                else if (locked.Count > 0) Unlock(locked);
+                // Unlock: the run does it right before it writes them (ReplaceOutput.Begin), so a cancel leaves them locked.
                 job.Scope = scope;
                 waiting = InOrder(waiting, scope);
             }
@@ -140,14 +142,6 @@ namespace YanK.MaterialConverter
             _job = job;
             ShowProgress();
             RefreshBusy();
-        }
-
-        /// <summary>With version control a checkout, which also tells the others.</summary>
-        void Unlock(List<(string path, bool metaOnly)> files)
-        {
-            if (UnityEditor.VersionControl.Provider.isActive) { CheckOut(files); return; }
-            try { FileLock.Unlock(files); }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Debug.LogException(e); }
         }
 
         /// <summary>In the order they are saved: parents first, with the variants that are not in the list, then what becomes a copy.</summary>
@@ -340,9 +334,11 @@ namespace YanK.MaterialConverter
                 if (job.Items.Any(i => i.state == ConversionState.Saved))
                 {
                     var slots = new List<SlotChange>();
+                    var added = new List<ComponentChange>();
                     Try(() => AssignCopies(job, slots));
-                    if (job.Scope != null || job.Assign) Try(() => AfterAssign(job.Items.Select((item, i) => (item, (IEnumerable<MaterialUser>)job.Entries[i].Found.Users)), job.Options, Try));
-                    Try(() => record = BackupStore.Complete(job.Output?.Record, job.Start, job.Target.name, job.Items, slots, i => job.Output?.NoteOf(i), _settings.KeepHistory.Value));
+                    if (job.Scope != null || job.Assign)
+                        Try(() => { using (ComponentLog.Into(added)) AfterAssign(job.Items.Select((item, i) => (item, (IEnumerable<MaterialUser>)job.Entries[i].Found.Users)), job.Options, Try); });
+                    Try(() => record = BackupStore.Complete(job.Output?.Record, job.Start, job.Target.name, job.Items, slots, i => job.Output?.NoteOf(i), _settings.KeepHistory.Value, added));
                 }
                 Try(() => KeptShadows(job));
                 Try(() => ShowResults(job));

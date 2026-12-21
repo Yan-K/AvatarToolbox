@@ -231,7 +231,7 @@ namespace YanK.MaterialConverter
                     mask = Mask("_EmissionMask" + s, ModelField.EmissionMask, nameof(EmissionBlock.mask), i, "_EmissionMask" + s + "Channel", 0, "_EmissionMaskInvert" + s),
                     albedoTint = Num("_EmissionBaseColorAsMap" + s, 0f), fluorescence = Num("_EmissionFluorescence" + s, 0f), blend = On("_EmissionReplace" + n) ? BlendKind.Normal : BlendKind.Add, fadeWithAlpha = _fades
                 };
-                if (world) e.gi = _source.Material.globalIlluminationFlags;
+                if (world) e.gi = _source.GlobalIllumination;
                 if (On("_EmissionBlinkingEnabled" + s))
                 {
                     float turns = Num("_EmissiveBlink_Velocity" + s, 4f) / (2f * Mathf.PI);

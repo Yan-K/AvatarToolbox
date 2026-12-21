@@ -115,6 +115,14 @@ namespace YanK.MaterialConverter
         public override int Order => 61;
         public override IReadOnlyList<VariantInfo> Variants() => s_variants;
 
+        /// <summary>Two of the shaders share a name. A material in memory has no file to take the GUID from, so it is taken from its shader.</summary>
+        public override DetectResult Detect(IMaterialAccess source)
+        {
+            if (string.IsNullOrEmpty(source.ShaderGuid) && source.ShaderName != null
+                && UnityEditor.AssetDatabase.TryGetGUIDAndLocalFileIdentifier(source.Material.shader, out string guid, out long fileId) && MatchGuid(guid, fileId) is DetectResult found) return found;
+            return base.Detect(source);
+        }
+
         /// <summary>Only Standard Lite has [Gamma]; nothing is HDR.</summary>
         public override ShaderPropertyFlags SavedFlags(string property) => property == "_Metallic" ? ShaderPropertyFlags.Gamma : ShaderPropertyFlags.None;
 

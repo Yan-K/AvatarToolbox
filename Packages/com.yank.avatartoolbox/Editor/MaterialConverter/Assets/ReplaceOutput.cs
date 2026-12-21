@@ -157,7 +157,7 @@ namespace YanK.MaterialConverter
             var guids = new HashSet<string>(models.Values);
             foreach (string path in AssetDatabase.GetAllAssetPaths())
             {
-                if (!s_holders.Contains(Path.GetExtension(path)) || !path.StartsWith("Assets/", StringComparison.Ordinal) && !OutputFolder.CanWrite(path)) continue;
+                if (!s_holders.Contains(Path.GetExtension(path)) || !OutputFolder.IsOnDisk(path)) continue;
                 var used = AssetDatabase.GetDependencies(path, false).Where(models.ContainsKey).ToList();
                 if (used.Count == 0) continue;
                 string text = File.ReadAllText(FileUtil.GetPhysicalPath(path));
@@ -182,7 +182,7 @@ namespace YanK.MaterialConverter
     /// Material variants of one tree are all replaced or not at all: the parent takes its variants along to the new shader. What the user chose for the files that can't be replaced, for read-only files and for the backup is taken from the settings.</summary>
     internal sealed class ReplaceOutput : IBatchOutput, IDisposable
     {
-        sealed class Part { public ConversionItem item; public FileChange file; public Tree tree; public Before before; public bool touched, done, stuck; }
+        sealed class Part { public ConversionItem item; public FileChange file; public Tree tree; public Before before; public Unsaved unsaved; public bool touched, done, stuck; }
         sealed class Tree { public readonly List<Part> parts = new List<Part>(); public Exception error; }
         sealed class Model { public FileChange file; public Before before; public bool done; public Exception error; public readonly List<(ConversionItem item, AssetImporter.SourceAssetIdentifier inside)> items = new List<(ConversionItem, AssetImporter.SourceAssetIdentifier)>(); }
 
@@ -207,6 +207,8 @@ namespace YanK.MaterialConverter
         readonly Dictionary<ConversionItem, Part> _parts = new Dictionary<ConversionItem, Part>();
         readonly Dictionary<ConversionItem, Model> _models = new Dictionary<ConversionItem, Model>();
         readonly Dictionary<ConversionItem, MaterialNote> _notes = new Dictionary<ConversionItem, MaterialNote>();
+        readonly Dictionary<string, bool> _locked = new Dictionary<string, bool>();                    // guid → only its .meta: read-only files the user lets us unlock
+        readonly List<(string guid, bool metaOnly)> _unlocked = new List<(string, bool)>();            // by this run, without version control
         bool _begun, _ended, _closed, _held;
 
         /// <param name="items">All of the run, in its order: parents before their variants. Those the settings leave alone get their <see cref="ConversionItem.skip"/> here.</param>
@@ -224,10 +226,30 @@ namespace YanK.MaterialConverter
             var locked = scope.Paths.Where(p => FileLock.IsReadOnly(p.path, p.metaOnly)).ToList();
             if (locked.Count == 0) return;
             if (settings.ReadOnlyFiles.Value == (int)ReadOnlyChoice.Skip) LeaveLocked(new HashSet<string>(locked.Select(p => AssetDatabase.AssetPathToGUID(p.path))));
-            // With version control the window checks them out, which also tells the others.
-            else if (!UnityEditor.VersionControl.Provider.isActive)
-                try { FileLock.Unlock(locked); }
+            // Unlocked in Begin, right before they are written: cancelled before that, they stay as they are.
+            else foreach (var (path, metaOnly) in locked) _locked[AssetDatabase.AssetPathToGUID(path)] = metaOnly;
+        }
+
+        /// <summary>The read-only files among these. With version control a checkout, which also tells the others.</summary>
+        void Unlock(IEnumerable<string> guids)
+        {
+            var files = guids.Distinct().Where(_locked.ContainsKey).Select(g => (guid: g, path: AssetDatabase.GUIDToAssetPath(g), metaOnly: _locked[g])).Where(f => FileLock.IsReadOnly(f.path, f.metaOnly)).ToList();
+            if (files.Count == 0) return;
+            if (UnityEditor.VersionControl.Provider.isActive) { AssetDatabase.MakeEditable(files.Select(f => f.metaOnly ? f.path + ".meta" : f.path).ToArray()); return; }
+            foreach (var (guid, path, metaOnly) in files)
+                try { FileLock.Unlock(new[] { (path, metaOnly) }); _unlocked.Add((guid, metaOnly)); }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Debug.LogException(e); }
+        }
+
+        bool WasLocked(string guid) => _unlocked.Any(u => u.guid == guid);
+
+        /// <summary>What was unlocked and is not changed after all is read-only again. A checkout stays.</summary>
+        void LockAgain(HashSet<string> changed)
+        {
+            foreach (var (guid, metaOnly) in _unlocked.Where(u => !changed.Contains(u.guid)))
+                try { FileLock.Set(AssetDatabase.GUIDToAssetPath(guid), metaOnly, true); }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Debug.LogWarning(e.Message); }
+            _unlocked.Clear();
         }
 
         static bool Key(ConversionItem item, out string guid, out long id)
@@ -284,20 +306,26 @@ namespace YanK.MaterialConverter
                     string path = AssetDatabase.GUIDToAssetPath(guid);
                     if (!byFile.TryGetValue((guid, MaterialRef.kMain), out var item)) { tree.error ??= Together(Path.GetFileNameWithoutExtension(path)); continue; }
                     if (item.state != ConversionState.Ready) tree.error ??= Together(item.source.name);
-                    tree.parts.Add(_parts[item] = new Part { item = item, tree = tree, file = new FileChange { guid = guid, path = path, tree = _scope.TreeOf(guid), readOnly = FileLock.WasUnlocked(guid) } });
+                    tree.parts.Add(_parts[item] = new Part { item = item, tree = tree, file = new FileChange { guid = guid, path = path, tree = _scope.TreeOf(guid) } });
                 }
-                if (tree.error != null) continue;
+                tree.error ??= noRecord;
+            }
+            // Without a backup the models stay as they are, and their materials become copies.
+            var models = noRecord != null ? new List<IGrouping<string, (string guid, long id)>>() : _scope.inModels.GroupBy(m => m.guid).ToList();
+            Unlock(_trees.Where(t => t.error == null).SelectMany(t => t.parts).Select(p => p.file.guid).Concat(models.Select(m => m.Key)));
+
+            foreach (var tree in _trees.Where(t => t.error == null))
+            {
+                // Only what this run unlocked: Unity gives a file made again at the same place the guid it had, so what the session remembers can be of another file.
+                foreach (var part in tree.parts) part.file.readOnly = WasLocked(part.file.guid);
                 var locked = tree.parts.FirstOrDefault(p => FileLock.IsReadOnly(p.file.path));
-                tree.error = noRecord ?? (locked == null ? null : new UnauthorizedAccessException($"{locked.file.path} is read-only."));
-                if (tree.error != null) continue;
+                if (locked != null) { tree.error = new UnauthorizedAccessException($"{locked.file.path} is read-only."); continue; }
                 try { foreach (var part in tree.parts) part.before = Keep(part.item.source, part.file); }
                 catch (Exception e) { tree.error = new IOException(T("ymcNoBackup"), e); }
             }
-            foreach (var group in _scope.inModels.GroupBy(m => m.guid))
+            foreach (var group in models)
             {
-                var model = new Model { file = new FileChange { guid = group.Key, path = AssetDatabase.GUIDToAssetPath(group.Key), metaOnly = true, readOnly = FileLock.WasUnlocked(group.Key) } };
-                // Without a backup the model stays as it is, and these become copies.
-                if (noRecord != null) continue;
+                var model = new Model { file = new FileChange { guid = group.Key, path = AssetDatabase.GUIDToAssetPath(group.Key), metaOnly = true, readOnly = WasLocked(group.Key) } };
                 try
                 {
                     if (FileLock.IsReadOnly(model.file.path, true)) throw new UnauthorizedAccessException($"{model.file.path}.meta is read-only.");
@@ -309,11 +337,9 @@ namespace YanK.MaterialConverter
             if (Record != null) BackupStore.Save(Record);
         }
 
-        /// <summary>The file as it is now: into the backup, which is read back and compared, or only into memory when the user keeps none.</summary>
+        /// <summary>The file as it is on the disk: into the backup, which is read back and compared, or only into memory when the user keeps none. What the user changed and did not save is taken when the file is written (<see cref="Overwrite"/>).</summary>
         Before Keep(Material source, FileChange file)
         {
-            // What the user has changed and not saved yet is part of the original.
-            if (source != null) AssetDatabase.SaveAssetIfDirty(source);
             if (!_backup) { file.existed = true; return Before.Of(file); }
             BackupStore.Keep(Record, file);
             Record.files.Add(file);
@@ -372,6 +398,8 @@ namespace YanK.MaterialConverter
             part.touched = true;
             try
             {
+                // What the user changed and did not save is part of the original: saved now, as this file is written anyway, and so into the backup (Close).
+                part.unsaved = Unsaved.Of(original);
                 var flags = original.hideFlags;
                 EditorUtility.CopySerialized(made, original);
                 if (original.hideFlags != flags) original.hideFlags = flags;
@@ -397,6 +425,8 @@ namespace YanK.MaterialConverter
             var to = new LiveMaterialAccess(made, true);
             var has = ByName(new LiveMaterialAccess(parent, false).CaptureNative(null).props);
             foreach (var prop in wanted.props) if (!has.TryGetValue(prop.name, out var own) || !Same(prop, own)) to.SetNative(prop);
+            // What the parent has as well stays the parent's: a variant of a variant can count such values as its own.
+            foreach (var prop in wanted.props) if (has.TryGetValue(prop.name, out var own) && Same(prop, own) && made.IsPropertyOverriden(prop.name)) made.RevertPropertyOverride(prop.name);
 
             SavedMaterial above = new SavedMaterial(parent), below = new SavedMaterial(full);
             foreach (string tag in above.tags.Keys.Where(t => !below.tags.ContainsKey(t)).ToList()) made.SetOverrideTag(tag, string.Empty);
@@ -437,16 +467,20 @@ namespace YanK.MaterialConverter
         {
             if (_ended) return;
             _ended = true;
-            _copies.End();
-            foreach (var tree in _trees.Where(t => t.parts.Any(p => p.touched)))
+            // Copies that go wrong must not keep the trees from being put back.
+            try { _copies.End(); }
+            finally
             {
-                var left = tree.parts.FirstOrDefault(p => !p.done);
-                if (left == null) continue;
-                // Without an error only when the run stopped in the middle.
-                tree.error ??= Together(left.item.source.name);
-                PutBack(tree, tree.parts.Any(p => p.item.state == ConversionState.Failed) ? ConversionState.Failed : ConversionState.Cancelled);
+                foreach (var tree in _trees.Where(t => t.parts.Any(p => p.touched)))
+                {
+                    var left = tree.parts.FirstOrDefault(p => !p.done);
+                    if (left == null) continue;
+                    // Without an error only when the run stopped in the middle.
+                    tree.error ??= Together(left.item.source.name);
+                    PutBack(tree, tree.parts.Any(p => p.item.state == ConversionState.Failed) ? ConversionState.Failed : ConversionState.Cancelled);
+                }
+                RemapAll();
             }
-            RemapAll();
         }
 
         /// <summary>A whole tree as it was. What can't be put back stays in the history, with its backup.</summary>
@@ -463,6 +497,8 @@ namespace YanK.MaterialConverter
                     if (part.item.source != null) EditorUtility.ClearDirty(part.item.source);
                     MaterialState.Import(part.file.path);
                     MaterialState.MatchFile(part.file.path);
+                    // The file is as it was on the disk; what the user had not saved is in memory again, still unsaved.
+                    part.unsaved?.Again();
                 }
                 catch (Exception e) { Debug.LogException(e, part.item.source); }
             foreach (var part in tree.parts.Where(p => p.done)) { part.done = false; Fail(part.item, state, tree.error); }
@@ -525,27 +561,61 @@ namespace YanK.MaterialConverter
 
         // ── The end ──
 
-        /// <summary>After the last material, or where the user stopped. Backups of files that were not changed go; without a backup the record only says what was done.</summary>
+        /// <summary>After the last material, or where the user stopped. Backups of files that are as they were go; without a backup the record only says what was done. Files unlocked for nothing are locked again.</summary>
         public void Close()
         {
             if (_closed) return;
             _closed = true;
-            if (_begun) End();
-            var changed = new HashSet<FileChange>(_parts.Values.Where(p => p.done || p.stuck).Select(p => p.file).Concat(_models.Values.Where(m => m.done).Select(m => m.file)));
+            var changed = new HashSet<FileChange>();
+            try
+            {
+                if (_begun) End();
+            }
+            finally
+            {
+                try { Settle(changed); }
+                finally
+                {
+                    LockAgain(new HashSet<string>(changed.Select(f => f.guid)));
+                    foreach (var part in _parts.Values) part.unsaved?.Dispose();
+                }
+            }
+        }
+
+        void Settle(HashSet<FileChange> changed)
+        {
+            changed.UnionWith(_parts.Values.Where(p => p.done || p.stuck).Select(p => p.file).Concat(_models.Values.Where(m => m.done).Select(m => m.file)));
             if (!_backup)
             {
                 if (changed.Count == 0) return;
-                try { Record = BackupStore.Begin(HistoryKind.Replaced, _target, null, _start); }
-                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Debug.LogWarning(e.Message); return; }
-                Record.noBackup = true;
-                Record.files.AddRange(changed);
+                try
+                {
+                    Record = BackupStore.Begin(HistoryKind.Replaced, _target, null, _start);
+                    Record.noBackup = true;
+                    Record.files.AddRange(changed);
+                    // At once: when no material was saved, nothing else writes it down (BackupStore.Complete).
+                    BackupStore.Save(Record);
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Debug.LogWarning(e.Message); }
                 return;
             }
             if (Record == null) return;
+            // What the user had not saved belongs to the original (Overwrite).
+            foreach (var part in _parts.Values.Where(p => (p.done || p.stuck) && p.unsaved != null))
+                try { BackupStore.Keep(Record, part.file, part.unsaved.saved); }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Debug.LogWarning(e.Message); }
+            // A backup goes only once its file is as in it: one that was written and not put back, as something stopped half way, keeps it.
+            changed.UnionWith(Record.files.Where(f => !changed.Contains(f) && !IsAsKept(f)));
             BackupStore.Drop(Record, Record.files.Where(f => !changed.Contains(f)).ToList());
             if (Record.files.Count > 0) return;
             try { BackupStore.Delete(Record); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Debug.LogWarning(e.Message); }
             Record = null;
+        }
+
+        bool IsAsKept(FileChange file)
+        {
+            try { return BackupStore.IsAsKept(Record, file, BackupStore.PathOf(file)); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return false; }
         }
 
         /// <summary>Gives the selection back.</summary>
@@ -556,5 +626,51 @@ namespace YanK.MaterialConverter
             _held = false;
             SelectionHold.End();
         }
+    }
+
+    /// <summary>Changes the user made to an asset and did not save, in a file that is about to be written over. They are saved first, so a backup can have them;
+    /// put back, the file is as it was on the disk and the changes are in memory again, still unsaved.</summary>
+    internal sealed class Unsaved : IDisposable
+    {
+        readonly Object _asset, _copy;
+        readonly string _path;
+        /// <summary>The file with them.</summary>
+        public readonly byte[] saved;
+
+        Unsaved(Object asset, Object copy, string path, byte[] saved) { _asset = asset; _copy = copy; _path = path; this.saved = saved; }
+
+        /// <summary>Null when nothing is unsaved.</summary>
+        public static Unsaved Of(Object asset)
+        {
+            if (asset == null || !EditorUtility.IsDirty(asset)) return null;
+            string path = AssetDatabase.GetAssetPath(asset);
+            // Only a material can be kept in memory as a whole; anything else has them in the saved file only.
+            Object copy = null;
+            if (asset is Material material) { copy = Object.Instantiate(material); copy.name = material.name; copy.hideFlags = HideFlags.HideAndDontSave; }
+            try
+            {
+                AssetDatabase.SaveAssetIfDirty(asset);
+                return new Unsaved(asset, copy, path, File.ReadAllBytes(FileUtil.GetPhysicalPath(path)));
+            }
+            catch { if (copy != null) Object.DestroyImmediate(copy); throw; }
+        }
+
+        /// <summary>Once the file was put back and read again.</summary>
+        public void Again()
+        {
+            if (_asset == null) return;
+            if (_copy == null)
+            {
+                File.WriteAllBytes(FileUtil.GetPhysicalPath(_path), saved);
+                MaterialState.Import(_path);
+                return;
+            }
+            var flags = _asset.hideFlags;
+            EditorUtility.CopySerialized(_copy, _asset);
+            if (_asset.hideFlags != flags) _asset.hideFlags = flags;
+            EditorUtility.SetDirty(_asset);
+        }
+
+        public void Dispose() { if (_copy != null) Object.DestroyImmediate(_copy); }
     }
 }

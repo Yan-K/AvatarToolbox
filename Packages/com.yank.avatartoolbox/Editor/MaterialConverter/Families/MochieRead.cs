@@ -280,7 +280,7 @@ namespace YanK.MaterialConverter
         /// <summary>texture × pow(_EmissionColor, 2.2) × _EmissionStrength × mask × pulse, on its own UV. It is on by the GI flags, as the next edit sets the keyword.</summary>
         void Emission()
         {
-            var flags = s.Material.globalIlluminationFlags;
+            var flags = s.GlobalIllumination;
             var color = s.GetColor("_EmissionColor", ColorValue.Black, out _, ValueEncoding.Pow22) * Float("_EmissionStrength", 1f);
             bool on = flags != MaterialGlobalIlluminationFlags.EmissiveIsBlack && !((flags & MochieState.BakedEmission) != 0 && color.IsBlack);
             if (s.Keyword("_EMISSION_ON") != on) r.Warn("keywordMismatch", "_EmissionColor", "_EMISSION_ON");
@@ -506,7 +506,7 @@ namespace YanK.MaterialConverter
             var color = s.GetColor("_Color", ColorValue.White, out _) * Float("_EmissionIntensity", 1f);
             if (!color.IsBlack)
             {
-                m.emissions.Add(new EmissionBlock { color = color, map = map, fadeWithAlpha = true, gi = s.Material.globalIlluminationFlags });
+                m.emissions.Add(new EmissionBlock { color = color, map = map, fadeWithAlpha = true, gi = s.GlobalIllumination });
                 r.Note(F.Emission, nameof(EmissionBlock.color), "_Color", 0);
                 if (map != null) r.Note(F.Emission, nameof(EmissionBlock.map), "_MainTex", 0);
             }
@@ -551,7 +551,7 @@ namespace YanK.MaterialConverter
             var color = s.GetColor("_EmissionColor", ColorValue.Black, out _, s.Has("_EmissionStrength") && s.Has("_GrabpassTint") ? ValueEncoding.Pow22 : ValueEncoding.Auto) * strength;
             if (color.IsBlack) return;
             var map = s.GetTexture("_EmissionMap", TexRole.Color, UvBase.Main, false);
-            m.emissions.Add(new EmissionBlock { color = color, map = map, fadeWithAlpha = fades, gi = s.Material.globalIlluminationFlags });
+            m.emissions.Add(new EmissionBlock { color = color, map = map, fadeWithAlpha = fades, gi = s.GlobalIllumination });
             r.Note(F.Emission, nameof(EmissionBlock.color), "_EmissionColor", 0);
             if (map != null) r.Note(F.Emission, nameof(EmissionBlock.map), "_EmissionMap", 0);
         }

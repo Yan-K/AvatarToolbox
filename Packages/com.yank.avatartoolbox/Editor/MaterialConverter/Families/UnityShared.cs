@@ -230,7 +230,7 @@ namespace YanK.MaterialConverter
             int i = model.emissions.Count;
             Note(ModelField.Emission, nameof(EmissionBlock.color), "_EmissionColor", i);
             if (map != null) Note(ModelField.Emission, nameof(EmissionBlock.map), "_EmissionMap", i);
-            model.emissions.Add(new EmissionBlock { color = color, map = map, fadeWithAlpha = fades, gi = source.Material.globalIlluminationFlags });
+            model.emissions.Add(new EmissionBlock { color = color, map = map, fadeWithAlpha = fades, gi = source.GlobalIllumination });
         }
 
         /// <param name="urp">The ST comes on top of the main one, there is only the first UV set, and the color has a strength.</param>

@@ -43,7 +43,8 @@ namespace YanK.MaterialConverter.Bake
         /// <summary>Give it back with RenderTexture.ReleaseTemporary.</summary>
         public static RenderTexture Temporary(int width, int height, GraphicsFormat format, bool mips = false)
         {
-            var rt = Fits(width, height, format, mips, SystemInfo.graphicsMemorySize) ? RenderTexture.GetTemporary(new RenderTextureDescriptor(width, height, format, 0) { useMipMap = mips, autoGenerateMips = false }) : null;
+            // Larger than the GPU can have: Unity 6000.0 says it made one, and makes none or a smaller one.
+            var rt = Mathf.Max(width, height) <= SystemInfo.maxTextureSize && Fits(width, height, format, mips, SystemInfo.graphicsMemorySize) ? RenderTexture.GetTemporary(new RenderTextureDescriptor(width, height, format, 0) { useMipMap = mips, autoGenerateMips = false }) : null;
             try { Check(rt, width, height); }
             catch { if (rt != null) RenderTexture.ReleaseTemporary(rt); throw; }
             return rt;
@@ -51,7 +52,7 @@ namespace YanK.MaterialConverter.Bake
 
         public static void Check(RenderTexture rt, int width, int height)
         {
-            if (rt == null || !rt.IsCreated() && !rt.Create()) throw new InvalidOperationException(Texts.T("ymcBake_gpuMemory", width, height));
+            if (rt == null || !rt.IsCreated() && !rt.Create() || rt.width != width || rt.height != height) throw new InvalidOperationException(Texts.T("ymcBake_gpuMemory", width, height));
         }
 
         /// <summary>Above 4096 a single one takes half a gigabyte, and what is read is there at the same time (q12 §2.5).</summary>

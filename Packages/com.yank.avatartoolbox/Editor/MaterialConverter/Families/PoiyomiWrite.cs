@@ -521,8 +521,8 @@ namespace YanK.MaterialConverter
                 default: src = s.srcColor; dst = s.dstColor; Kept(F.SurfaceTransparent, nameof(SurfaceBlock.mode), "_SrcBlend"); break;
             }
             bool opaque = Mode == SurfaceMode.Opaque, custom = Mode == SurfaceMode.Custom;
-            // With every other number the pass for further lights multiplies by alpha once more.
-            Set("_Mode", multiplied ? 3 : preset);
+            // With every other number the pass for further lights multiplies by alpha once more. Grab Pass has a menu of its own (_GrabMode) instead.
+            if (t.Has("_Mode")) Set("_Mode", multiplied ? 3 : preset);
             Set("_SrcBlend", (float)src); Set("_DstBlend", (float)dst); Set("_SrcBlendAlpha", custom ? (float)s.srcAlpha : 1f); Set("_DstBlendAlpha", custom ? (float)s.dstAlpha : 1f);
             Set("_BlendOp", custom ? (float)s.colorOp : 0f); Set("_BlendOpAlpha", custom ? (float)s.alphaOp : 4f);
             Set("_AddSrcBlend", (float)src); Set("_AddDstBlend", 1f); Set("_AddSrcBlendAlpha", 0f); Set("_AddDstBlendAlpha", 1f);

@@ -99,7 +99,7 @@ namespace YanK.MaterialConverter
             if (tint != 0f) r.Note(ModelField.Emission, nameof(EmissionBlock.albedoTint), "_AlbedoAffectEmissive", i);
             // 1 = physical light, which the camera's exposure darkens; 0 = as bright on screen as the color says, as everywhere else.
             if (s.GetFloat("_EmissiveExposureWeight", 1f) != 0f) r.Note(ModelField.Emission, nameof(EmissionBlock.strength), "_EmissiveExposureWeight", i, "hdrpExposure");
-            r.model.emissions.Add(new EmissionBlock { color = color, map = map, albedoTint = tint, fadeWithAlpha = true, gi = s.Material.globalIlluminationFlags });
+            r.model.emissions.Add(new EmissionBlock { color = color, map = map, albedoTint = tint, fadeWithAlpha = true, gi = s.GlobalIllumination });
         }
 
         /// <summary>Lit: alpha = lerp(min, max, map.a · color.a). Unlit: lerp(min, max, map.a) · color.a.</summary>

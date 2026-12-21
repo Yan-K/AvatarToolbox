@@ -189,8 +189,8 @@ namespace YanK.MaterialConverter
             item.read = new ReadResult { model = new MaterialModel { source = Describe(item, from, variant), native = source.CaptureNative(found.compatKey) } };
             var model = item.read.model;
             // The same in every shader, so no family has to think of them.
-            model.surface.instancing = item.source.enableInstancing;
-            model.surface.doubleSidedGI = item.source.doubleSidedGI;
+            model.surface.instancing = source.Instancing;
+            model.surface.doubleSidedGI = source.DoubleSidedGI;
             model.extra.vrcFallback = source.GetTag("VRCFallback");
             reader.Read(source, found, item.read);
             RenderOptions.Apply(item.model = item.read.model, _options);
@@ -216,7 +216,7 @@ namespace YanK.MaterialConverter
 
             item.write = new WriteResult();
             item.native = options.KeepsRenderState && model.native != null && family.WriteNative(model.native, item.target, item.variant, options, item.write);
-            if (item.native) item.result.globalIlluminationFlags = item.source.globalIlluminationFlags;
+            if (item.native) item.result.globalIlluminationFlags = source.GlobalIllumination;
             else family.Write(model, item.target, item.variant, options, item.write);
             Variants(item, from, variant, family, shader);
 

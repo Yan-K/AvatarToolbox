@@ -333,11 +333,10 @@ namespace YanK.MaterialConverter
             emitted = e;
         }
 
-        /// <summary>The emission texture on the main UV, as a baked one is.</summary>
+        /// <summary>The emission texture on the main UV, as a baked one is. Lit then samples it with the base map's mapping: its own tiling is unused and hidden, and stays as it was.</summary>
         void BaseMapping(bool lit)
         {
-            target.SetTiling("_EmissiveColorMap", uv.tiling, uv.offset);
-            if (!lit) return;
+            if (!lit) { target.SetTiling("_EmissiveColorMap", uv.tiling, uv.offset); return; }
             target.SetFloat("_UVEmissive", 6f);
             target.SetVector("_UVMappingMaskEmissive", HdrpSurface.OneHot(0));
         }

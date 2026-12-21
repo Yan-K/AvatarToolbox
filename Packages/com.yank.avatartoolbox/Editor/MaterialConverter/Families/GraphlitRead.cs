@@ -238,7 +238,7 @@ namespace YanK.MaterialConverter
             var color = s.GetColor("_EmissionColor", ColorValue.White, out _);
             if (color.IsBlack) return;
             var map = mainUv ? Main("_EmissionMap", TexRole.Color) : s.GetTexture("_EmissionMap", TexRole.Color, UvBase.Raw);
-            var e = new EmissionBlock { color = color, map = map, fadeWithAlpha = !_premultiplies, gi = s.Material != null ? s.Material.globalIlluminationFlags : MaterialGlobalIlluminationFlags.EmissiveIsBlack };
+            var e = new EmissionBlock { color = color, map = map, fadeWithAlpha = !_premultiplies, gi = s.GlobalIllumination };
             if (tint != null) e.albedoTint = Mathf.Clamp01(s.GetFloat(tint, 0f));
             int i = m.emissions.Count;
             Note(F.Emission, nameof(EmissionBlock.color), "_EmissionColor", i);
@@ -588,7 +588,7 @@ namespace YanK.MaterialConverter
                 var color = ColorOf(v, out _);
                 if (color.IsBlack) return;
                 var map = v.texture == null ? null : Texture(v.texture, TexRole.Color, v.uv);
-                m.emissions.Add(new EmissionBlock { color = color, map = map, fadeWithAlpha = !_premultiplies, gi = s.Material != null ? s.Material.globalIlluminationFlags : MaterialGlobalIlluminationFlags.EmissiveIsBlack });
+                m.emissions.Add(new EmissionBlock { color = color, map = map, fadeWithAlpha = !_premultiplies, gi = s.GlobalIllumination });
                 Note(F.Emission, nameof(EmissionBlock.color), v.factors.Select(f => f.property).FirstOrDefault());
                 return;
             }

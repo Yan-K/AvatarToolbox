@@ -38,6 +38,7 @@ namespace YanK.MaterialConverter
         int RawQueue { get; }                                      // the saved value, −1 = the shader's
         int RenderQueue { get; }                                   // the effective value; returns −1 when the shader is gone and it is −1 (queueOffset counts as 0)
         bool PassEnabled(string lightMode);
+        MaterialGlobalIlluminationFlags GlobalIllumination { get; }   // as stored, without asking the material itself (Material.globalIlluminationFlags)
         NativeBag CaptureNative(string compatKey);                 // the whole bag of original properties. Only those the current shader declares; everything in the file when the shader is gone
 
         // ── Writing ──

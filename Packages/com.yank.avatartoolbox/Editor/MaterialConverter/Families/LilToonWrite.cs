@@ -349,7 +349,8 @@ namespace YanK.MaterialConverter
             // Metres away from the light, like the model; lilToon's is the same from every view and does not move the received shadow.
             if (s.casterBias != 0f) { t.SetFloat("_lilShadowCasterBias", s.casterBias); Near(F.None, nameof(SurfaceBlock.casterBias), "_lilShadowCasterBias", "shadowBiasView"); }
             if (s.stencil != null) { Stencil("_Stencil", s.stencil); if (shape.twoPass && !shape.fur) Stencil("_PreStencil", s.stencil); Kept(F.SurfaceStencil, nameof(SurfaceBlock.stencil), "_StencilRef"); }
-            else if (shape.fakeShadow) Stencil("_Stencil", new StencilBlock());
+            // Its own standard: it only darkens where the face wrote 51. With the usual stencil it would darken everything behind it.
+            else if (shape.fakeShadow) Stencil("_Stencil", new StencilBlock { reference = 51, compare = CompareFunction.Equal });
             LostIf(!s.fog, F.None, nameof(SurfaceBlock.fog));
             LostIf(s.depthPrepass && !shape.twoPass, F.SurfaceTransparent, nameof(SurfaceBlock.depthPrepass));
             if (shape.twoPass && !shape.fur) { t.SetFloat("_PreCutoff", 0.001f); t.SetFloat("_PreCull", (float)CullMode.Front); }

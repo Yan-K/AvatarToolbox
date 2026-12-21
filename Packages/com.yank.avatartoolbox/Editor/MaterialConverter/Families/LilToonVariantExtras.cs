@@ -46,6 +46,8 @@ namespace YanK.MaterialConverter
         NormalLayer _thirdNormal;
 
         bool Has(string property) => brand != null && brand.Owns(property);
+        /// <summary>Of the variant alone: a brand's by its names; of a variant nobody knows, what lilToon's own shader does not have.</summary>
+        bool Mine(string property) => brand != null ? brand.Owns(property) : _own.Any(p => p.name == property);
         /// <summary>Whether the new shader has this property of ours as well.</summary>
         bool Stays(string property, string toContainer, LilBrand to) => toContainer == container || to != null && to.Owns(property);
 
@@ -277,7 +279,7 @@ namespace YanK.MaterialConverter
             var left = new NativeBag { compatKey = bag.compatKey, renderQueue = bag.renderQueue, familyData = this };
             foreach (var p in bag.props)
             {
-                if (Has(p.name) && !Stays(p.name, toContainer, to)) continue;
+                if (Mine(p.name) && !Stays(p.name, toContainer, to)) continue;
                 if (!back.TryGetValue(p.name, out float usual)) { left.props.Add(p); continue; }
                 var plain = Copy(p, p.name);
                 plain.value = new Vector4(usual, 0f, 0f, 0f); plain.isDefault = true;
@@ -301,8 +303,8 @@ namespace YanK.MaterialConverter
         {
             foreach (var f in _features)
             {
-                // Of these every property that was changed is already in the report.
-                if (f.id == "variantOwn" || Stays(f.property, toContainer, to) || MoveAo(f, target, to, result)) continue;
+                // What only a variant nobody knows has goes nowhere else; it is one line, as through the model (detection.md §1.4).
+                if (f.id != "variantOwn" && (Stays(f.property, toContainer, to) || MoveAo(f, target, to, result))) continue;
                 if (f.field == F.Layers && f.property.StartsWith("_UseMain", StringComparison.Ordinal) && MoveLayer(bag, f.property.Substring(8, 3), target, result)) continue;
                 if (f.field == F.NormalSecond && MoveNormal(bag, target)) continue;
                 result.report.Add(f.field == F.None ? new ReportEntry { grade = Grade.Dropped, property = f.property, code = "unsupported", args = new[] { f.id } }

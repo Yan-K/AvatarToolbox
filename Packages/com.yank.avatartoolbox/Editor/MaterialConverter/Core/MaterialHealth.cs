@@ -39,15 +39,17 @@ namespace YanK.MaterialConverter
             if (pipeline == PipelineMask.None) return true;
             bool open = false;
             var data = ShaderUtil.GetShaderData(shader);
-            int count = data.SerializedSubshaderCount;   // all in the file; subshaderCount only has the loaded ones
+            int count = data.SerializedSubshaderCount, loaded = data.SubshaderCount;   // all in the file; SubshaderCount only has the loaded ones
+            int next = 0;   // the loaded ones are some of those in the file, in the same order
             for (int i = 0; i < count; i++)
             {
-                var sub = data.GetSerializedSubshader(i);
-                string tag = sub.FindTagValue(s_pipelineTag).name;
-                if (string.IsNullOrEmpty(tag)) { open = true; if (pipeline == PipelineMask.BuiltIn || HasPassWithoutBuiltInLight(sub, pipeline)) return true; }
+                string tag = data.GetSerializedSubshader(i).FindTagValue(s_pipelineTag).name;
+                // Only a loaded SubShader has passes to ask about: past their count Unity logs an error (HDRP loads one of NonToon's two). One that is not loaded draws nothing.
+                var live = next < loaded && (count == loaded || data.GetSubshader(next).FindTagValue(s_pipelineTag).name == tag) ? data.GetSubshader(next++) : null;
+                if (string.IsNullOrEmpty(tag)) { open = true; if (pipeline == PipelineMask.BuiltIn || live != null && HasPassWithoutBuiltInLight(live, pipeline)) return true; }
                 else if (pipeline == PipelineMask.Urp && tag == "UniversalPipeline" || pipeline == PipelineMask.Hdrp && tag == "HDRenderPipeline") return true;
                 // URP draws a pass without a LightMode even where the SubShader names another pipeline.
-                else if (pipeline == PipelineMask.Urp && HasPassWithoutBuiltInLight(sub, PipelineMask.None)) return true;
+                else if (pipeline == PipelineMask.Urp && live != null && HasPassWithoutBuiltInLight(live, PipelineMask.None)) return true;
             }
             // Unity takes a SubShader without a tag before it looks at the fallback, even if nothing of it is drawn.
             if (count == 0 || open) return count == 0;

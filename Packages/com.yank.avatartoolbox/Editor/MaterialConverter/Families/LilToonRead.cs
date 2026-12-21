@@ -630,7 +630,7 @@ namespace YanK.MaterialConverter
             if (color.IsBlack && (blend == BlendKind.Add || blend == BlendKind.Screen)) return;
             Note(F.Emission, nameof(EmissionBlock.color), n + "Color", i);
             int uv = s.GetInt(n + "Map_UVMode", 0);
-            var e = new EmissionBlock { color = color, blend = blend, fadeWithAlpha = true, useMapAlpha = !shape.lite, gi = s.Material.globalIlluminationFlags };
+            var e = new EmissionBlock { color = color, blend = blend, fadeWithAlpha = true, useMapAlpha = !shape.lite, gi = s.GlobalIllumination };
             e.map = Tex(n + "Map", TexRole.Color, LilSlot.RawMotion, F.Emission, nameof(EmissionBlock.map), i, Mathf.Min(uv, 3));
             if (uv > 3 && e.map != null) { e.map.uv = UvSource.Other; Unsupported("emissionRimUv", n + "Map_UVMode"); }
             var b = s.GetVector(n + "Blink", new Vector4(0f, 0f, Mathf.PI, 0f));

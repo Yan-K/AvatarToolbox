@@ -264,7 +264,7 @@ namespace YanK.MaterialConverter
             var color = s.GetColor("_EmissionColor", ColorValue.Black, out _) * Mathf.Max(0f, s.GetFloat("_EmissionStrength", 1f));
             if (color.IsBlack) return;
             var map = Own("_EmissionMap", TexRole.Color, s.GetInt("_EmissionUV", 0) == 1 ? UvSource.Uv1 : UvSource.Uv0);
-            m.emissions.Add(new EmissionBlock { color = color, map = map, gi = s.Material.globalIlluminationFlags });
+            m.emissions.Add(new EmissionBlock { color = color, map = map, gi = s.GlobalIllumination });
             Note(F.Emission, nameof(EmissionBlock.color), "_EmissionColor", 0);
             if (map != null) Note(F.Emission, nameof(EmissionBlock.map), "_EmissionMap", 0);
         }

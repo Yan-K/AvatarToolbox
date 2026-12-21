@@ -310,7 +310,7 @@ namespace YanK.MaterialConverter.Bake
                 Drop(item);
                 if (item.state != State.Done || item.same != null) continue;
                 if (items.Any(i => (i == item || i.same == item) && i.handles.Any(used.Contains))) continue;
-                if (BakeNote.Of(item.path)?.key == item.key && AssetDatabase.AssetPathToGUID(item.path) == item.guid) AssetDatabase.DeleteAsset(item.path);
+                if (BakeNote.Of(item.path)?.key == item.key && AssetDatabase.AssetPathToGUID(item.path) == item.guid) BakeStore.Delete(item.path);
                 foreach (var i in items.Where(i => i == item || i.same == item)) { i.state = State.Deleted; foreach (var handle in i.handles) handle.Texture = null; }
             }
             foreach (var item in items.Where(i => i.state == State.Waiting || i.state == State.Computed)) item.state = State.Deleted;
