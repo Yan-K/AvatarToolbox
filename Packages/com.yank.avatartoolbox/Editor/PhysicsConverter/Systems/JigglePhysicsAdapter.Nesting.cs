@@ -155,7 +155,8 @@ namespace YanK.PhysicsConverter
             Write("airDrag", Samples(b => rig.Forces[b].AirDrag));
             Write("gravity", Samples(b => rig.Forces[b].Gravity));
             Write("angleLimit", rig.Limits != null ? Samples(b => rig.Limits[b]) : new List<(float t, float value)> { (0f, 0.5f) });
-            Write("collisionRadius", rig.Joints.Where(j => !j.IsOwnEnd).Select(j => (PlaceOf(j), j.Sample.Radius > 0f ? j.Sample.Radius / ScaleAt(j) : 0f)).ToList());
+            bool world = WorldRadii(context.TypeOf(RigType.FullName));
+            Write("collisionRadius", rig.Joints.Where(j => !j.IsOwnEnd).Select(j => (PlaceOf(j), j.Sample.Radius > 0f ? j.Sample.Radius / (world ? 1f : ScaleAt(j)) : 0f)).ToList());
 
             // A joint with a stiffness of 1 puts everything after it back to rest in each step, so the bone stays as it is on the
             // one before it. With another joint that needs less too near to it, one curve can't do both.

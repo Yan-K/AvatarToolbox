@@ -44,6 +44,32 @@ namespace YanK.PhysicsConverter
             return report;
         }
 
+        /// <summary>
+        /// After a conversion with <see cref="ConvertOptions.AddWhatItNeeds"/>: adds what the targets need in the open scenes and
+        /// lack, and says so in the report. <paramref name="group"/>: the Undo group from just before the conversion, which then takes
+        /// all of it, so that one Undo takes back both.
+        /// </summary>
+        public static void AddToScenes(Report report, IReadOnlyList<ISystemAdapter> adapters, ITypeFinder types, int group)
+        {
+            if (report == null) throw new ArgumentNullException(nameof(report));
+            bool added = false;
+            foreach (var target in report.Items.Where(i => i.Result == ItemResult.Converted).GroupBy(i => i.Target))
+            {
+                if (!(adapters.FirstOrDefault(a => a.Id == target.Key) is ISceneCheck check)) continue;
+                foreach (var component in check.AddToScenes(target.Select(i => i.Source.Root).Distinct().ToList(), types))
+                {
+                    added = true;
+                    var issue = new Issue(IssueLevel.Note, "ypcAddedToScene", "Added {0} to the scene", component.gameObject);
+                    issue.Objects.Add(component.gameObject);
+                    Issue.Add(report.Issues, issue);
+                }
+            }
+            if (!added) return;
+            Undo.CollapseUndoOperations(group);
+            Undo.SetCurrentGroupName(SceneTarget.UndoName);
+            Undo.IncrementCurrentGroup();
+        }
+
         private static Issue WhyNotNow()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) return new Issue(IssueLevel.Error, "ypcPlaying", "Leave Play Mode");

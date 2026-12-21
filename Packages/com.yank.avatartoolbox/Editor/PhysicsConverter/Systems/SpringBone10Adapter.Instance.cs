@@ -30,9 +30,9 @@ namespace YanK.PhysicsConverter
                 if (!instance || !bones.TrueForAll(b => b.IsChildOf(t))) continue;
                 return CanUse(instance, context) ? new Place { Instance = ObjectRef.To(instance), On = t, Existing = instance } : null;
             }
-            if (!context.Options.AddVrmInstance)
+            if (!context.Options.AddWhatItNeeds)
             {
-                context.Report(new Issue(IssueLevel.Error, "ypcVrmMissing", "Needs a VRM instance. Turn on \"{0}\" in Settings", "ypcAddVrmInstance"));
+                context.Report(new Issue(IssueLevel.Error, "ypcVrmMissing", "Needs a VRM instance. Turn on \"{0}\" in Settings", "ypcAddWhatItNeeds"));
                 return null;
             }
 
@@ -71,7 +71,7 @@ namespace YanK.PhysicsConverter
                 if (fields.FindProperty("UpdateType")?.intValue == 0) context.ReportOnce(NoUpdate(instance));
                 if (fields.FindProperty("Vrm")?.objectReferenceValue) return true;
             }
-            if (!context.Options.AddVrmInstance) context.ReportOnce(NoObject(instance));
+            if (!context.Options.AddWhatItNeeds) context.ReportOnce(NoObject(instance));
             else
                 context.Shared((Id, "object", instance), shared =>
                 {

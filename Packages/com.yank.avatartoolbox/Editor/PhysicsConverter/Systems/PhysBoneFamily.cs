@@ -107,7 +107,7 @@ namespace YanK.PhysicsConverter
 
         public bool IsCollider(Component component) => component && component.GetType().FullName == ColliderType.FullName && !IsLeftOver(component);
 
-        public void Retire(SourceItem item, OriginalMode mode, PlanContext context)
+        public virtual void Retire(SourceItem item, OriginalMode mode, PlanContext context)
         {
             if (mode == OriginalMode.Delete) context.Ops.Remove(ObjectRef.To(item.Component));
             else context.Ops.SetEnabled(ObjectRef.To(item.Component), false);

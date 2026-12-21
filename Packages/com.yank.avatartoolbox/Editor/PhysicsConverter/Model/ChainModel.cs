@@ -64,6 +64,11 @@ namespace YanK.PhysicsConverter
         public bool FollowsAnimation;
         /// <summary>The bones go back to the rest pose when the component is turned off.</summary>
         public bool ResetOnDisable;
+        /// <summary>
+        /// The start of the names of the Animator parameters that the chain writes, as the Parameter of PhysBone: {p}_Angle,
+        /// {p}_Stretch, {p}_Squish, {p}_IsGrabbed and {p}_IsPosed. Null when it writes none, or names that don't follow this.
+        /// </summary>
+        public string Parameter;
         /// <summary>Steps per second of the source; 0 = one per frame.</summary>
         public float NativeRate = 60f;
         /// <summary>How the source takes a step; only for simulating it.</summary>

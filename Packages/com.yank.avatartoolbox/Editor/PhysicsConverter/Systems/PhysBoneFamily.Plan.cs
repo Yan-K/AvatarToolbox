@@ -127,6 +127,13 @@ namespace YanK.PhysicsConverter
 
         private Issue Lost(Feature feature) => new Issue(IssueLevel.Lost, "ypcLost", "{1} has no {0}", feature, Id) { Feature = feature };
 
+        /// <summary>
+        /// Whether this component gets the Animator parameters of the source: only the first one, as the components of the other chains
+        /// would write the same parameters.
+        /// </summary>
+        protected static bool WritesParameters(Sheet sheet) =>
+            sheet.Context.Options.AnimatorParameters && !string.IsNullOrEmpty(sheet.Set.Parameter) && sheet.Set.Chains.First(c => c.Bones.Exists(b => !b.Anchored)) == sheet.Chain;
+
         public void Plan(SourceItem item, PlanContext context)
         {
             var set = (ChainSet)item.Model;

@@ -216,13 +216,17 @@ namespace YanK.PhysicsConverter
 
             var scan = _scan;
             var around = _sceneNotes.ToList();
-            var request = _choice.Request(NewRequest(ReadOptions()));
+            var options = ReadOptions();
+            var request = _choice.Request(NewRequest(options));
             Report report = null;
             Try(() =>
             {
                 var planner = NewPlanner();
+                Undo.IncrementCurrentGroup();
+                int group = Undo.GetCurrentGroup();
                 report = new Applier().Apply(planner.Build(scan, request), left => planner.Build(scan, left));
                 foreach (var issue in scan.Issues.Concat(around)) Issue.Add(report.Issues, issue);
+                if (options.AddWhatItNeeds) Applier.AddToScenes(report, Registry.Adapters, s_types, group);
             });
             if (report != null) _made = report.Items.SelectMany(i => i.Created).ToList();
             Rescan();
@@ -274,11 +278,15 @@ namespace YanK.PhysicsConverter
             if (IsShown && CheckScenes()) RefreshNotices();
         }
 
-        /// <summary>Asks each target that needs something in the scenes, for the sources of what is ticked. True when the answer changed.</summary>
+        /// <summary>
+        /// Asks each target that needs something in the scenes, for the sources of what is ticked. True when the answer changed.
+        /// Nothing when converting adds it anyway.
+        /// </summary>
         private bool CheckScenes()
         {
             var notes = new List<Issue>();
-            foreach (var (category, target) in new[] { (Category.Physics, _physicsTarget), (Category.Constraint, _constraintTarget) })
+            var targets = ReadOptions().AddWhatItNeeds ? Array.Empty<(Category, int)>() : new[] { (Category.Physics, _physicsTarget), (Category.Constraint, _constraintTarget) };
+            foreach (var (category, target) in targets)
             {
                 if (target == kNoTarget || !(Registry.Of((SystemId)target) is ISceneCheck check)) continue;
                 var roots = _choice.Of(category).Where(_choice.IsTicked).Select(i => i.Root).Distinct().ToList();

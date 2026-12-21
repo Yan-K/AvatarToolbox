@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace YanK.PhysicsConverter
 {
@@ -10,7 +11,7 @@ namespace YanK.PhysicsConverter
     /// MagicaCloth2, as far as it moves bones: BoneCloth, and BoneSpring when the user wants it. This part has the types; reading,
     /// writing, the marks on the bones and the colliders are in the other parts.
     /// </summary>
-    public sealed partial class MagicaCloth2Adapter : IPhysicsAdapter
+    public sealed partial class MagicaCloth2Adapter : IPhysicsAdapter, ISceneCheck
     {
         private const string Data = "serializeData.", Selection = "serializeData2.selectionData.", Init = "serializeData2.initData.", PreBuilt = "serializeData2.preBuildData.enabled";
         private const string Restoration = "angleRestorationConstraint.", Limit = "angleLimitConstraint.", Inertia = "inertiaConstraint.", Collision = "colliderCollisionConstraint.", Spring = "springConstraint.";
@@ -48,6 +49,7 @@ namespace YanK.PhysicsConverter
         private static readonly TypeSpec SphereType = ColliderSpecOf("MagicaCloth2.MagicaSphereCollider");
         private static readonly TypeSpec CapsuleType = ColliderSpecOf("MagicaCloth2.MagicaCapsuleCollider", "direction", "radiusSeparation", "alignedOnCenter");
         private static readonly TypeSpec PlaneType = ColliderSpecOf("MagicaCloth2.MagicaPlaneCollider");
+        private static readonly TypeSpec SettingsType = new TypeSpec("MagicaCloth2.MagicaSettings") { Optional = new[] { "simulationFrequency" } };
 
         private static TypeSpec ColliderSpecOf(string fullName, params string[] also) => new TypeSpec(fullName)
         {
@@ -83,6 +85,31 @@ namespace YanK.PhysicsConverter
         {
             if (mode == OriginalMode.Delete) context.Ops.Remove(ObjectRef.To(item.Component));
             else context.Ops.SetEnabled(ObjectRef.To(item.Component), false);
+        }
+
+        // MagicaCloth2 runs without it, at the rate the values are made for.
+        public IReadOnlyList<Issue> CheckScenes(IEnumerable<SourceRoot> roots, ITypeFinder types) => Array.Empty<Issue>();
+
+        /// <summary>The settings of the scene, with the rate of simulation that the values are made for. One that is there is left as it is, also when it is turned off.</summary>
+        public IReadOnlyList<Component> AddToScenes(IEnumerable<SourceRoot> roots, ITypeFinder types)
+        {
+            var scene = SceneTarget.SceneFor(roots);
+            var settings = TypeCheck.ToCreate(types, SettingsType);
+            if (!scene.IsValid() || !scene.isLoaded || settings == null) return Array.Empty<Component>();
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+            {
+                var open = SceneManager.GetSceneAt(i);
+                if (open.isLoaded && open.GetRootGameObjects().Any(o => o.GetComponentsInChildren(settings, true).Length > 0)) return Array.Empty<Component>();
+            }
+            var added = SceneTarget.AddToScene(scene, "MagicaSettings", settings);
+            using (var fields = new SerializedObject(added))
+            {
+                var rate = fields.FindProperty("simulationFrequency");
+                if (rate != null) rate.intValue = Mathf.RoundToInt(MagicaMath.StepRate);
+                // It is new, so taking it back takes this too.
+                fields.ApplyModifiedPropertiesWithoutUndo();
+            }
+            return new[] { added };
         }
 
         private static bool Has(Type type, string path) => TypeCheck.Missing(type, new[] { path }).Count == 0;

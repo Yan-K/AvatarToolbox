@@ -11,6 +11,7 @@ namespace YanK.PhysicsConverter
         /// <summary>The name of the field in <see cref="ConvertOptions"/> comes after it, and the texts are named the same way.</summary>
         private const string kPrefix = "YPC_";
         private const float kMinStepRate = 30f, kMaxStepRate = 240f;
+        private const string kOldVrmInstance = "AddVrmInstance";
 
         private static OriginalMode Originals
         {
@@ -30,7 +31,9 @@ namespace YanK.PhysicsConverter
             options.AddEndBones = Read(nameof(options.AddEndBones), options.AddEndBones);
             options.ApproximateImmobile = Read(nameof(options.ApproximateImmobile), options.ApproximateImmobile);
             options.PhysBoneInteraction = Read(nameof(options.PhysBoneInteraction), options.PhysBoneInteraction);
-            options.AddVrmInstance = Read(nameof(options.AddVrmInstance), options.AddVrmInstance);
+            options.AnimatorParameters = Read(nameof(options.AnimatorParameters), options.AnimatorParameters);
+            // It took the place of the VRM Instance option, so whoever had chosen that keeps their choice until they change this one.
+            options.AddWhatItNeeds = Read(nameof(options.AddWhatItNeeds), Read(kOldVrmInstance, options.AddWhatItNeeds));
             options.MagicaBoneSpring = Read(nameof(options.MagicaBoneSpring), options.MagicaBoneSpring);
             options.DynamicBoneSteps = (DynamicBoneSteps)Mathf.Clamp(EditorPrefs.GetInt(kPrefix + nameof(options.DynamicBoneSteps), (int)options.DynamicBoneSteps), 0, 1);
             options.DynamicBoneFps = EditorPrefs.GetFloat(kPrefix + nameof(options.DynamicBoneFps), options.DynamicBoneFps);
@@ -71,9 +74,12 @@ namespace YanK.PhysicsConverter
                 Option(nameof(options.PhysBoneInteraction), "Grabbing and Posing",
                     "PhysBone and YASP: turns on grabbing, posing and player collision when the original had none. JigglePhysics in Basis: grabbing only",
                     options.PhysBoneInteraction, Replan),
-                Option(nameof(options.AddVrmInstance), "VRM Instance",
-                    "Adds a VRM 1.0 instance when there is none. It also runs expressions and look-at",
-                    options.AddVrmInstance, Replan),
+                Option(nameof(options.AnimatorParameters), "Animator Parameters",
+                    "PhysBone and YASP: carries over the parameters a chain writes into the Animator (Parameter of PhysBone, Animator Output of YASP)",
+                    options.AnimatorParameters, Replan),
+                Option(nameof(options.AddWhatItNeeds), "Add What It Needs to Run",
+                    "Adds what is missing: the JigglePhysics updater and MagicaCloth2 settings to the scene, a VRM instance to a VRM 1.0 avatar. The VRM instance also runs expressions and look-at",
+                    options.AddWhatItNeeds, Replan),
                 Option(nameof(options.MagicaBoneSpring), "BoneSpring",
                     "Uses BoneSpring for chains of up to two bones. The root bounces too",
                     options.MagicaBoneSpring, Replan))));

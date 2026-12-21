@@ -127,7 +127,8 @@ namespace YanK.PhysicsConverter
         {
             set.FollowsAnimation = fields.Bool("isAnimated", Feature.AnimatedRest, false);
             if (fields.Has("resetWhenDisabled")) set.ResetOnDisable = fields.Bool("resetWhenDisabled", Feature.ResetOnDisable, false);
-            fields.Text("parameter", Feature.Parameters);
+            string parameter = fields.Text("parameter", Feature.Parameters);
+            if (parameter.Length > 0) set.Parameter = parameter;
             ReadPermission(fields, "allowGrabbing", "grabFilter", collides);
             ReadPermission(fields, "allowPosing", "poseFilter", collides);
             fields.Ignore("foldout_transforms", "foldout_forces", "foldout_collision", "foldout_stretchsquish", "foldout_limits", "foldout_grabpose", "foldout_options", "foldout_gizmos");
@@ -166,7 +167,9 @@ namespace YanK.PhysicsConverter
             sheet.Write("isAnimated", FieldValue.Of(sheet.Set.FollowsAnimation));
             sheet.Write("resetWhenDisabled", FieldValue.Of(sheet.Set.ResetOnDisable), true);
             sheet.Context.Handled(Feature.ResetOnDisable);
-            sheet.Write("parameter", FieldValue.Of(string.Empty));
+            bool writes = WritesParameters(sheet);
+            sheet.Write("parameter", FieldValue.Of(writes ? sheet.Set.Parameter : string.Empty));
+            if (writes) sheet.Context.Handled(Feature.Parameters);
             WriteFilter(sheet, "grabFilter", true, true);
             WriteFilter(sheet, "poseFilter", true, true);
         }

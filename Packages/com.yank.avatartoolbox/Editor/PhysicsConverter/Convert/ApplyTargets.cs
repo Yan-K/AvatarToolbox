@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace YanK.PhysicsConverter
 {
@@ -37,7 +38,8 @@ namespace YanK.PhysicsConverter
 
     public sealed class SceneTarget : IApplyTarget
     {
-        private const string UndoName = "YPC Convert", AssetFolder = "Assets/Yan-K/Physics Converter";
+        internal const string UndoName = "YPC Convert";
+        private const string AssetFolder = "Assets/Yan-K/Physics Converter";
 
         private readonly PlanSession _session;
         private readonly NewAssets _assets = new NewAssets();
@@ -67,6 +69,33 @@ namespace YanK.PhysicsConverter
             added.transform.SetParent(parent, false);
             added.layer = parent.gameObject.layer;
             return added;
+        }
+
+        /// <summary>
+        /// Where something for the whole scene goes: the scene of the first root that is in one, else the active scene, as an object
+        /// in Prefab Mode will be used there. Not valid when all are prefab files.
+        /// </summary>
+        internal static Scene SceneFor(IEnumerable<SourceRoot> roots)
+        {
+            var open = roots.Where(r => r != null && r.Root && r.Kind != SourceKind.PrefabAsset).ToList();
+            if (open.Count == 0) return default;
+            var inScene = open.Find(r => r.Kind == SourceKind.Scene);
+            return inScene != null && inScene.Root.scene.IsValid() ? inScene.Root.scene : SceneManager.GetActiveScene();
+        }
+
+        /// <summary>A new object at the top of the scene with this component, with Undo; from the prefab when there is one that has it.</summary>
+        internal static Component AddToScene(Scene scene, string name, Type type, GameObject prefab = null)
+        {
+            GameObject added;
+            if (prefab && prefab.GetComponentInChildren(type, true)) added = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+            else
+            {
+                added = new GameObject(name);
+                if (added.scene != scene) SceneManager.MoveGameObjectToScene(added, scene);
+                added.AddComponent(type);
+            }
+            Undo.RegisterCreatedObjectUndo(added, UndoName);
+            return added.GetComponentInChildren(type, true);
         }
 
         public Component AddComponent(GameObject gameObject, Type type) => Undo.AddComponent(gameObject, type);

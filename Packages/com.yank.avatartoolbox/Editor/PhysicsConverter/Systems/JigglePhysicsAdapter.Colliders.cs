@@ -21,7 +21,7 @@ namespace YanK.PhysicsConverter
             {
                 var (bone, shape, radius, height, axis, offset) = ReadEntry(fields, "jiggleCollider.");
                 if (!bone) return Array.Empty<ColliderSpec>();
-                var spec = SpecOf(bone, shape, radius, height, axis, offset);
+                var spec = SpecOf(bone, shape, radius, height, axis, offset, WorldRadii(collider.GetType()));
                 spec.Source = collider;
                 spec.Enabled = ((Behaviour)collider).enabled;
                 return new[] { spec };
@@ -29,7 +29,7 @@ namespace YanK.PhysicsConverter
         }
 
         /// <summary>The list of a chain, without empty places and repeats.</summary>
-        private List<ColliderSpec> ReadList(Fields fields, ReadContext context)
+        private List<ColliderSpec> ReadList(Fields fields, bool world, ReadContext context)
         {
             var specs = new List<ColliderSpec>();
             int count = fields.Size(kColliders);
@@ -38,7 +38,7 @@ namespace YanK.PhysicsConverter
                 var entry = ReadEntry(fields, kColliders + ".Array.data[" + i + "].");
                 if (!entry.bone) continue;
                 // Several chains usually list the same one.
-                var spec = context.Shared((Id, entry), () => SpecOf(entry.bone, entry.shape, entry.radius, entry.height, entry.axis, entry.offset));
+                var spec = context.Shared((Id, entry), () => SpecOf(entry.bone, entry.shape, entry.radius, entry.height, entry.axis, entry.offset, world));
                 if (!specs.Contains(spec)) specs.Add(spec);
             }
             return specs;
@@ -63,13 +63,13 @@ namespace YanK.PhysicsConverter
             return (bone, shape, radius, height, axis, offset);
         }
 
-        private ColliderSpec SpecOf(Transform bone, ColliderShape shape, float radius, float height, int axis, Vector3 offset)
+        private ColliderSpec SpecOf(Transform bone, ColliderShape shape, float radius, float height, int axis, Vector3 offset, bool world)
         {
             var matrix = bone.localToWorldMatrix;
             float size = MeanScale(matrix);
             var spec = new ColliderSpec { System = Id, Bone = bone, Shape = shape };
             spec.A = spec.B = matrix.MultiplyPoint3x4(offset);
-            spec.RadiusA = spec.RadiusB = radius * size;
+            spec.RadiusA = spec.RadiusB = radius * (world ? 1f : size);
             if (shape == ColliderShape.Plane) spec.Normal = AxisOf(matrix, kUp);
             else if (shape == ColliderShape.Capsule)
             {
@@ -124,8 +124,9 @@ namespace YanK.PhysicsConverter
             public bool HasScale, IsTapered;
         }
 
-        private static ColliderFields FieldsOf(ColliderSpec collider, bool hasOffset)
+        private static ColliderFields FieldsOf(ColliderSpec collider, Type rig)
         {
+            bool hasOffset = HasOffset(rig);
             var matrix = collider.Bone.localToWorldMatrix;
             var fields = new ColliderFields { Shape = collider.Shape, Axis = kUp, Turn = Quaternion.identity };
             float most = Mathf.Max(collider.RadiusA, collider.RadiusB), radius = fields.Shape == ColliderShape.Plane ? 0f : most, height = 0f;
@@ -170,7 +171,7 @@ namespace YanK.PhysicsConverter
                 matrix *= Matrix4x4.Rotate(fields.Turn);
             }
             float size = MeanScale(matrix);
-            fields.Radius = radius / size;
+            fields.Radius = WorldRadii(rig) ? radius : radius / size;
             fields.Height = height / size;
             return fields;
         }
@@ -186,7 +187,7 @@ namespace YanK.PhysicsConverter
                 context.Report(About(bone, new Issue(IssueLevel.Warning, "ypcColliderOff", "The collider on {0} is off and was left out, because {1} has no switch for it", bone, Id)));
                 return Array.Empty<ObjectRef>();
             }
-            var fields = FieldsOf(collider, HasOffset(context.TypeOf(RigType.FullName)));
+            var fields = FieldsOf(collider, context.TypeOf(RigType.FullName));
             if (!fields.HasScale)
             {
                 context.Report(About(bone, new Issue(IssueLevel.Error, "ypcNoScale", "{0} has a scale of 0", bone)));
@@ -209,7 +210,8 @@ namespace YanK.PhysicsConverter
         /// <summary>All of the list at once: new places in it start as copies of the one before.</summary>
         private static void WriteList(ObjectRef component, IEnumerable<ColliderSpec> colliders, PlanContext context)
         {
-            bool hasOffset = HasOffset(context.TypeOf(RigType.FullName));
+            var rig = context.TypeOf(RigType.FullName);
+            bool hasOffset = HasOffset(rig);
             var entries = colliders.Distinct().SelectMany(c => context.Colliders(c), (collider, on) => (collider, on)).ToList();
             if (entries.Count > kMostColliders)
             {
@@ -221,7 +223,7 @@ namespace YanK.PhysicsConverter
             ops.Set(component, kColliders, FieldValue.Size(entries.Count));
             for (int i = 0; i < entries.Count; i++)
             {
-                var fields = FieldsOf(entries[i].collider, hasOffset);
+                var fields = FieldsOf(entries[i].collider, rig);
                 string path = kColliders + ".Array.data[" + i + "].";
                 ops.Set(component, path + "transform", FieldValue.Of(entries[i].on));
                 ops.Set(component, path + "collider.type", FieldValue.OfEnum((int)fields.Shape));

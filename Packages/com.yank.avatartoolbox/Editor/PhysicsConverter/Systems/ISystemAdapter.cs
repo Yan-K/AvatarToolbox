@@ -69,6 +69,13 @@ namespace YanK.PhysicsConverter
     {
         /// <summary>What the open scenes lack for items of these roots to work once converted to this system; empty when nothing.</summary>
         IReadOnlyList<Issue> CheckScenes(IEnumerable<SourceRoot> roots, ITypeFinder types);
+
+        /// <summary>
+        /// Adds what <see cref="CheckScenes"/> finds missing, and what the conversion assumes the scene to have, with Undo, after
+        /// items of these roots were converted to this system. Only when it is missing; nothing for prefab files, which are in no
+        /// scene. Returns what it added.
+        /// </summary>
+        IReadOnlyList<Component> AddToScenes(IEnumerable<SourceRoot> roots, ITypeFinder types);
     }
 
     public sealed class PlannedChains

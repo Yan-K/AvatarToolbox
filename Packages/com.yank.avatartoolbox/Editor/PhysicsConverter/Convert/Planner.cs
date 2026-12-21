@@ -22,8 +22,13 @@ namespace YanK.PhysicsConverter
         public bool ApproximateImmobile = true;
         /// <summary>Turns on grabbing, posing and collisions with players, when the source has nothing of the kind.</summary>
         public bool PhysBoneInteraction;
-        /// <summary>Adds a Vrm10Instance when VRM 1.0 has none.</summary>
-        public bool AddVrmInstance;
+        /// <summary>
+        /// Adds what the target needs to run when it is missing: a Vrm10Instance for VRM 1.0 while planning, and after converting
+        /// what the open scenes need (<see cref="ISceneCheck.AddToScenes"/>).
+        /// </summary>
+        public bool AddWhatItNeeds = true;
+        /// <summary>The parameters that a PhysBone or YASP chain writes into the Animator are carried over between the two.</summary>
+        public bool AnimatorParameters = true;
         /// <summary>Uses BoneSpring for roots with two segments at most.</summary>
         public bool MagicaBoneSpring;
         /// <summary>How the Dynamic Bone components that are written take their steps.</summary>

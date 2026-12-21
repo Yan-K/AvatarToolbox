@@ -13,7 +13,7 @@ namespace YanK.PhysicsConverter
     {
         // The newest version has room for this many. Older ones and Basis take a few more.
         private const int kMostChildren = 30, kMostPoints = 2048;
-        private const string kUpdater = "GatorDragonGames.JigglePhysics.JiggleUpdateExample";
+        private const string kUpdater = "GatorDragonGames.JigglePhysics.JiggleUpdateExample", kUpdaterObject = "JigglePhysicsUpdater";
 
         private static readonly FitTarget kTarget = new FitTarget { Accumulates = true };
         private static readonly HashSet<SystemId> kWithoutGrab = new HashSet<SystemId> { SystemId.DynamicBone, SystemId.SpringBone10, SystemId.SpringBone0, SystemId.MagicaCloth2 };
@@ -440,6 +440,24 @@ namespace YanK.PhysicsConverter
             var updaters = types.Find(kUpdater);
             if (updaters.Count == 0 || updaters.Any(IsInScene)) return Array.Empty<Issue>();
             return new[] { new Issue(IssueLevel.Warning, "ypcNoUpdater", "Nothing in the scene updates {0}, so the bones will not move", Id) };
+        }
+
+        public IReadOnlyList<Component> AddToScenes(IEnumerable<SourceRoot> roots, ITypeFinder types)
+        {
+            var list = roots.ToList();
+            if (CheckScenes(list, types).Count == 0) return Array.Empty<Component>();
+            var scene = SceneTarget.SceneFor(list);
+            if (!scene.IsValid() || !scene.isLoaded) return Array.Empty<Component>();
+            // The package's own prefab, so that it is what its documents tell users to put in.
+            var updater = types.Find(kUpdater)[0];
+            GameObject prefab = null;
+            foreach (string guid in AssetDatabase.FindAssets(kUpdaterObject + " t:Prefab"))
+            {
+                var found = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
+                if (found && found.GetComponentInChildren(updater, true)) prefab = found;
+                if (prefab) break;
+            }
+            return new[] { SceneTarget.AddToScene(scene, kUpdaterObject, updater, prefab) };
         }
 
         /// <summary>A turned off updater does nothing, so it does not count.</summary>

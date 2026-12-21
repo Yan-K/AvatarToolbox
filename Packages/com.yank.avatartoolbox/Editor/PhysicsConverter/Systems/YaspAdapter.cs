@@ -40,6 +40,15 @@ namespace YanK.PhysicsConverter
         };
 
         private static readonly string[] kParameters = { "angleParameter", "stretchParameter", "squashParameter", "grabbedParameter", "posedParameter" };
+        /// <summary>What PhysBone puts after its Parameter for the same values, in the order of <see cref="kParameters"/>; the first three are Float, the others Bool.</summary>
+        private static readonly string[] kEndings = { "_Angle", "_Stretch", "_Squish", "_IsGrabbed", "_IsPosed" };
+        private const int kFloats = 3;
+
+        private static readonly TypeSpec OutputType = new TypeSpec(kOutput)
+        {
+            CreateIn = new[] { "YanK.Yasp" },
+            Expected = new[] { "dataVersion", "chain", "animator", "angleParameter", "stretchParameter", "grabbedParameter", "posedParameter" },
+        };
 
         /// <summary>
         /// The names one type has. YASP renamed some fields before its first release without reading the old names, so a copy from
@@ -229,6 +238,8 @@ namespace YanK.PhysicsConverter
             public bool Wind, Hands;
             /// <summary>Animator outputs that read the chain, by their parameters.</summary>
             public readonly List<string> Outputs = new List<string>();
+            /// <summary>See <see cref="ChainSet.Parameter"/>.</summary>
+            public string Parameter;
         }
 
         private Around _around;
@@ -252,15 +263,29 @@ namespace YanK.PhysicsConverter
                 Wind = context.Shared((Id, "wind", context.Root.Root), () => HasWind(context)),
                 Hands = context.Components(kGrabber).Count > 0 || context.Components(kMouseGrabber).Count > 0,
             };
+            var named = new List<(string ending, string name)>();
             foreach (var output in context.Components(kOutput))
                 using (var data = new SerializedObject(output))
                 {
                     if (data.FindProperty("chain")?.objectReferenceValue != component) continue;
                     var names = Names.Of(output.GetType());
-                    foreach (string parameter in kParameters.Select(p => names.Path(p)))
-                        if (!string.IsNullOrEmpty(data.FindProperty(parameter)?.stringValue)) _around.Outputs.Add(output.GetType().Name + "." + parameter);
+                    for (int i = 0; i < kParameters.Length; i++)
+                    {
+                        string path = names.Path(kParameters[i]), name = data.FindProperty(path)?.stringValue;
+                        if (string.IsNullOrEmpty(name)) continue;
+                        _around.Outputs.Add(output.GetType().Name + "." + path);
+                        named.Add((kEndings[i], name));
+                    }
                 }
+            _around.Parameter = ParameterOf(named);
             return true;
+        }
+
+        /// <summary>The Parameter of PhysBone that gives the same names: only when all of them are one start and the ending PhysBone puts after it for that value.</summary>
+        private static string ParameterOf(List<(string ending, string name)> named)
+        {
+            var starts = named.Select(n => n.name.Length > n.ending.Length && n.name.EndsWith(n.ending, System.StringComparison.Ordinal) ? n.name.Substring(0, n.name.Length - n.ending.Length) : null).Distinct().ToList();
+            return starts.Count == 1 ? starts[0] : null;
         }
 
         /// <summary>A wind anywhere in the scene blows on the chains, also on those of a prefab that is opened on its own.</summary>
@@ -321,6 +346,7 @@ namespace YanK.PhysicsConverter
             bool held = collides && (Choice(fields, "allowGrabbing", Feature.None) != 0 || Choice(fields, "allowPosing", Feature.None) != 0);
             if (around.Hands && held) Once(around, set, Feature.Other, "YASP Grabber");
             foreach (string output in around.Outputs) set.Used.Add(Feature.Parameters, output);
+            set.Parameter = around.Parameter;
         }
 
         private static void Once(Around around, ChainSet set, Feature feature, string path)

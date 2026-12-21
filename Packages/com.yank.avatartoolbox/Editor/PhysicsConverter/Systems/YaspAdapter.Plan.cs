@@ -73,6 +73,7 @@ namespace YanK.PhysicsConverter
             sheet.Write("movementBase", FieldValue.Of(ObjectRef.Null));
             sheet.Write("wind", new CurveParam { Value = 1f });
             context.Handled(Feature.ResetOnDisable, Feature.Teleport);
+            if (WritesParameters(sheet)) WriteOutput(sheet);
 
             if (sheet.IsFamily && sheet.Set.Mirror.Values.TryGetValue("snapToHand", out var snap) && snap.Bool)
             {
@@ -83,6 +84,65 @@ namespace YanK.PhysicsConverter
         }
 
         private Issue Lost(Feature feature) => new Issue(IssueLevel.Lost, "ypcLost", "{1} has no {0}", feature, Id) { Feature = feature };
+
+        /// <summary>PhysBone's Parameter: an Animator Output that writes the same values under the same names into the Animator above.</summary>
+        private void WriteOutput(Sheet sheet)
+        {
+            var context = sheet.Context;
+            var type = TypeCheck.ToCreate(context.Types, OutputType);
+            if (type == null) return;
+            var set = sheet.Set;
+            var animator = set.Host.GetComponentInParent<Animator>(true);
+            var names = Names.Of(type);
+            var output = context.Ops.AddComponent(ObjectRef.To(set.Host), type);
+            context.Ops.SetEnabled(output, set.Enabled);
+            context.Ops.Set(output, "chain", FieldValue.Of(sheet.Component));
+            context.Ops.Set(output, "animator", FieldValue.Of(animator ? ObjectRef.To(animator) : ObjectRef.Null));
+            for (int i = 0; i < kParameters.Length; i++) context.Ops.Set(output, names.Path(kParameters[i]), FieldValue.Of(set.Parameter + kEndings[i]));
+            context.Handled(Feature.Parameters);
+
+            var why = WhyNotWritten(animator, set.Parameter, animator ? animator.gameObject : context.Root.Root);
+            if (why != null) context.ReportOnce(why);
+        }
+
+        /// <summary>
+        /// YASP sets the values as any script would, so only an Animator with a controller that has the parameters takes them. The
+        /// root Animator of a VRChat avatar usually has none: VRChat makes its layers from the Avatar Descriptor when it loads it.
+        /// </summary>
+        private static Issue WhyNotWritten(Animator animator, string parameter, GameObject on)
+        {
+            var controller = animator ? animator.runtimeAnimatorController : null;
+            while (controller is AnimatorOverrideController over) controller = over.runtimeAnimatorController;
+            if (!controller)
+                return new Issue(IssueLevel.Warning, "ypcParamNoController", "{0} has no Animator Controller, so YASP can't write the animator parameters. VRChat avatars get theirs only in VRChat", on);
+            // Another kind can't be looked into.
+            if (!(controller is UnityEditor.Animations.AnimatorController own)) return null;
+            var parameters = own.parameters;
+            for (int i = 0; i < kEndings.Length; i++)
+            {
+                var kind = i < kFloats ? AnimatorControllerParameterType.Float : AnimatorControllerParameterType.Bool;
+                if (parameters.Any(p => p.name == parameter + kEndings[i] && p.type == kind)) return null;
+            }
+            return new Issue(IssueLevel.Warning, "ypcParamNotInController", "The Animator Controller of {0} has none of the animator parameters, so YASP writes nothing", on);
+        }
+
+        /// <summary>Its Animator Outputs go with the original: without the chain they would write nothing but zeros.</summary>
+        public override void Retire(SourceItem item, OriginalMode mode, PlanContext context)
+        {
+            base.Retire(item, mode, context);
+            foreach (var type in context.Types.Find(kOutput))
+                foreach (var output in context.Root.Root.GetComponentsInChildren(type, true))
+                {
+                    if (!Reads(output, item.Component) || !context.CanWrite(output.transform)) continue;
+                    if (mode == OriginalMode.Delete) context.Ops.Remove(ObjectRef.To(output));
+                    else context.Ops.SetEnabled(ObjectRef.To(output), false);
+                }
+        }
+
+        private static bool Reads(Component output, Component chain)
+        {
+            using (var data = new SerializedObject(output)) return data.FindProperty("chain")?.objectReferenceValue == chain;
+        }
 
         protected override void WriteGlobal(ColliderSpec collider, ObjectRef component, PlanContext context)
         {

@@ -60,6 +60,27 @@ namespace YanK.PhysicsConverter
 
         public bool IsCollider(Component component) => component && component.GetType().FullName == SceneColliderType.FullName;
 
+        private const string kPackage = "com.gator-dragon-games.jigglephysics";
+        private static readonly Dictionary<Type, bool> s_worldRadii = new Dictionary<Type, bool>();
+
+        /// <summary>
+        /// Whether the radii of this type are in world units, as before version 15; since then they are multiplied with the mean
+        /// scale of the bone. Only a copy from the package manager tells its version.
+        /// </summary>
+        private static bool WorldRadii(Type type)
+        {
+            if (type == null) return false;
+            if (!s_worldRadii.TryGetValue(type, out bool world))
+            {
+                var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(type.Assembly);
+                world = package != null && package.name == kPackage && int.TryParse(package.version.Split('.')[0], out int major) && major < 15;
+                s_worldRadii.Add(type, world);
+            }
+            return world;
+        }
+
+        private static float RadiusScale(Transform bone, bool world) => world ? 1f : MeanScale(bone);
+
         public void Retire(SourceItem item, OriginalMode mode, PlanContext context)
         {
             if (mode == OriginalMode.Delete) context.Ops.Remove(ObjectRef.To(item.Component));
@@ -96,7 +117,8 @@ namespace YanK.PhysicsConverter
                 }
 
                 fields.Ignore(kData + "hasSerializedData", kData + "transformCachedData", "animatedParameters");
-                if (fields.Text(kData + "serializedVersion", Feature.None) != kVersion)
+                // Before version 15 there was nothing to update.
+                if (fields.Text(kData + "serializedVersion", Feature.None) != kVersion && !WorldRadii(component.GetType()))
                     context.Report(new Issue(IssueLevel.Warning, "ypcOldData", "Saved by an older version. Select it once to update it, then rescan"));
                 var outermost = OutermostOf(own, rigs, out bool moves);
                 if (!moves)
@@ -393,7 +415,7 @@ namespace YanK.PhysicsConverter
         {
             if (outermost != own) context.Report(About(outermost.Root, new Issue(IssueLevel.Approximate, "ypcSeparated", "It was simulated together with the chain on {0}", outermost.Root)));
 
-            bool collides = false;
+            bool collides = false, world = WorldRadii(own.Component.GetType());
             if (!advanced || !fields.Bool(kInput + "collisionToggle", Feature.None))
             {
                 fields.Inactive(kInput + "collisionToggle");
@@ -405,7 +427,7 @@ namespace YanK.PhysicsConverter
                 void Read(BoneSample bone, float at)
                 {
                     if (!bone.Bone) return;
-                    bone.Radius = Mathf.Max(radius.At(at), 0f) * MeanScale(bone.Bone);
+                    bone.Radius = Mathf.Max(radius.At(at), 0f) * RadiusScale(bone.Bone, world);
                     collides |= bone.Radius > 0f;
                 }
                 foreach (var segment in segments)
@@ -420,12 +442,12 @@ namespace YanK.PhysicsConverter
                 fields.Inactive(kColliders);
                 return;
             }
-            if (outermost == own) set.Colliders.AddRange(ReadList(fields, context));
+            if (outermost == own) set.Colliders.AddRange(ReadList(fields, world, context));
             else
             {
                 // Only the list of the one at the top does anything.
                 fields.Inactive(kColliders);
-                using (var others = context.Open(outermost.Component, new FeatureLog())) set.Colliders.AddRange(ReadList(others, context));
+                using (var others = context.Open(outermost.Component, new FeatureLog())) set.Colliders.AddRange(ReadList(others, WorldRadii(outermost.Component.GetType()), context));
             }
             foreach (var collider in context.Components(SceneColliderType.FullName)) set.Colliders.AddRange(context.Colliders(collider));
             if (set.Colliders.Count > 0) set.Used.Add(Feature.Colliders, kColliders);
