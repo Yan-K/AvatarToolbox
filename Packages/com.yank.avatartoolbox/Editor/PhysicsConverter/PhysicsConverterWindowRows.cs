@@ -63,8 +63,8 @@ namespace YanK.PhysicsConverter
     {
         // Comes out as whole pixels at a display scale of 125 %, 150 % and 175 % too, so the parts of a text meet.
         private const float kRow = 24f;
-        // The last one is the same as in the style sheet.
-        private const float kTextLeft = 30f, kTextRight = 32f, kScrollbar = 14f, kInside = 22f;
+        // The last two are the same as in the style sheet.
+        private const float kTextLeft = 30f, kTextRight = 32f, kScrollbar = 14f, kInside = 22f, kGrouped = 16f;
 
         private readonly struct Place
         {
@@ -89,8 +89,9 @@ namespace YanK.PhysicsConverter
         private readonly Action<VisualElement, ListLine> _showItem;
         private IReadOnlyList<ListLine> _lines = Array.Empty<ListLine>();
         private float _width;
+        private bool _grouped;
 
-        /// <param name="makeItem">Makes the inside of a row for a <see cref="LineKind.Item"/>. It is used for one item after another.</param>
+        /// <param name="makeItem">Makes the inside of a row for a <see cref="LineKind.Item"/> or a <see cref="LineKind.Group"/>. It is used for one after another.</param>
         public LineList(Func<VisualElement> makeItem, Action<VisualElement, ListLine> showItem)
         {
             _makeItem = makeItem;
@@ -119,7 +120,18 @@ namespace YanK.PhysicsConverter
         /// <summary>The same lines, with something else to show in them.</summary>
         public void Refresh() => _list.RefreshItems();
 
-        private static float LeftOf(ListLine line) => line.IsInside ? kTextLeft + kInside : kTextLeft;
+        /// <summary>Whether all but the groups stand further in, below the group they are in.</summary>
+        public bool Grouped
+        {
+            get => _grouped;
+            set
+            {
+                _grouped = value;
+                EnableInClassList("ypc-lines--grouped", value);
+            }
+        }
+
+        private float LeftOf(ListLine line) => (line.IsInside ? kTextLeft + kInside : kTextLeft) + (_grouped ? kGrouped : 0f);
         private float WidthOf(ListLine line) => Mathf.Max(40f, _width - kScrollbar - LeftOf(line) - kTextRight);
 
         private void Lay()
@@ -173,9 +185,10 @@ namespace YanK.PhysicsConverter
             if (index < 0 || index >= _places.Count) return;
             var place = _places[index];
             var line = _lines[place.Line];
-            bool item = line.Kind == LineKind.Item, title = line.Kind == LineKind.Title, wraps = Wraps(line);
+            bool item = line.Kind == LineKind.Item || line.Kind == LineKind.Group, title = line.Kind == LineKind.Title, wraps = Wraps(line);
 
             row.EnableInClassList("ypc-row--line", !item);
+            row.EnableInClassList("ypc-row--group", line.Kind == LineKind.Group);
             row.EnableInClassList("ypc-row--inside", line.IsInside);
             if (row.Item != null) YanKUI.Show(row.Item, item);
             YanKUI.Show(row.Mark, !item && place.Part == 0 && line.Mark != ListMark.None);

@@ -11,7 +11,10 @@ namespace YanK.PhysicsConverter
         /// <summary>PhysicsConverter.uss.</summary>
         internal const string StyleSheetGuid = "cccc9834a4efbc04fbe1a406d2eff11a";
         private const int kPhysicsPage = 0, kConstraintsPage = 1, kSettingsPage = 2;
-        /// <summary>Below the first the marks have no numbers, from the second on the settings stand in two columns, and from the third on every row also says what it becomes.</summary>
+        /// <summary>
+        /// Below the first the marks have no numbers. From the second on the settings stand in two columns and the targets in three,
+        /// from the third on the targets in four and the rows have columns of one width.
+        /// </summary>
         private const float kNarrow = 400f, kColumns = 460f, kWide = 600f;
 
         [SerializeField] private int _page;
@@ -78,7 +81,7 @@ namespace YanK.PhysicsConverter
 
         private VisualElement BuildFoot()
         {
-            _originals = new YanKChoice(L("ypcKeepDisabled", "Keep Disabled"), L("ypcConvertCopy", "Convert a Copy"), L("ypcDelete", "Delete"));
+            _originals = new YanKChoice(L("ypcKeepDisabled", "Keep Disabled"), L("ypcConvertCopy", "Duplicate"), L("ypcDelete", "Delete"));
             _originals.AddToClassList("ypc-originals");
             _originals.At((int)OriginalMode.KeepDisabled).tooltip = L("ypcKeepDisabledTooltip", "Turns the original components off. Turned back on later, they also move the objects added here");
             _originals.At((int)OriginalMode.ConvertCopy).tooltip = L("ypcConvertCopyTooltip", "Duplicates the object and converts the copy. The original is not changed");

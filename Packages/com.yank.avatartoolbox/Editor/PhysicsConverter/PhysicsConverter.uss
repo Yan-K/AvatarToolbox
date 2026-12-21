@@ -78,19 +78,77 @@
     padding: 0 8px 4px 10px;
 }
 
+/* Before a target is picked: all of them, two, three or four in a line. */
+.ypc-choose > .yk-title {
+    height: 24px;
+    padding-left: 2px;
+}
+
+.ypc-options {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin: 0 -2px;
+}
+
+.ypc-option {
+    width: 50%;
+    padding: 2px;
+}
+
+.ypc-columns .ypc-option {
+    width: 33.3%;
+}
+
+.ypc-wide .ypc-option {
+    width: 25%;
+}
+
+.ypc-option > .yk-button {
+    flex-grow: 1;
+    flex-direction: column;
+    height: auto;
+    min-height: 34px;
+    padding: 3px 6px;
+}
+
+.ypc-option > .yk-button > .yk-button__text {
+    white-space: normal;
+    -unity-text-align: middle-center;
+    -unity-font-style: bold;
+}
+
+.ypc-option__note {
+    margin: 1px 0 0 0;
+    padding: 0;
+    white-space: normal;
+    -unity-text-align: middle-center;
+    font-size: 10px;
+}
+
+/* Picked: one large button with its menu. */
+.yk-line.ypc-picked {
+    height: 30px;
+}
+
+.yk-line > .ypc-to {
+    flex-shrink: 0;
+    margin: 0 2px 0 6px;
+    padding: 0;
+    -unity-font-style: bold;
+}
+
 .yk-line > .yk-button.ypc-target {
     flex-grow: 1;
     flex-shrink: 1;
     min-width: 0;
+    height: 26px;
 }
 
 .ypc-target > .yk-button__text {
     flex-grow: 1;
     -unity-text-align: middle-left;
-}
-
-.ypc-target--none > .yk-button__text {
-    opacity: 0.6;
+    -unity-font-style: bold;
+    font-size: 13px;
 }
 
 .yk-button.ypc-target--problem {
@@ -99,6 +157,55 @@
 
 .yk-light .yk-button.ypc-target--problem {
     color: rgb(140, 98, 0);
+}
+
+/* What there is to say about the target and the sources: a mark and a few words each. */
+.ypc-notices {
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding: 2px 0 0 2px;
+}
+
+.ypc-notice {
+    flex-direction: row;
+    flex-shrink: 1;
+    align-items: center;
+    justify-content: flex-start;
+    max-width: 100%;
+    min-width: 0;
+    height: 20px;
+    margin: 0 4px 2px 0;
+    padding: 0 6px 0 3px;
+    border-width: 0;
+    border-radius: 3px;
+    background-color: rgba(128, 128, 128, 0.15);
+}
+
+.yk-button.ypc-notice:hover {
+    background-color: rgba(128, 128, 128, 0.3);
+}
+
+.ypc-notice--warning {
+    background-color: rgba(240, 196, 90, 0.16);
+}
+
+.ypc-notice--error {
+    background-color: rgba(240, 110, 95, 0.18);
+}
+
+.ypc-notice > .ypc-mark {
+    margin-right: 4px;
+}
+
+.ypc-notice__text {
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
 }
 
 /* ── Lists ── */
@@ -125,6 +232,24 @@
     padding-left: 30px;
 }
 
+/* Items below the source they are in. The same as kGrouped. */
+.ypc-lines--grouped .yk-item.ypc-row {
+    padding-left: 24px;
+}
+
+.ypc-lines--grouped .yk-item.ypc-row--group {
+    padding-left: 8px;
+    background-color: rgba(128, 128, 128, 0.08);
+}
+
+.ypc-lines--grouped .yk-item.ypc-row--group:hover {
+    background-color: rgba(128, 128, 128, 0.15);
+}
+
+.ypc-lines--grouped .yk-item.ypc-row--inside {
+    padding-left: 46px;
+}
+
 .ypc-row__item {
     flex-direction: row;
     flex-grow: 1;
@@ -146,6 +271,43 @@
     flex-basis: 100px;
 }
 
+/* In the window, as wide as the name: the path beside it takes the rest. Only a very long name gives way. */
+.ypc-row__item.ypc-item > .yk-object {
+    flex-grow: 0;
+    flex-shrink: 1;
+    flex-basis: auto;
+    min-width: 60px;
+}
+
+.ypc-item.ypc-item--group > .yk-object .yk-name {
+    -unity-font-style: bold;
+}
+
+/* Where the object is: what is nearest to it stays when there is little room. */
+.ypc-item__path {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    margin: 0 0 0 8px;
+    /* Unity measures the text a little narrow, and then cuts its end, which is what tells two paths apart. */
+    padding: 0 4px 0 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    -unity-text-overflow-position: start;
+    white-space: nowrap;
+    font-size: 11px;
+    opacity: 0.45;
+}
+
+.ypc-item__count {
+    flex-shrink: 0;
+    margin: 0 8px 0 6px;
+    padding: 0;
+    font-size: 11px;
+    opacity: 0.6;
+}
+
 .ypc-item__system,
 .ypc-item__target,
 .ypc-item__reason {
@@ -164,26 +326,23 @@
     opacity: 0.6;
 }
 
-/* It stands above the list too. */
-.ypc-item__target {
-    display: none;
-}
-
-/* With room enough these are columns. */
+/* With room enough this is a column. */
 .ypc-wide .ypc-item__system {
     flex-shrink: 0;
     width: 120px;
 }
 
-.ypc-wide .ypc-item__target {
-    display: flex;
-    flex-shrink: 0;
-    width: 136px;
+/* In a narrow window the path needs the room, and the rows of the sources say which systems are in them. */
+.ypc-item.ypc-item--group > .ypc-item__system {
+    display: none;
 }
 
-.ypc-wide .ypc-item__system.yk-hidden,
-.ypc-wide .ypc-item__target.yk-hidden {
+.ypc-narrow .ypc-item > .ypc-item__system {
     display: none;
+}
+
+.ypc-narrow .ypc-item.ypc-item--group > .ypc-item__system {
+    display: flex;
 }
 
 .ypc-item__reason {

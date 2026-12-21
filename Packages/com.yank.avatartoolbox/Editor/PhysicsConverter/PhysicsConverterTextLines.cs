@@ -6,7 +6,8 @@ namespace YanK.PhysicsConverter
 {
     public enum ListMark { None, Note, Approximate, Lost, Warning, Error, Done, Skipped, Added, File, Animation }
 
-    public enum LineKind { Item, Title, Text }
+    /// <summary>A <see cref="Group"/> stands for a source and is above its items; its <see cref="ListLine.Thing"/> is the source's root.</summary>
+    public enum LineKind { Item, Title, Text, Group }
 
     /// <summary>One entry of the window's lists or of the report. Serializable, so that a report survives a script reload.</summary>
     [Serializable]
@@ -26,6 +27,8 @@ namespace YanK.PhysicsConverter
         [NonSerialized] public SourceItem Item;
 
         public static ListLine Title(ListMark mark, string text) => new ListLine { Kind = LineKind.Title, Mark = mark, Text = text };
+
+        public static ListLine Group(UnityEngine.GameObject root) => new ListLine { Kind = LineKind.Group, Thing = root, Name = PhysicsConverterText.NameOf(root) };
 
         public static ListLine Of(string text, IEnumerable<UnityEngine.Object> objects = null, ListMark mark = ListMark.None)
         {
