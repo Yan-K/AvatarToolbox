@@ -341,6 +341,7 @@ namespace YanK.MaterialConverter
                 {
                     var slots = new List<SlotChange>();
                     Try(() => AssignCopies(job, slots));
+                    if (job.Scope != null || job.Assign) Try(() => AfterAssign(job.Items.Select((item, i) => (item, (IEnumerable<MaterialUser>)job.Entries[i].Found.Users)), job.Options, Try));
                     Try(() => record = BackupStore.Complete(job.Output?.Record, job.Start, job.Target.name, job.Items, slots, i => job.Output?.NoteOf(i), _settings.KeepHistory.Value));
                 }
                 Try(() => KeptShadows(job));
@@ -438,6 +439,17 @@ namespace YanK.MaterialConverter
             {
                 foreach (string path in own.Where(u => u.owner != null).Select(u => AssetDatabase.GetAssetPath(u.owner)).Distinct().Where(closed.Contains)) ReplaceOutput.Note(item, "prefabReadOnly", Path.GetFileNameWithoutExtension(path));
                 if (own.Any(u => u.owner is Renderer renderer && kept.Contains(renderer))) ReplaceOutput.Note(item, "shadowKept");
+            }
+        }
+
+        /// <summary>Each family of the saved materials gets the renderers that use them, once (<see cref="ShaderFamily.AfterAssign"/>). Only call it when the materials went onto the objects.</summary>
+        /// <param name="attempt">Runs one family's step; what it throws must not keep the others from theirs.</param>
+        internal static void AfterAssign(IEnumerable<(ConversionItem item, IEnumerable<MaterialUser> users)> items, WriteOptions options, Action<Action> attempt)
+        {
+            foreach (var family in items.Where(x => x.item.state == ConversionState.Saved && x.item.family != null).GroupBy(x => x.item.family))
+            {
+                var renderers = family.SelectMany(x => x.users).Select(u => u.owner as Renderer).Where(r => r != null).Distinct().ToList();
+                if (renderers.Count > 0) attempt(() => family.Key.AfterAssign(renderers, options));
             }
         }
 

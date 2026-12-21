@@ -376,6 +376,9 @@ namespace YanK.MaterialConverter
         public abstract TargetCaps Caps(string variant);
         /// <summary>Right after the file was saved, for shaders whose own editor code changes a material at that moment. saved is the asset. Returns true = changed, save it once more.</summary>
         public virtual bool AfterSave(MaterialModel model, string variant, Material saved) => false;
+        /// <summary>Once per conversion, after the materials went onto the objects (copies put on them, or the originals replaced), for families that set up the scene.
+        /// renderers = the objects that use this family's saved materials. Must leave everything else alone; throwing is reported, not passed on.</summary>
+        public virtual void AfterAssign(IReadOnlyList<Renderer> renderers, WriteOptions options) { }
 
         /// <summary>Fast path within a family. Called first when there is native and options.KeepsRenderState, the family itself decides whether the key can be used. Returns true = all written, Write is not called; false = goes through the model, and nothing must have been written by then.
         /// Default: when the key is the same as the one of the target variant, moves properties, keywords, passes, tags and queue over one by one. Families that also have to run a keyword function override it, call base first and then set result.finish.</summary>

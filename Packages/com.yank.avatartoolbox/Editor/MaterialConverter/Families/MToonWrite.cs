@@ -309,8 +309,8 @@ namespace YanK.MaterialConverter
             float min = step.min, max = step.max;
             if (step.curve == EdgeCurve.Smoothstep)
             {
-                // The same middle; a line 1.266 times as wide comes closest.
-                float middle = (min + max) / 2f, half = (max - min) * 1.266f / 2f;
+                // The same middle; a line 1.266 times as narrow comes closest (q6 §10.2).
+                float middle = (min + max) / 2f, half = (max - min) / 1.266f / 2f;
                 min = middle - half; max = middle + half;
                 Near(F.ShadeStep1, nameof(ShadeStep.curve), null, "softCurve");
             }
