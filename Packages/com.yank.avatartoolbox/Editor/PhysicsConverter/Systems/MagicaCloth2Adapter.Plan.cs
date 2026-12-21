@@ -52,6 +52,8 @@ namespace YanK.PhysicsConverter
             public bool Carried;
             /// <summary>Stiffness and damping were fitted for the whole chain.</summary>
             public bool Fitted;
+            /// <summary>The round limits as a share of the widest angle of the source's, found with the rest.</summary>
+            public float LimitScale = 1f;
             /// <summary>Along <see cref="Down"/>, in m/s².</summary>
             public float Gravity;
             public float Falloff;
@@ -291,7 +293,8 @@ namespace YanK.PhysicsConverter
         /// <param name="hung">The group with the gravity it came to, null = none yet.</param>
         private static void Fit(Group group, ForceRun run, Group hung, bool search)
         {
-            var fit = MagicaFit.Fit(SegmentsOf(run), hung != null ? Pulls(run, hung) : null, search, group.Trees[0].Chain.Root ? group.Trees[0].Chain.Root.name : null);
+            var fit = MagicaFit.Fit(SegmentsOf(run), hung != null ? Pulls(run, hung) : null, search, group.Trees[0].Chain.Root ? group.Trees[0].Chain.Root.name : null,
+                RoomsOf(run, group), (run.Step & SourceStep.RawMotion) != 0);
             var along = Along(run, group.Length);
             foreach (var (bone, t) in group.Bones)
             {
@@ -301,7 +304,47 @@ namespace YanK.PhysicsConverter
             group.Setting = new MagicaMath.Setting(fit.Stiffness[0], fit.Damping[0], fit.Attenuation, true);
             group.Inertia = fit.Inertia;
             group.Carried = fit.Carried;
+            group.LimitScale = fit.LimitScale;
             group.Fitted = true;
+        }
+
+        /// <summary>What the source's limits leave every segment of the run, see <see cref="MagicaFit.Room"/>.</summary>
+        private static MagicaFit.Room[] RoomsOf(ForceRun run, Group group)
+        {
+            var rooms = new MagicaFit.Room[run.Length.Length];
+            for (int i = 0; i < rooms.Length; i++)
+            {
+                var tip = run.Bones?[i];
+                var chain = tip?.Limit != null && WidestOf(tip.Limit) < kNoLimit ? group.Chains.FirstOrDefault(c => c.Bones.Contains(tip)) : null;
+                rooms[i] = chain != null ? RoomOf(tip.Limit, DirectionOf(chain, tip)) : MagicaFit.Room.Free;
+            }
+            return rooms;
+        }
+
+        /// <param name="direction">The segment at rest, in the space of its parent bone.</param>
+        private static MagicaFit.Room RoomOf(AngleLimit limit, Vector3 direction)
+        {
+            const float kOpen = 90f;
+            var v = (Quaternion.Inverse(limit.Frame) * direction).normalized;
+            float most = Mathf.Clamp(limit.MaxDegrees, 0f, kNoLimit), alongLow, alongHigh, acrossLow, acrossHigh;
+            if (limit.Shape == LimitShape.Cone)
+            {
+                // It rests where it is, or on the edge nearest to that, and can go towards the middle and to the sides.
+                float off = Mathf.Min(Vector3.Angle(v, Vector3.up), most);
+                (alongLow, alongHigh, acrossLow, acrossHigh) = (off - most, off + most, -most, most);
+            }
+            else
+            {
+                float rest = Mathf.Clamp(Mathf.Atan2(v.z, v.y) * Mathf.Rad2Deg, -most, most);
+                (alongLow, alongHigh, acrossLow, acrossHigh) = (-most - rest, most - rest, 0f, 0f);
+                if (limit.Shape == LimitShape.Polar)
+                {
+                    float yawMost = Mathf.Clamp(limit.MaxYawDegrees, 0f, kNoLimit), yaw = Mathf.Clamp(Mathf.Asin(Mathf.Clamp(v.x, -1f, 1f)) * Mathf.Rad2Deg, -yawMost, yawMost);
+                    (acrossLow, acrossHigh) = (-yawMost - yaw, yawMost - yaw);
+                }
+            }
+            float Radians(float degrees) => Mathf.Clamp(degrees, -kOpen, kOpen) * Mathf.Deg2Rad;
+            return new MagicaFit.Room { AlongLow = Radians(alongLow), AlongHigh = Radians(alongHigh), AcrossLow = Radians(acrossLow), AcrossHigh = Radians(acrossHigh), Widest = WidestOf(limit) * Mathf.Deg2Rad };
         }
 
         /// <summary>

@@ -213,6 +213,66 @@ namespace YanK.PhysicsConverter
         }
 
         /// <summary>
+        /// As <see cref="Run"/>, but every segment is kept within <paramref name="limit"/> radians of its parent, as the angle limit
+        /// does in each pass. Most of what the limit moves back stays in the speed, so a segment that is held at its limit keeps
+        /// pressing on and swings back late and hard. Not linear, so it is stepped.
+        /// </summary>
+        public void RunLimited(IReadOnlyList<double> place, IReadOnlyList<double> turn, IReadOnlyList<double> limit, double[] tip)
+        {
+            int n = _count;
+            Array.Clear(_y, 0, n + 1);
+            Array.Clear(_v, 0, n + 1);
+            double shownBefore = 0.0;
+            for (int t = 0; t < tip.Length; t++)
+            {
+                double p = place[t], q = turn[t], moved = t > 0 ? p - place[t - 1] : 0.0, turned = t > 0 ? q - turn[t - 1] : 0.0;
+                for (int j = 1; j <= n; j++)
+                {
+                    _p[j] = _y[j] + _movement * moved + _inertia * turned * _reach[j];
+                    _next[j] = _p[j] + _v[j] * (1.0 - _lost[j - 1]) * kStep;
+                    _base[j] = _p[j];
+                }
+                _next[0] = p;
+                _base[0] = p;
+                for (int j = 1; j <= n; j++) _next[j] -= _gravity[j - 1] * (_next[j] - _next[j - 1] - _length[j - 1] * q);
+                foreach (double pivot in s_pivots)
+                    for (int j = 1; j <= n; j++)
+                    {
+                        double length = _length[j - 1], along = _next[j] - _next[j - 1], angle = along / length;
+                        double turnedTo = angle + _share[j - 1] * (q - angle), center = _next[j - 1] + along * pivot;
+                        double child = center + length * turnedTo * (1.0 - pivot);
+                        _base[j] += (child - _next[j]) * _attenuation;
+                        _next[j] = child;
+                        if (j > 1)
+                        {
+                            double parent = center - length * turnedTo * pivot;
+                            _base[j - 1] += (parent - _next[j - 1]) * _attenuation;
+                            _next[j - 1] = parent;
+                        }
+                        double most = limit[j - 1];
+                        if (most >= Math.PI) continue;
+                        double from = j > 1 ? (_next[j - 1] - _next[j - 2]) / _length[j - 2] : q, own = (_next[j] - _next[j - 1]) / length - from;
+                        if (Math.Abs(own) <= most) continue;
+                        double held = _next[j - 1] + length * (from + Math.Sign(own) * most);
+                        _base[j] += (held - _next[j]) * kLimitKeepsSpeed;
+                        _next[j] = held;
+                    }
+                for (int j = 1; j <= n; j++)
+                {
+                    _v[j] = (_next[j] - _base[j]) / kStep;
+                    _out[j] = 2.0 * _next[j] - _p[j];
+                    _y[j] = _next[j];
+                }
+                double end = (_out[n] - p) / _reach[n] - q;
+                tip[t] = t > 0 ? shownBefore : end;
+                shownBefore = end;
+            }
+        }
+
+        /// <summary>The share of what the angle limit moves a particle that does not change its speed (measured, one case).</summary>
+        private const double kLimitKeepsSpeed = 0.95;
+
+        /// <summary>
         /// The angle in radians of the line from the root to the end away from the root's own direction, every step, while the root
         /// follows <paramref name="place"/> (meters to the side) and <paramref name="turn"/> (radians) given every step.
         /// </summary>

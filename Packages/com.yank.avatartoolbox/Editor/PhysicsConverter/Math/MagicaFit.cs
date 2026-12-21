@@ -27,12 +27,20 @@ namespace YanK.PhysicsConverter
             public float Inertia;
             /// <summary>All of the root's movement is given to the chain as well, by a limit of no speed, and only the turning by <see cref="Inertia"/>.</summary>
             public bool Carried;
+            /// <summary>The round limit of every segment as a share of <see cref="Room.Widest"/>.</summary>
+            public float LimitScale = 1f;
             /// <summary>How far it is from the source, 0 = the same.</summary>
             public float Error;
             public bool Searched;
             /// <summary>How many settings were tried, and how long it took the first time.</summary>
             public int Tries;
             public double Milliseconds;
+
+            public override string ToString()
+            {
+                string Of(float[] values) => string.Join(" ", values.Select(v => v.ToString("R", CultureInfo.InvariantCulture)));
+                return string.Format(CultureInfo.InvariantCulture, "stiffness {0} damping {1} attenuation {2:R} inertia {3:R} carried {4} error {5:R} limit {6:R}", Of(Stiffness), Of(Damping), Attenuation, Inertia, Carried, Error, LimitScale);
+            }
 
             public Result Copy()
             {
@@ -43,8 +51,33 @@ namespace YanK.PhysicsConverter
             }
         }
 
-        /// <summary>Every fit that was not known already, for measuring how long searching takes. The newest last; at most <see cref="kMostLogged"/>.</summary>
-        public static readonly List<(string name, int segments, bool searched, int tries, double milliseconds)> Log = new List<(string, int, bool, int, double)>();
+        /// <summary>
+        /// How far the angle limit of the source lets a segment turn away from its parent, in radians, from where the limit lets it
+        /// rest: along the way it can turn most (towards the middle of a round limit, in the plane of a hinge, the pitch of a polar
+        /// one) and at a right angle to that. A hinge leaves nothing across, and a limit whose edge is where the segment rests
+        /// leaves nothing to one side. A round limit can only be the same all around.
+        /// </summary>
+        public struct Room
+        {
+            public float AlongLow, AlongHigh, AcrossLow, AcrossHigh;
+            /// <summary>The widest angle of the limit, which the round limit of the target starts from; π = none.</summary>
+            public float Widest;
+
+            public static Room Free => new Room { AlongLow = -kOpen, AlongHigh = kOpen, AcrossLow = -kOpen, AcrossHigh = kOpen, Widest = (float)Math.PI };
+            public bool IsFree => Widest >= Math.PI - 1e-3 && AlongLow <= -kOpen + 1e-3 && AlongHigh >= kOpen - 1e-3 && AcrossLow <= -kOpen + 1e-3 && AcrossHigh >= kOpen - 1e-3;
+            internal bool Round => Math.Abs(AlongLow + AlongHigh) < 1e-3 && Math.Abs(AcrossLow + AcrossHigh) < 1e-3 && Math.Abs(AlongHigh - AcrossHigh) < 1e-3;
+
+            public override string ToString() => string.Format(CultureInfo.InvariantCulture, "{0:R} {1:R} {2:R} {3:R} {4:R}", AlongLow, AlongHigh, AcrossLow, AcrossHigh, Widest);
+        }
+
+        /// <summary>More than a quick move turns a segment from its parent.</summary>
+        private const float kOpen = (float)(Math.PI / 2.0);
+
+        /// <summary>
+        /// Every fit that was not known already, for measuring how long searching takes, with what it was given and what came out
+        /// so that it can be looked at again. The newest last; at most <see cref="kMostLogged"/>.
+        /// </summary>
+        public static readonly List<(string name, int segments, bool searched, int tries, double milliseconds, string given, string found)> Log = new List<(string, int, bool, int, double, string, string)>();
         private const int kMostLogged = 4096;
 
         // How much a step of 15 cm counts against a turn of 35°, as in AnswerFit.
@@ -57,9 +90,22 @@ namespace YanK.PhysicsConverter
         private const double kFreeSwingBack = 0.05;
         private const double kSourceRate = 60.0;
 
-        // The search: the stiffness of the start times e^(a(1 − t) + b·t), its damping plus c(1 − t) + d·t, the attenuation and the inertia.
-        private static readonly double[] s_firstMoves = { 0.5, 0.5, 0.3, 0.3, 0.2, 0.2 };
-        private static readonly double[] s_lowest = { -6.0, -6.0, -1.0, -1.0, 0.0, 0.0 }, s_highest = { 3.0, 3.0, 1.0, 1.0, 1.0, 1.0 };
+        // The search: the stiffness of the start times e^(a(1 − t) + b·t), its damping plus c(1 − t) + d·t, the attenuation, the
+        // inertia, and where the source has a limit, the size of the round one as a share of the widest angle.
+        private static readonly double[] s_firstMoves = { 0.5, 0.5, 0.3, 0.3, 0.2, 0.2, 0.25 };
+        private static readonly double[] s_lowest = { -6.0, -6.0, -1.0, -1.0, 0.0, 0.0, 0.1 }, s_highest = { 3.0, 3.0, 1.0, 1.0, 1.0, 1.0, 1.0 };
+        // A room this wide or wider is not held at all in the small swings; a narrower one as much as it is narrower.
+        private const double kWideRoom = 30.0 * Math.PI / 180.0;
+        // Which way a chain is moved most depends on where it is on the avatar and how it moves, so the swings along and across
+        // the source's limit count the same.
+        private const double kAcross = 0.5;
+        // A round limit smaller than this would hold the segment still.
+        private const double kLeastCone = 1.0 * Math.PI / 180.0;
+
+        // MagicaCloth2's limit keeps most of the speed it takes away, so a segment that is thrown against it comes back hard
+        // and swings past rest. Only much damping takes that speed out in time: all of it below the narrower angle, none above
+        // the wider one.
+        private const double kNarrowCone = 10.0 * Math.PI / 180.0, kWideCone = 60.0 * Math.PI / 180.0;
         private static readonly double[] s_signs = { 1.0, -1.0 };
         private const double kFinest = 0.02;
         /// <summary>Less than this between following the movement and following the turning is the same.</summary>
@@ -75,14 +121,17 @@ namespace YanK.PhysicsConverter
         /// <param name="gravity">For every segment, how much the target's gravity pulls it back in a step of 90 Hz, see <see cref="MagicaFitChain.Load"/>. Null = none.</param>
         /// <param name="search">False: the start alone, which is quick.</param>
         /// <param name="name">For <see cref="Log"/>.</param>
-        public static Result Fit(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, bool search, string name = null)
+        /// <param name="rooms">What the source's angle limit leaves every segment. Null = none.</param>
+        /// <param name="rawMotion">The source keeps the movement it would have made without its limit (PhysBone Simplified).</param>
+        public static Result Fit(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, bool search, string name = null, IReadOnlyList<Room> rooms = null, bool rawMotion = false)
         {
-            string key = KeyOf(source, gravity, search);
+            if (rooms != null && rooms.All(r => r.IsFree)) rooms = null;
+            string key = KeyOf(source, gravity, search, rooms, rawMotion);
             lock (s_kept)
                 if (s_kept.TryGetValue(key, out var known)) return known.Copy();
 
             var clock = Stopwatch.StartNew();
-            var problem = new Problem(source, gravity, false);
+            var problem = new Problem(source, gravity, false, rooms, rawMotion);
             Result result;
             if (problem.Still || source.All(s => s.TurnFollow >= kAll && s.MoveFollow >= kAll))
             {
@@ -99,7 +148,7 @@ namespace YanK.PhysicsConverter
                 // the turning instead.
                 if (source.Any(s => s.MoveFollow > s.TurnFollow + kNoticed))
                 {
-                    var carried = Solve(new Problem(source, gravity, true), search);
+                    var carried = Solve(new Problem(source, gravity, true, rooms, rawMotion), search);
                     if (carried.Error < result.Error) result = carried;
                 }
             }
@@ -109,7 +158,7 @@ namespace YanK.PhysicsConverter
                 if (s_kept.Count >= kMostKept) s_kept.Clear();
                 s_kept[key] = result;
                 if (Log.Count >= kMostLogged) Log.RemoveAt(0);
-                Log.Add((name, source.Count, result.Searched, result.Tries, result.Milliseconds));
+                Log.Add((name, source.Count, result.Searched, result.Tries, result.Milliseconds, key, result.ToString()));
             }
             return result.Copy();
         }
@@ -182,7 +231,13 @@ namespace YanK.PhysicsConverter
             public override string ToString() => string.Format(CultureInfo.InvariantCulture, "peak {0:F2}/{1:F2} settle {2:F2}/{3:F2} back {4:+0.00;-0.00}", PeakTurn, PeakStep, SettleTurn, SettleStep, SwingBack);
         }
 
-        public static Comparison Compare(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, Result fit) => new Problem(source, gravity, fit.Carried).Compare(fit);
+        /// <param name="rooms">Against the source as its limit keeps it, all ways together; null = no limit. The target has its round limit.</param>
+        public static Comparison Compare(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, Result fit, IReadOnlyList<Room> rooms = null, bool rawMotion = false) =>
+            new Problem(source, gravity, fit.Carried, rooms, rawMotion).Compare(fit);
+
+        /// <summary>For looking at a fit: the peak, the seconds until settled and the swing back after a quick turn and a quick step, of the source and of the target.</summary>
+        internal static string Describe(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, Result fit, IReadOnlyList<Room> rooms = null, bool rawMotion = false) =>
+            new Problem(source, gravity, fit.Carried, rooms, rawMotion).Describe(fit);
 
         /// <summary>One chain to fit: the source's answer and how it settles, and the target to try settings on.</summary>
         private sealed class Problem
@@ -196,13 +251,22 @@ namespace YanK.PhysicsConverter
             private readonly MagicaFitChain _chain;
             private readonly double[] _place90, _turn90, _tip90;
             private readonly double[] _stiffness, _damping;
+            // Where the source has a limit: the answer of the source held as much as its room is narrow, along and across; how it
+            // swings after a quick move along and across, both ways, and all of them together; the target's round limit at a
+            // scale of 1 and as tried.
+            private readonly bool _limited;
+            private readonly Complex[][] _turnAlong, _stepAlong, _turnAcross, _stepAcross;
+            private readonly List<(Feel turn, Feel step)> _ways;
+            private readonly Feel _turnWays, _stepWays;
+            private readonly double _least;
+            private readonly double[] _cone, _limit;
 
             /// <summary>The source does not swing at all.</summary>
             public bool Still => _size < 1e-18;
             /// <summary>The target is given all of the root's movement, see <see cref="Result.Carried"/>.</summary>
             public bool Carried { get; }
 
-            public Problem(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, bool carried)
+            public Problem(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, bool carried, IReadOnlyList<Room> rooms = null, bool rawMotion = false)
             {
                 _source = source;
                 Carried = carried;
@@ -236,6 +300,44 @@ namespace YanK.PhysicsConverter
                 _tip90 = new double[steps];
                 _stiffness = new double[_count];
                 _damping = new double[_count];
+
+                if (rooms == null || rooms.All(r => r.IsFree)) return;
+                _limited = true;
+                _cone = new double[_count];
+                _limit = new double[_count];
+                for (int i = 0; i < _count; i++) _cone[i] = Math.Min(rooms[i].Widest, Math.PI);
+                AnswerFit.SourceAnswer(Held(source, rooms, true), out _turnAlong, out _stepAlong);
+                AnswerFit.SourceAnswer(Held(source, rooms, false), out _turnAcross, out _stepAcross);
+                // The target is the same all around; the source's room is not, and not to both sides.
+                bool round = rooms.All(r => r.Round);
+                _ways = new List<(Feel, Feel)>();
+                var weights = new List<double>();
+                foreach (bool along in round ? new[] { true } : new[] { true, false })
+                    foreach (double sign in round ? new[] { 1.0 } : new[] { 1.0, -1.0 })
+                    {
+                        var (turnWay, stepWay) = SourceKick(source, rooms, along, sign, rawMotion);
+                        _ways.Add((Feel.Of(turnWay, kSourceRate), Feel.Of(stepWay, kSourceRate)));
+                        weights.Add(along ? 1.0 - kAcross : kAcross);
+                    }
+                foreach (var (turn, step) in _ways) _least = Math.Max(_least, 0.1 * Math.Max(turn.Peak, step.Peak));
+                // The target swings as far whichever way it is moved, so it is held to how far the source swings on the whole: not
+                // to each way, where a way the source cannot swing at all would hold it nearly still.
+                _turnWays = Feel.Mix(_ways.Select((w, i) => (w.turn, weights[i])).ToList());
+                _stepWays = Feel.Mix(_ways.Select((w, i) => (w.step, weights[i])).ToList());
+            }
+
+            /// <summary>The source with every segment going along with its parent as much as its room is narrow, which is what a limit does to the small swings.</summary>
+            private static AnswerFit.Segment[] Held(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<Room> rooms, bool along)
+            {
+                var held = source.ToArray();
+                for (int i = 0; i < held.Length; i++)
+                {
+                    var room = rooms[i];
+                    double width = along ? room.AlongHigh - room.AlongLow : room.AcrossHigh - room.AcrossLow, share = Clamp01(1.0 - width / kWideRoom);
+                    held[i].TurnFollow += (float)(share * (1.0 - held[i].TurnFollow));
+                    held[i].MoveFollow += (float)(share * (1.0 - held[i].MoveFollow));
+                }
+                return held;
             }
 
             #region The start
@@ -343,7 +445,7 @@ namespace YanK.PhysicsConverter
                 {
                     int pick = bestPicks[i];
                     result.Stiffness[i] = (float)Math.Min(MagicaMath.FieldOfReturn(returns[pick / kKeeps]), 1.0);
-                    result.Damping[i] = (float)Clamp01((1.0 - keeps[pick % kKeeps]) / 0.2);
+                    result.Damping[i] = (float)Math.Max(Clamp01((1.0 - keeps[pick % kKeeps]) / 0.2), LeastDamping(i, 1.0));
                 }
                 if (!Still) result.Error = (float)ErrorOf(result.Stiffness, result.Damping, result.Attenuation, result.Inertia);
                 return result;
@@ -368,33 +470,34 @@ namespace YanK.PhysicsConverter
                 double ErrorAt(double[] x)
                 {
                     Settings(x, stiffness0, damping0, stiffness, damping);
-                    return ErrorOf(stiffness, damping, x[4], x[5]);
+                    return ErrorOf(stiffness, damping, x[4], x[5], x[6]);
                 }
 
-                var best = new[] { 0.0, 0.0, 0.0, 0.0, start.Attenuation, start.Inertia };
+                int count = _limited ? 7 : 6;
+                var best = new[] { 0.0, 0.0, 0.0, 0.0, start.Attenuation, start.Inertia, 1.0 };
                 double bestError = ErrorAt(best);
                 var moves = (double[])s_firstMoves.Clone();
-                var tried = new double[6];
+                var tried = new double[7];
                 int tries = 1;
                 while (tries < kMostTries)
                 {
                     bool moved = false;
-                    for (int j = 0; j < 6 && !moved; j++)
+                    for (int j = 0; j < count && !moved; j++)
                         foreach (double sign in s_signs)
                         {
-                            Array.Copy(best, tried, 6);
+                            Array.Copy(best, tried, 7);
                             tried[j] = Math.Min(Math.Max(tried[j] + sign * moves[j], s_lowest[j]), s_highest[j]);
                             if (tried[j] == best[j]) continue;
                             double error = ErrorAt(tried);
                             tries++;
                             if (error >= bestError) continue;
                             (bestError, moved) = (error, true);
-                            Array.Copy(tried, best, 6);
+                            Array.Copy(tried, best, 7);
                             break;
                         }
                     if (moved) continue;
                     double most = 0.0;
-                    for (int j = 0; j < 6; j++) most = Math.Max(most, moves[j] *= 0.5);
+                    for (int j = 0; j < count; j++) most = Math.Max(most, moves[j] *= 0.5);
                     if (most < kFinest) break;
                 }
 
@@ -402,6 +505,7 @@ namespace YanK.PhysicsConverter
                 Settings(best, stiffness0, damping0, result.Stiffness, result.Damping);
                 result.Attenuation = (float)best[4];
                 result.Inertia = (float)best[5];
+                result.LimitScale = (float)best[6];
                 result.Error = (float)bestError;
                 return result;
             }
@@ -412,12 +516,20 @@ namespace YanK.PhysicsConverter
                 {
                     double t = _depth[i];
                     stiffness[i] = (float)Math.Min(stiffness0[i] * Math.Exp(x[0] * (1.0 - t) + x[1] * t), 1.0);
-                    damping[i] = (float)Clamp01(damping0[i] + x[2] * (1.0 - t) + x[3] * t);
+                    damping[i] = (float)Math.Max(Clamp01(damping0[i] + x[2] * (1.0 - t) + x[3] * t), LeastDamping(i, x[6]));
                 }
             }
 
+            /// <summary>The damping a segment needs not to be thrown back by the target's round limit of this scale.</summary>
+            public double LeastDamping(int segment, double scale)
+            {
+                if (!_limited || _cone[segment] >= Math.PI) return 0.0;
+                return Clamp01((kWideCone - _cone[segment] * scale) / (kWideCone - kNarrowCone));
+            }
+
             /// <summary>How far the answer of the target with these fields is from the source's, and how differently it swings after a quick move.</summary>
-            public double ErrorOf(IReadOnlyList<float> stiffness, IReadOnlyList<float> damping, double attenuation, double inertia)
+            /// <param name="scale">The target's round limit as a share of the widest angle of the source's.</param>
+            public double ErrorOf(IReadOnlyList<float> stiffness, IReadOnlyList<float> damping, double attenuation, double inertia, double scale = 1.0)
             {
                 for (int i = 0; i < _count; i++)
                 {
@@ -427,10 +539,58 @@ namespace YanK.PhysicsConverter
                 _chain.Load(_stiffness, _damping, attenuation, inertia, _gravity, Carried ? 1.0 : double.NaN);
                 _chain.Answer(AnswerFit.Hz, _turnTried, _stepTried);
                 double answer = 0.0;
+                if (!_limited)
+                {
+                    for (int i = 0; i < _count; i++)
+                        for (int k = 0; k < AnswerFit.Hz.Length; k++)
+                            answer += AnswerFit.Weight[k] * (Norm(_turnTried[i][k] - _turn[i][k]) + kStepWeight * Norm(_stepTried[i][k] - _step[i][k]));
+                    return answer / _size + FeelOff(true) + FeelOff(false);
+                }
+
+                // Against the source as it swings along and across its limit: the target swings the same all around.
                 for (int i = 0; i < _count; i++)
                     for (int k = 0; k < AnswerFit.Hz.Length; k++)
-                        answer += AnswerFit.Weight[k] * (Norm(_turnTried[i][k] - _turn[i][k]) + kStepWeight * Norm(_stepTried[i][k] - _step[i][k]));
-                return answer / _size + FeelOff(true) + FeelOff(false);
+                        answer += AnswerFit.Weight[k] * ((1.0 - kAcross) * (Norm(_turnTried[i][k] - _turnAlong[i][k]) + kStepWeight * Norm(_stepTried[i][k] - _stepAlong[i][k]))
+                                                         + kAcross * (Norm(_turnTried[i][k] - _turnAcross[i][k]) + kStepWeight * Norm(_stepTried[i][k] - _stepAcross[i][k])));
+                for (int i = 0; i < _count; i++) _limit[i] = _cone[i] >= Math.PI ? Math.PI : Math.Max(_cone[i] * scale, kLeastCone);
+                Feel turned = KickLimited(true), stepped = KickLimited(false);
+                return answer / _size + Off(_turnWays, turned, _least) + Off(_stepWays, stepped, _least);
+            }
+
+            private Feel KickLimited(bool turning)
+            {
+                for (int t = 0; t < _tip90.Length; t++)
+                {
+                    double move = Ease(t / MagicaFitChain.StepRate);
+                    (_place90[t], _turn90[t]) = turning ? (0.0, kTurn * move) : (kStep * move, 0.0);
+                }
+                _chain.RunLimited(_place90, _turn90, _limit, _tip90);
+                return Feel.Of(_tip90, MagicaFitChain.StepRate);
+            }
+
+            /// <summary>For looking at a fit: how the source swings each way, and the target without and with its limit.</summary>
+            public string Describe(Result fit)
+            {
+                for (int i = 0; i < _count; i++)
+                {
+                    _stiffness[i] = fit.Stiffness[i];
+                    _damping[i] = fit.Damping[i];
+                }
+                _chain.Load(_stiffness, _damping, fit.Attenuation, fit.Inertia, _gravity, Carried ? 1.0 : double.NaN);
+                var text = new StringBuilder();
+                text.Append("source ").Append(_turnFeel).Append(" / ").Append(_stepFeel);
+                if (_ways != null)
+                {
+                    foreach (var (turn, step) in _ways) text.Append(" | way ").Append(turn).Append(" / ").Append(step);
+                    text.Append(" | ways ").Append(_turnWays).Append(" / ").Append(_stepWays);
+                }
+                text.Append(" | target ").Append(Kick(true)).Append(" / ").Append(Kick(false));
+                if (_limited)
+                {
+                    for (int i = 0; i < _count; i++) _limit[i] = _cone[i] >= Math.PI ? Math.PI : Math.Max(_cone[i] * fit.LimitScale, kLeastCone);
+                    text.Append(" | limited ").Append(KickLimited(true)).Append(" / ").Append(KickLimited(false));
+                }
+                return text.ToString();
             }
 
             public Comparison Compare(Result fit)
@@ -441,10 +601,16 @@ namespace YanK.PhysicsConverter
                     _damping[i] = fit.Damping[i];
                 }
                 _chain.Load(_stiffness, _damping, fit.Attenuation, fit.Inertia, _gravity, Carried ? 1.0 : double.NaN);
-                Feel turn = Kick(true), step = Kick(false);
+                Feel turn, step, turnFeel = _limited ? _turnWays : _turnFeel, stepFeel = _limited ? _stepWays : _stepFeel;
+                if (_limited)
+                {
+                    for (int i = 0; i < _count; i++) _limit[i] = _cone[i] >= Math.PI ? Math.PI : Math.Max(_cone[i] * fit.LimitScale, kLeastCone);
+                    (turn, step) = (KickLimited(true), KickLimited(false));
+                }
+                else (turn, step) = (Kick(true), Kick(false));
                 double Ratio(double a, double b) => b > 1e-9 ? a / b : 1.0;
-                return new Comparison(Ratio(turn.Peak, _turnFeel.Peak), Ratio(step.Peak, _stepFeel.Peak), Ratio(turn.Settle, _turnFeel.Settle), Ratio(step.Settle, _stepFeel.Settle),
-                    Math.Max(turn.SwingBack - _turnFeel.SwingBack, step.SwingBack - _stepFeel.SwingBack));
+                return new Comparison(Ratio(turn.Peak, turnFeel.Peak), Ratio(step.Peak, stepFeel.Peak), Ratio(turn.Settle, turnFeel.Settle), Ratio(step.Settle, stepFeel.Settle),
+                    Math.Max(turn.SwingBack - turnFeel.SwingBack, step.SwingBack - stepFeel.SwingBack));
             }
 
             private Feel Kick(bool turning)
@@ -458,13 +624,14 @@ namespace YanK.PhysicsConverter
                 return Feel.Of(_tip90, MagicaFitChain.StepRate);
             }
 
-            private double FeelOff(bool turning)
+            private double FeelOff(bool turning) => Off(turning ? _turnFeel : _stepFeel, Kick(turning), 0.1 * Math.Max(_turnFeel.Peak, _stepFeel.Peak));
+
+            /// <param name="least">
+            /// Against a tenth of the larger swing, so that one which hardly swings in the source has to stay still as well.
+            /// </param>
+            private static double Off(Feel wanted, Feel got, double least)
             {
-                var wanted = turning ? _turnFeel : _stepFeel;
-                // Against a tenth of the larger swing, so that one which hardly swings in the source has to stay still as well.
-                double least = 0.1 * Math.Max(_turnFeel.Peak, _stepFeel.Peak);
                 if (least < 1e-5) return 0.0;
-                var got = Kick(turning);
                 double peak = Math.Log((got.Peak + least) / (wanted.Peak + least));
                 if (wanted.Peak < least) return 0.5 * peak * peak;
                 double settle = Math.Log(Math.Max(got.Settle, 1e-3) / Math.Max(wanted.Settle, 1e-3));
@@ -477,7 +644,9 @@ namespace YanK.PhysicsConverter
             #region The source after a quick move
 
             /// <summary>The angle of the line from the root to the end away from the root's own direction, after a quick turn and after a quick step, every step at 60 Hz.</summary>
-            private static (double[] turn, double[] step) SourceKick(IReadOnlyList<AnswerFit.Segment> chain)
+            /// <param name="rooms">Null = no limit; otherwise each segment is kept in its room <paramref name="along"/> it or across, the room turned around for a <paramref name="sign"/> of −1.</param>
+            /// <param name="rawMotion">The speed is what the segment would have moved without the limit, which a limit then does not take away.</param>
+            private static (double[] turn, double[] step) SourceKick(IReadOnlyList<AnswerFit.Segment> chain, IReadOnlyList<Room> rooms = null, bool along = true, double sign = 1.0, bool rawMotion = false)
             {
                 int steps = (int)(kLooked * kSourceRate), count = chain.Count;
                 var reach = new double[count + 1];
@@ -496,9 +665,14 @@ namespace YanK.PhysicsConverter
                     var place = (double[])move.Clone();
                     var direction = (double[])angle.Clone();
                     var tip = new double[steps];
+                    var free = new double[steps];
                     for (int i = 0; i < count; i++)
                     {
                         var segment = chain[i];
+                        double low = -kOpen, high = kOpen;
+                        if (rooms != null) (low, high) = along ? (rooms[i].AlongLow, rooms[i].AlongHigh) : (rooms[i].AcrossLow, rooms[i].AcrossHigh);
+                        if (sign < 0.0) (low, high) = (-high, -low);
+                        bool held = low > -kOpen || high < kOpen;
                         double ret = Clamp01(segment.Return), kept = Clamp01(segment.Keep) * (1.0 - ret), hold = Clamp01(segment.Hold) * (1.0 - ret);
                         double gravity = Math.Min(Math.Max(segment.Gravity, 0f), 1.0 - ret), pull = ret + gravity;
                         double follow = Clamp01(turning ? segment.TurnFollow : segment.MoveFollow), length = Math.Max(segment.Length, 1e-6f);
@@ -507,8 +681,14 @@ namespace YanK.PhysicsConverter
                         for (int t = 0; t < steps; t++)
                         {
                             double last = t > 0 ? tip[t - 1] : 0.0, before = t > 1 ? tip[t - 2] : 0.0, moved = t > 0 ? place[t] - place[t - 1] : 0.0;
-                            tip[t] = (1.0 - pull) * last + kept * (last - before) + follow * ((1.0 - pull) * Carried(t, i + 1) - kept * Carried(t - 1, i + 1))
+                            double speed = (rawMotion && t > 0 ? free[t - 1] : last) - before;
+                            tip[t] = free[t] = (1.0 - pull) * last + kept * speed + follow * ((1.0 - pull) * Carried(t, i + 1) - kept * Carried(t - 1, i + 1))
                                      + ret * (place[t] + length * direction[t]) + gravity * (place[t] + length * angle[t]) + hold * (moved - follow * Carried(t, i));
+                            if (!held) continue;
+                            // The limit puts it back where it may be, and what it took away is gone from the speed as well.
+                            double own = (tip[t] - place[t]) / length - direction[t];
+                            if (own < low) tip[t] = place[t] + length * (direction[t] + low);
+                            else if (own > high) tip[t] = place[t] + length * (direction[t] + high);
                         }
                         for (int t = 0; t < steps; t++)
                         {
@@ -516,6 +696,7 @@ namespace YanK.PhysicsConverter
                             place[t] = tip[t];
                         }
                         tip = new double[steps];
+                        free = new double[steps];
                     }
                     var result = new double[steps];
                     for (int t = 0; t < steps; t++) result[t] = (place[t] - move[t]) / reach[count] - angle[t];
@@ -533,6 +714,30 @@ namespace YanK.PhysicsConverter
             public readonly double Peak, Settle, SwingBack;
 
             private Feel(double peak, double settle, double swingBack) => (Peak, Settle, SwingBack) = (peak, settle, swingBack);
+
+            /// <summary>
+            /// How the source swings on the whole when what moves it comes from every way in turn: the root mean square of the
+            /// peaks, and the settling and swinging back of the ways that swing most.
+            /// </summary>
+            public static Feel Mix(IReadOnlyList<(Feel feel, double weight)> ways)
+            {
+                double energy = 0.0, weights = 0.0, settle = 0.0, back = 0.0;
+                foreach (var (feel, weight) in ways)
+                {
+                    energy += weight * feel.Peak * feel.Peak;
+                    weights += weight;
+                }
+                if (energy <= 0.0 || weights <= 0.0) return ways[0].feel;
+                foreach (var (feel, weight) in ways)
+                {
+                    double share = weight * feel.Peak * feel.Peak / energy;
+                    settle += share * Math.Log(Math.Max(feel.Settle, 1e-3));
+                    back += share * feel.SwingBack;
+                }
+                return new Feel(Math.Sqrt(energy / weights), Math.Exp(settle), back);
+            }
+
+            public override string ToString() => string.Format(CultureInfo.InvariantCulture, "{0:F1}° {1:F2} s {2:F2}", Peak * 180.0 / Math.PI, Settle, SwingBack);
 
             public static Feel Of(double[] tip, double rate)
             {
@@ -569,9 +774,15 @@ namespace YanK.PhysicsConverter
         private static double Norm(Complex value) => value.Real * value.Real + value.Imaginary * value.Imaginary;
         private static double Clamp01(double value) => value > 0.0 ? value < 1.0 ? value : 1.0 : 0.0;
 
-        private static string KeyOf(IReadOnlyList<AnswerFit.Segment> chain, IReadOnlyList<double> gravity, bool search)
+        private static string KeyOf(IReadOnlyList<AnswerFit.Segment> chain, IReadOnlyList<double> gravity, bool search, IReadOnlyList<Room> rooms, bool rawMotion)
         {
             var key = new StringBuilder(search ? "s" : "-");
+            if (rooms != null)
+            {
+                key.Append(rawMotion ? " raw" : " rooms");
+                foreach (var room in rooms) key.Append(' ').Append(room);
+                key.Append(" |");
+            }
             for (int i = 0; i < chain.Count; i++)
             {
                 var s = chain[i];

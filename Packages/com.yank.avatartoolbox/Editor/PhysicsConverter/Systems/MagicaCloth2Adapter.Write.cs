@@ -223,7 +223,8 @@ namespace YanK.PhysicsConverter
         {
             var limits = group.Bones.Select(b => b.bone.Limit).Where(l => WidestOf(l) < kNoLimit).ToList();
             sheet.Set(Limit + "useAngleLimit", limits.Count > 0);
-            sheet.Set(Limit + "limitAngle", limits.Count > 0 ? FieldOf(group.Bones, b => WidestOf(b.Limit)) : new CurveParam { Value = 60f });
+            // The fit may have found a smaller one to hold back what the source's limit does not let through at all.
+            sheet.Set(Limit + "limitAngle", limits.Count > 0 ? FieldOf(group.Bones, b => WidestOf(b.Limit) < kNoLimit ? WidestOf(b.Limit) * group.LimitScale : kNoLimit) : new CurveParam { Value = 60f });
             sheet.Set(Limit + "stiffness", limits.Count > 0 ? Mathf.Clamp01(limits.Average(l => l.Hardness)) : 1f);
         }
 
