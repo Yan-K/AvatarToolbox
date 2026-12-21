@@ -38,7 +38,6 @@ namespace YanK.PhysicsConverter
     /// </summary>
     public abstract partial class PhysBoneFamily : IPhysicsAdapter
     {
-        private const string CurveSuffix = "Curve";
         // Gravity 1 would be infinitely strong. The real components stop here as well.
         private const float kMostGravity = 0.9982f;
 
@@ -48,12 +47,16 @@ namespace YanK.PhysicsConverter
         public IReadOnlyList<TypeSpec> Types { get; }
 
         protected readonly TypeSpec ChainType, ColliderType;
+        /// <summary>Where the fields are, by the names of PhysBone.</summary>
+        protected readonly PhysBoneNames ChainNames, ColliderNames;
 
-        protected PhysBoneFamily(TypeSpec chain, TypeSpec collider)
+        protected PhysBoneFamily(TypeSpec chain, TypeSpec collider, PhysBoneNames chainNames = null, PhysBoneNames colliderNames = null)
         {
             ChainType = chain;
             ColliderType = collider;
             Types = new[] { chain, collider };
+            ChainNames = chainNames ?? PhysBoneNames.PhysBone;
+            ColliderNames = colliderNames ?? PhysBoneNames.PhysBone;
         }
 
         #region What differs
@@ -76,9 +79,9 @@ namespace YanK.PhysicsConverter
         /// <summary>The reverse. Turning a cone around itself changes nothing, so it is left out for one.</summary>
         protected abstract Vector3 ToLimitRotation(Quaternion rotation, bool cone);
 
-        /// <summary>The field that counts as spring or momentum; the other one is marked as inactive.</summary>
+        /// <summary>The name of the field that counts as spring or momentum; the other one is marked as inactive.</summary>
         protected abstract string ReadSpringName(Fields fields, bool simplified);
-        /// <summary>The fields with the angles for this kind of limit, 0 for none; those without a use are marked as inactive. <paramref name="yaw"/> is null for a kind that has one angle.</summary>
+        /// <summary>The names of the fields with the angles for this kind of limit, 0 for none; those without a use are marked as inactive. <paramref name="yaw"/> is null for a kind that has one angle.</summary>
         protected abstract void ReadLimitNames(Fields fields, int kind, out string main, out string yaw);
         protected abstract SourceStep StepOf(bool simplified, bool old, IEnumerable<PhysBoneForce> forces);
         protected abstract void ReadOwn(Fields fields, ChainSet set, bool collides);
@@ -116,7 +119,7 @@ namespace YanK.PhysicsConverter
             var set = new ChainSet { System = Id, Host = component.gameObject, Enabled = ((Behaviour)component).enabled, Accumulates = true, Mirror = new Mirror(Mirror.PhysBone) };
             using (var fields = context.Open(component, set.Used))
             {
-                set.RootField = fields.Reference<Transform>("rootTransform", Feature.None);
+                set.RootField = fields.Reference<Transform>(ChainNames.Path("rootTransform"), Feature.None);
                 var root = set.RootField ? set.RootField : component.transform;
                 if (!Runs(component, root, context) || !ReadChain(fields, component, root, set, context)) return null;
 
@@ -138,11 +141,11 @@ namespace YanK.PhysicsConverter
 
         private bool ReadChain(Fields fields, Component component, Transform root, ChainSet set, ReadContext context)
         {
-            foreach (var excluded in fields.References<Transform>("ignoreTransforms", Feature.Exclusions))
+            foreach (var excluded in fields.References<Transform>(ChainNames.Path("ignoreTransforms"), Feature.Exclusions))
                 if (excluded && !set.Exclusions.Contains(excluded)) set.Exclusions.Add(excluded);
-            bool ignoresOthers = fields.Has("ignoreOtherPhysBones") && fields.Bool("ignoreOtherPhysBones", Feature.IgnoreOthers, false);
-            var end = fields.Vector("endpointPosition", Feature.EndBone, Vector3.zero);
-            int fork = fields.Int("multiChildType", Feature.None);
+            bool ignoresOthers = Has(fields, "ignoreOtherPhysBones") && fields.Bool(ChainNames.Path("ignoreOtherPhysBones"), Feature.IgnoreOthers, false);
+            var end = fields.Vector(ChainNames.Path("endpointPosition"), Feature.EndBone, Vector3.zero);
+            int fork = fields.Int(ChainNames.Path("multiChildType"), Feature.None);
 
             var others = ignoresOthers ? RootsOf(context).Where(r => r.Key != component).Select(r => r.Value).ToList() : null;
             set.Fork = fork == 1 ? ForkMode.First : fork == 2 ? ForkMode.Average : ForkMode.Ignore;
@@ -156,7 +159,7 @@ namespace YanK.PhysicsConverter
             set.Chains.Add(chain);
             ChainWalk.FillAxes(set);
 
-            if (fork != 0 && Forks(chain).Any()) set.Used.Add(Feature.MultiChild, "multiChildType");
+            if (fork != 0 && Forks(chain).Any()) set.Used.Add(Feature.MultiChild, ChainNames.Path("multiChildType"));
             if (chain.Bones.Exists(b => !b.Anchored)) return true;
             context.Report(new Issue(IssueLevel.Error, "ypcNothingMoves", "No bone would move in {0}", Id));
             return false;
@@ -175,11 +178,11 @@ namespace YanK.PhysicsConverter
             return roots;
         });
 
-        protected static Transform RootOf(Component component)
+        protected Transform RootOf(Component component)
         {
             using (var fields = new SerializedObject(component))
             {
-                var root = fields.FindProperty("rootTransform")?.objectReferenceValue as Transform;
+                var root = fields.FindProperty(ChainNames.Path("rootTransform"))?.objectReferenceValue as Transform;
                 return root ? root : component.transform;
             }
         }
@@ -188,12 +191,47 @@ namespace YanK.PhysicsConverter
 
         #region Forces
 
-        private static CurveParam Param(Fields fields, string name, CurveAxis axis, Feature feature, float? none = null, float factor = float.NaN) =>
-            fields.Param(name, name + CurveSuffix, axis, feature, none, factor);
-
-        private static void Inactive(Fields fields, params string[] names)
+        /// <summary>Whether the system has the field, by the name of PhysBone.</summary>
+        protected bool Has(Fields fields, string name)
         {
-            foreach (string name in names) fields.Inactive(name, name + CurveSuffix);
+            string path = ChainNames.Path(name);
+            return path != null && fields.Has(path);
+        }
+
+        /// <summary>A number with its curve, by the name of PhysBone or one of the system's own. A curve that is switched off counts as none.</summary>
+        private CurveParam Param(Fields fields, string name, CurveAxis axis, Feature feature, float? none = null, float factor = float.NaN) =>
+            Param(fields, ChainNames.Curve(name), axis, feature, none, factor);
+
+        private static CurveParam Param(Fields fields, CurveSlot slot, CurveAxis axis, Feature feature, float? none = null, float factor = float.NaN)
+        {
+            if (slot.Use == null || fields.Bool(slot.Use, Feature.None)) return fields.Param(slot.Value, slot.Curve, axis, feature, none, factor);
+            fields.Inactive(slot.Curve);
+            return fields.Param(slot.Value, null, axis, feature, none, factor);
+        }
+
+        /// <summary>Numbers with their curves that do nothing in the mode the component is in.</summary>
+        protected void InactiveNumbers(Fields fields, params string[] names)
+        {
+            foreach (string name in names) InactiveSlot(fields, ChainNames.Curve(name));
+        }
+
+        private static void InactiveSlot(Fields fields, CurveSlot slot)
+        {
+            if (slot.Value != null) fields.Inactive(slot.Value);
+            fields.Inactive(slot.Curve);
+            if (slot.Use != null) fields.Inactive(slot.Use);
+        }
+
+        /// <summary>Plain fields that do nothing in the mode the component is in, by the names of PhysBone.</summary>
+        protected void InactiveFields(Fields fields, params string[] names) =>
+            fields.Inactive(names.Select(ChainNames.Path).Where(path => path != null).ToArray());
+
+        /// <summary>A field that is a choice of 0 (off), 1 (on) and 2 (only for some) in PhysBone; 0 when the system has none.</summary>
+        protected int Choice(Fields fields, string name, Feature feature)
+        {
+            string path = ChainNames.Path(name);
+            if (path == null) return 0;
+            return ChainNames.IsSwitch(name) ? fields.Bool(path, feature, false) ? 1 : 0 : fields.Int(path, feature, 0);
         }
 
         /// <summary>What counts at a bone.</summary>
@@ -203,15 +241,15 @@ namespace YanK.PhysicsConverter
 
         private void ReadForces(Fields fields, ChainSet set, Transform root)
         {
-            bool old = fields.Int("version", Feature.None) == 0, simplified = fields.Int("integrationType", Feature.None) == 0;
+            bool old = IsOld(fields), simplified = fields.Int(ChainNames.Path("integrationType"), Feature.None) == 0;
             var pull = Param(fields, "pull", SegmentAxis, Feature.Return);
             var spring = Param(fields, ReadSpringName(fields, simplified), SegmentAxis, Feature.Keep);
             var gravity = Param(fields, "gravity", SegmentAxis, Feature.Gravity, 0f);
             CurveParam stiffness = null, falloff = null;
             // Still stored with its default of 0.2.
-            if (simplified) Inactive(fields, "stiffness");
+            if (simplified) InactiveNumbers(fields, "stiffness");
             else stiffness = Param(fields, "stiffness", SegmentAxis, Feature.Stiffness, 0f);
-            if (gravity.Value == 0f) Inactive(fields, "gravityFalloff");
+            if (gravity.Value == 0f) InactiveNumbers(fields, "gravityFalloff");
             else falloff = Param(fields, "gravityFalloff", SegmentAxis, Feature.GravityFalloff, 0f);
 
             set.Params[ParamId.Return] = pull;
@@ -253,6 +291,9 @@ namespace YanK.PhysicsConverter
 
         protected virtual FalloffBasis BasisOf(bool old) => Basis;
 
+        /// <summary>Version 1.0, whose gravity is a movement and which can't stretch.</summary>
+        private bool IsOld(Fields fields) => fields.Int(ChainNames.Path("version"), Feature.None) == 0;
+
         /// <summary>w of gravity in version 1.1, where it turns the rest direction this much of the way down.</summary>
         protected static float TangentOf(float gravity)
         {
@@ -286,10 +327,10 @@ namespace YanK.PhysicsConverter
             var immobile = Param(fields, "immobile", ImmobileAxis, Feature.Inertia, 0f, 1f);
             if (immobile.Value == 0f)
             {
-                fields.Inactive("immobileType");
+                InactiveFields(fields, "immobileType");
                 return;
             }
-            bool world = fields.Int("immobileType", Feature.None) == 1;
+            bool world = fields.Int(ChainNames.Path("immobileType"), Feature.None) == 1;
             set.Params[ParamId.Follow] = immobile;
             set.Inertias.Add(new InertiaFollow { Reference = world ? null : ChainFit.AnchorOf(root), Rotation = !world });
             foreach (var bone in Segments(set)) bone.Follow = bone.Follow.Append(At(immobile, bone, 0f, 1f)).ToArray();
@@ -299,15 +340,15 @@ namespace YanK.PhysicsConverter
 
         #region Limits
 
-        private static readonly string[] kAxes = { "X", "Y", "Z" };
-
         private void ReadLimits(Fields fields, ChainSet set)
         {
-            int kind = fields.Int("limitType", Feature.None);
+            int kind = fields.Int(ChainNames.Path("limitType"), Feature.None);
             ReadLimitNames(fields, kind, out string mainName, out string yawName);
+            string vector = ChainNames.LimitRotation;
             if (mainName == null)
             {
-                fields.Inactive("limitRotation", "limitRotationXCurve", "limitRotationYCurve", "limitRotationZCurve");
+                if (vector != null) fields.Inactive(vector);
+                for (int i = 0; i < 3; i++) InactiveSlot(fields, ChainNames.LimitAngle(i));
                 return;
             }
 
@@ -315,12 +356,22 @@ namespace YanK.PhysicsConverter
             var yaw = yawName != null ? Param(fields, yawName, SegmentAxis, Feature.None, null, 1f) : null;
             set.Params[ParamId.LimitMain] = main;
             if (yaw != null) set.Params[ParamId.LimitYaw] = yaw;
-            var degrees = fields.Vector("limitRotation", Feature.None, Vector3.zero);
+            var degrees = vector != null ? fields.Vector(vector, Feature.None, Vector3.zero) : Vector3.zero;
             var rotation = new CurveParam[3];
             for (int i = 0; i < 3; i++)
             {
-                var curve = fields.Curve("limitRotation" + kAxes[i] + CurveSuffix, Feature.None);
-                set.Params[ParamId.LimitRotationX + i] = rotation[i] = new CurveParam { Value = degrees[i], Curve = curve, Axis = curve != null ? SegmentAxis : CurveAxis.None };
+                var slot = ChainNames.LimitAngle(i);
+                if (vector == null)
+                {
+                    rotation[i] = Param(fields, slot, SegmentAxis, Feature.None);
+                    degrees[i] = rotation[i].Value;
+                }
+                else
+                {
+                    var curve = fields.Curve(slot.Curve, Feature.None);
+                    rotation[i] = new CurveParam { Value = degrees[i], Curve = curve, Axis = curve != null ? SegmentAxis : CurveAxis.None };
+                }
+                set.Params[ParamId.LimitRotationX + i] = rotation[i];
             }
 
             var shape = (LimitShape)kind;
@@ -339,8 +390,9 @@ namespace YanK.PhysicsConverter
                 };
             }
             if (Segments(set).All(b => b.Limit == null)) return;
-            set.Used.Add(shape == LimitShape.Cone ? Feature.LimitCone : shape == LimitShape.Hinge ? Feature.LimitHinge : Feature.LimitPolar, mainName);
-            if (degrees != Vector3.zero) set.Used.Add(Feature.LimitRotation, "limitRotation");
+            set.Used.Add(shape == LimitShape.Cone ? Feature.LimitCone : shape == LimitShape.Hinge ? Feature.LimitHinge : Feature.LimitPolar, ChainNames.Curve(mainName).Value);
+            for (int i = 0; i < 3; i++)
+                if (degrees[i] != 0f) set.Used.Add(Feature.LimitRotation, vector ?? ChainNames.LimitAngle(i).Value);
         }
 
         /// <summary>Where a joint is, seen from its parent bone. A bone that turns to the average of its children has one direction for all of them.</summary>
@@ -372,14 +424,14 @@ namespace YanK.PhysicsConverter
         {
             if (!CanStretch(fields))
             {
-                Inactive(fields, "maxStretch", "maxSquish", "stretchMotion");
+                InactiveNumbers(fields, "maxStretch", "maxSquish", "stretchMotion");
                 return;
             }
             var stretch = Param(fields, "maxStretch", SegmentAxis, Feature.Stretch, 0f, 1f);
             var squish = Param(fields, "maxSquish", SegmentAxis, Feature.Squish, 0f, 1f);
             CurveParam motion = null;
             // It did not exist in 1.0.
-            if (fields.Int("version", Feature.None) == 0) Inactive(fields, "stretchMotion");
+            if (IsOld(fields)) InactiveNumbers(fields, "stretchMotion");
             else
             {
                 // Without any room to stretch it says nothing, but it is kept for the way back.
@@ -402,7 +454,7 @@ namespace YanK.PhysicsConverter
         protected virtual bool CanStretch(Fields fields) => true;
 
         /// <summary>False when no bone has a radius. Then nothing collides and nothing can be grabbed, whatever the other settings say.</summary>
-        private static bool ReadRadius(Fields fields, ChainSet set, Transform root)
+        private bool ReadRadius(Fields fields, ChainSet set, Transform root)
         {
             float scale = Shapes.MaxScale(root);
             var radius = Param(fields, "radius", CurveAxis.JointIndex, Feature.Radius, 0f, scale);
@@ -415,14 +467,14 @@ namespace YanK.PhysicsConverter
         {
             if (!collides)
             {
-                fields.Inactive("allowCollision", "colliders");
+                InactiveFields(fields, "allowCollision", "colliders");
                 ReadFilter(fields, 0, root);
                 return;
             }
-            set.GlobalCollision = ReadFilter(fields, fields.Int("allowCollision", Feature.GlobalCollision, 0), root);
+            set.GlobalCollision = ReadFilter(fields, Choice(fields, "allowCollision", Feature.GlobalCollision), root);
 
             int listed = 0;
-            foreach (var collider in fields.References<Component>("colliders", Feature.Colliders))
+            foreach (var collider in fields.References<Component>(ChainNames.Path("colliders"), Feature.Colliders))
             {
                 if (!collider) continue;
                 if (++listed > MostColliders)
@@ -434,16 +486,16 @@ namespace YanK.PhysicsConverter
             }
         }
 
-        private static void ReadGrab(Fields fields, bool collides)
+        private void ReadGrab(Fields fields, bool collides)
         {
-            bool grabs = collides && fields.Int("allowGrabbing", Feature.Grab, 0) != 0 | fields.Int("allowPosing", Feature.Pose, 0) != 0;
-            if (!collides) fields.Inactive("allowGrabbing", "allowPosing");
+            bool grabs = collides && Choice(fields, "allowGrabbing", Feature.Grab) != 0 | Choice(fields, "allowPosing", Feature.Pose) != 0;
+            if (!collides) InactiveFields(fields, "allowGrabbing", "allowPosing");
             if (grabs)
             {
-                fields.Float("grabMovement", Feature.GrabTuning);
-                if (fields.Has("snapToHand")) fields.Bool("snapToHand", Feature.GrabTuning, false);
+                fields.Float(ChainNames.Path("grabMovement"), Feature.GrabTuning);
+                if (Has(fields, "snapToHand")) fields.Bool(ChainNames.Path("snapToHand"), Feature.GrabTuning, false);
             }
-            else fields.Inactive("grabMovement", "snapToHand");
+            else InactiveFields(fields, "grabMovement", "snapToHand");
         }
 
         #endregion

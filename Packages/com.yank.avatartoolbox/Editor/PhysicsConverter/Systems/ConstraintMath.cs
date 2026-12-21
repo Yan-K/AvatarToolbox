@@ -78,15 +78,17 @@ namespace YanK.PhysicsConverter
         public static float WeightSum(ConstraintSpec spec) => spec.Sources.Where(s => s.Transform).Sum(s => s.Weight);
 
         /// <summary>
-        /// Whether the weights add up to less than 1. Unity and VRChat don't make up for that where it is about positions: the result
-        /// moves toward the origin.
+        /// Whether a single source has a weight below 1. Unity and VRChat don't make up for that where it is about positions: the result
+        /// moves toward the origin. With several sources they divide by the sum, whatever it is.
         /// </summary>
         public static bool IsPartial(ConstraintSpec spec, out float sum)
         {
             sum = WeightSum(spec);
-            // Weights like 0.4 and 0.6 don't always add up to exactly 1.
-            return sum > 0f && sum < 0.9999f;
+            return Pulling(spec).Count() == 1 && IsBelowOne(sum);
         }
+
+        // Weights like 0.4 and 0.6 don't always add up to exactly 1.
+        private static bool IsBelowOne(float sum) => sum > 0f && sum < 0.9999f;
 
         /// <summary>The sources that have a say in the result.</summary>
         public static IEnumerable<SourceSpec> Pulling(ConstraintSpec spec) => spec.Sources.Where(s => s.Transform && s.Weight != 0f);
@@ -214,8 +216,9 @@ namespace YanK.PhysicsConverter
                 spec.Roll = spec.UseUpObject ? 0f : -spec.Roll;
                 spec.UseUpObject = spec.UseUpObject && spec.UpObject;
             }
-            // It always divides by the sum, Unity and VRChat only when it is above 1.
-            if (IsPartial(spec, out float sum))
+            // It always divides by the sum. Unity and VRChat don't for a single source, and for several it changes nothing.
+            float sum = WeightSum(spec);
+            if (IsBelowOne(sum))
                 foreach (var source in spec.Sources) source.Weight /= sum;
             // Without any source it goes back to rest, which the others do only when they have an empty one.
             if (spec.Sources.Count == 0) spec.Sources.Add(new SourceSpec());

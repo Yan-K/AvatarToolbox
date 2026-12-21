@@ -7,9 +7,6 @@ namespace YanK.PhysicsConverter
     /// <summary>The constraints of the VRChat SDK. They can move another object than their own, and any number of them can be on one object.</summary>
     public sealed class VrcConstraintAdapter : ConstraintAdapter
     {
-        // The list of sources is a struct with this many places, and a list for the rest.
-        private const int kPlaces = 16;
-
         private static readonly string[] s_common =
         {
             "IsActive", "GlobalWeight", "Locked", "TargetTransform", "SolveInLocalSpace", "FreezeToWorld", "RebakeOffsetsWhenUnfrozen",
@@ -33,47 +30,14 @@ namespace YanK.PhysicsConverter
         protected override void ReadRest(ConstraintSpec model, Fields fields, ReadContext context)
         {
             model.Locked = fields.Bool(Names.Locked, Feature.ConstraintLock, true);
-
-            int count = Mathf.Max(0, fields.Int("Sources.totalLength", Feature.None));
-            int known = Mathf.Min(count, kPlaces + fields.Size("Sources.overflowList"));
-            if (known < count) context.Report(new Issue(IssueLevel.Warning, "ypcSourceLists", "The source lists have different lengths"));
-            for (int i = 0; i < known; i++)
-            {
-                string path = PathOf(i);
-                var source = new SourceSpec
-                {
-                    Transform = fields.Reference<Transform>(path + ".SourceTransform", Feature.None),
-                    Weight = ReadWeight(path + ".Weight", fields, context),
-                };
-                if (model.Kind == ConstraintKind.Parent)
-                {
-                    source.PositionOffset = fields.Vector(path + ".ParentPositionOffset", Feature.None);
-                    source.RotationOffset = fields.Vector(path + ".ParentRotationOffset", Feature.None);
-                }
-                model.Sources.Add(source);
-            }
+            ReadPlaces(model, fields, context);
             // The places after the last source keep what was in them before.
             fields.Ignore("Sources", "cachedExecutionGroupIndex", "latestValidExecutionGroupIndex");
         }
 
-        private static string PathOf(int source) =>
-            source < kPlaces ? "Sources.source" + source : "Sources.overflowList.Array.data[" + (source - kPlaces) + "]";
-
         // ── Writing ──
 
-        protected override void WriteRest(ConstraintSpec spec, Writer writer)
-        {
-            if (spec.Sources.Count > kPlaces) writer.Set("Sources.overflowList", FieldValue.Size(spec.Sources.Count - kPlaces));
-            for (int i = 0; i < spec.Sources.Count; i++)
-            {
-                string path = PathOf(i);
-                writer.Set(path + ".SourceTransform", spec.Sources[i].Transform);
-                writer.Set(path + ".Weight", FieldValue.Of(spec.Sources[i].Weight));
-                writer.SetPose(path + ".ParentPositionOffset", spec.Sources[i].PositionOffset);
-                writer.SetPose(path + ".ParentRotationOffset", spec.Sources[i].RotationOffset);
-            }
-            writer.Set("Sources.totalLength", FieldValue.Of(spec.Sources.Count));
-        }
+        protected override void WriteRest(ConstraintSpec spec, Writer writer) => WritePlaces(spec, writer);
 
         public override void Plan(SourceItem item, PlanContext context)
         {

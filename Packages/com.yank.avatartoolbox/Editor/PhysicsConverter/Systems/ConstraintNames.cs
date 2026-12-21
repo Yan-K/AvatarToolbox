@@ -20,6 +20,12 @@ namespace YanK.PhysicsConverter
         public string[] Optional = Array.Empty<string>();
         /// <summary>One type has the fields of all kinds, and its axes are flags in one number instead of three switches.</summary>
         public bool OneType;
+        /// <summary>What the three switches of the axes add to the name of the group, as in AffectsPositionX.</summary>
+        public string[] AxisSuffixes = { "X", "Y", "Z" };
+        /// <summary>A Look At can leave out axes. In Unity and VRChat it always turns around all of them.</summary>
+        public bool LookAtHasAxes;
+        /// <summary>Where the sources are when they are kept in a fixed number of places and a list for the rest; null otherwise.</summary>
+        public SourcePlaces Places;
 
         private static readonly ConstraintNames s_unity = new ConstraintNames
         {
@@ -44,6 +50,11 @@ namespace YanK.PhysicsConverter
             RebakeOffsets = "RebakeOffsetsWhenUnfrozen", Smoothing = "SmoothingFactor",
             Sources = new[] { "Sources." },
             Optional = new[] { "SmoothingFactor" },
+            Places = new SourcePlaces
+            {
+                Count = "Sources.totalLength", CountsAll = true, Place = "Sources.source{0}", More = "Sources.overflowList",
+                Transform = "SourceTransform", Weight = "Weight", PositionOffset = "ParentPositionOffset", RotationOffset = "ParentRotationOffset",
+            },
         };
 
         private static readonly ConstraintNames s_imitated = new ConstraintNames
@@ -58,18 +69,19 @@ namespace YanK.PhysicsConverter
             RebakeOffsets = "rebakeOffsetsWhenUnfrozen", Smoothing = "smoothingFactor",
             Optional = new[] { "lockSettings", "useUnityScaleOffset" },
             OneType = true,
+            LookAtHasAxes = true,
         };
 
-        public static ConstraintNames Of(SystemId system)
+        private static readonly Dictionary<SystemId, ConstraintNames> s_known = new Dictionary<SystemId, ConstraintNames>
         {
-            switch (system)
-            {
-                case SystemId.UnityConstraint: return s_unity;
-                case SystemId.VrcConstraint: return s_vrc;
-                case SystemId.ImitatedConstraint: return s_imitated;
-                default: throw new ArgumentOutOfRangeException(nameof(system));
-            }
-        }
+            { SystemId.UnityConstraint, s_unity }, { SystemId.VrcConstraint, s_vrc }, { SystemId.ImitatedConstraint, s_imitated },
+        };
+
+        public static ConstraintNames Of(SystemId system) =>
+            s_known.TryGetValue(system, out var names) ? names : throw new ArgumentOutOfRangeException(nameof(system));
+
+        /// <summary>The names of a system that is not one of the three above; its adapter adds them when it is made.</summary>
+        public static void Add(SystemId system, ConstraintNames names) => s_known[system] = names;
 
         /// <summary>The fields that only some kinds have, for one of them.</summary>
         public IEnumerable<string> Of(ConstraintKind kind)
@@ -84,8 +96,7 @@ namespace YanK.PhysicsConverter
             {
                 yield return RotationAtRest;
                 if (kind != ConstraintKind.Parent) yield return RotationOffset;
-                // In Unity and VRChat a Look At always turns around all axes.
-                if (kind != ConstraintKind.LookAt || OneType)
+                if (kind != ConstraintKind.LookAt || LookAtHasAxes)
                     foreach (string axis in Switches(RotationAxes)) yield return axis;
             }
             if (kind == ConstraintKind.Scale)
@@ -109,6 +120,30 @@ namespace YanK.PhysicsConverter
             if (kind == ConstraintKind.Aim || kind == ConstraintKind.LookAt) yield return UpObject;
         }
 
-        private string[] Switches(string axes) => OneType ? new[] { axes } : new[] { axes + "X", axes + "Y", axes + "Z" };
+        /// <summary>The fields of a group of axes: one with flags, or three switches.</summary>
+        public string[] Switches(string axes) => OneType ? new[] { axes } : Array.ConvertAll(AxisSuffixes, suffix => axes + suffix);
+    }
+
+    /// <summary>Sources in a fixed number of places, each a struct, with a list for those that don't fit.</summary>
+    public sealed class SourcePlaces
+    {
+        /// <summary>How many sources there are.</summary>
+        public string Count;
+        /// <summary>The count includes the list. If not, it counts the places that are used, and the list has its own length.</summary>
+        public bool CountsAll;
+        public int Size = 16;
+        /// <summary>The path of a place, with {0} for its number from 0.</summary>
+        public string Place;
+        /// <summary>The list for the rest.</summary>
+        public string More;
+        /// <summary>The fields of one source.</summary>
+        public string Transform, Weight, PositionOffset, RotationOffset;
+
+        /// <summary>
+        /// The path of the source with this number. <paramref name="inPlaces"/>: how many are in the places; the list starts after
+        /// them, or after all places when the count includes the list.
+        /// </summary>
+        public string PathOf(int source, int inPlaces) =>
+            source < (CountsAll ? Size : inPlaces) ? string.Format(Place, source) : More + ".Array.data[" + (source - (CountsAll ? Size : inPlaces)) + "]";
     }
 }

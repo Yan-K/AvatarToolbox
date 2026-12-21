@@ -132,7 +132,6 @@ namespace YanK.PhysicsConverter
         /// <summary>What is different about when it runs and what it can follow.</summary>
         private void ReportRunning(SourceItem item, ConstraintSpec model, PlanContext context)
         {
-            context.ReportOnce(new Issue(IssueLevel.Note, "ypcPlayModeOnly", "{0} works in Play Mode only", Id));
             if (!model.Locked && model.Active)
                 context.Report(new Issue(IssueLevel.Warning, "ypcUnlockedImitated", "Not locked: {0} always uses the saved offsets", Id));
 

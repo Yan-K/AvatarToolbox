@@ -127,8 +127,7 @@ namespace YanK.PhysicsConverter
 
         protected override string ReadSpringName(Fields fields, bool simplified)
         {
-            string idle = simplified ? "momentum" : "spring";
-            fields.Inactive(idle, idle + "Curve");
+            InactiveNumbers(fields, simplified ? "momentum" : "spring");
             return simplified ? "spring" : "momentum";
         }
 
@@ -164,7 +163,7 @@ namespace YanK.PhysicsConverter
             main = kind == 0 ? null : polar ? "maxPitch" : "maxAngle";
             yaw = polar ? "maxYaw" : null;
             foreach (string name in new[] { "maxAngle", "maxPitch", "maxYaw" })
-                if (name != main && name != yaw) fields.Inactive(name, name + "Curve");
+                if (name != main && name != yaw) InactiveNumbers(fields, name);
         }
 
         protected override void WriteLimitAngles(Sheet sheet, CurveParam main, CurveParam yaw)
@@ -225,8 +224,6 @@ namespace YanK.PhysicsConverter
                 context.Report(issue);
                 if (!sheet.Set.FollowsAnimation) sheet.Report(IssueLevel.Approximate, "ypcFollowsAnimation", "The bones are animated, and {0} always follows the animation", Feature.None, Id);
             }
-            context.ReportOnce(new Issue(IssueLevel.Note, "ypcPlayModeOnly", "{0} works in Play Mode only", Id));
-
             bool IsFiltered(string permission) => sheet.Set.Mirror.Values.TryGetValue(permission, out var value) && value.Int == 2;
         }
 
@@ -248,7 +245,7 @@ namespace YanK.PhysicsConverter
             return !taken;
         }
 
-        private static IEnumerable<Transform> RootsIn(SourceItem item) => item.Model is ChainSet set ? set.Chains.Select(c => c.Root) : item.System == SystemId.ImitatedPhysics ? new[] { RootOf(item.Component) } : Enumerable.Empty<Transform>();
+        private IEnumerable<Transform> RootsIn(SourceItem item) => item.Model is ChainSet set ? set.Chains.Select(c => c.Root) : item.System == SystemId.ImitatedPhysics ? new[] { RootOf(item.Component) } : Enumerable.Empty<Transform>();
 
         protected override bool Runs(Component component, Transform root, ReadContext context)
         {

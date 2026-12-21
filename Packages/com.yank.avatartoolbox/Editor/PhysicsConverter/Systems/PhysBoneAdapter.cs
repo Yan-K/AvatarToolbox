@@ -5,7 +5,7 @@ using UnityEngine;
 namespace YanK.PhysicsConverter
 {
     /// <summary>The PhysBones of VRChat.</summary>
-    public sealed class PhysBoneAdapter : PhysBoneFamily
+    public sealed class PhysBoneAdapter : PhysBoneRules
     {
         private const string kChain = "VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBone", kCollider = "VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBoneCollider";
         private const int kMostBones = 256;
@@ -38,9 +38,6 @@ namespace YanK.PhysicsConverter
         public override SystemId Id => SystemId.PhysBone;
         public override string DisplayName => "PhysBone";
 
-        protected override CurveAxis SegmentAxis => CurveAxis.BoneIndex;
-        protected override CurveAxis ImmobileAxis => CurveAxis.BoneIndex;
-        protected override FalloffBasis Basis => FalloffBasis.BoneTotal;
         protected override int MostColliders => 32;
 
         protected override IReadOnlyList<MirrorRule> ChainRules { get; } = new[]
@@ -49,19 +46,26 @@ namespace YanK.PhysicsConverter
             new MirrorRule("multiChildType", "multiChildType"),
             new MirrorRule("ignoreOtherPhysBones", "ignoreOtherPhysBones"),
             new MirrorRule("immobileType", "immobileType"),
-            new MirrorRule("immobile", "immobile", "immobileCurve"),
+            new MirrorRule("immobile", "immobile", "immobileCurve", axis: CurveAxis.BoneIndex),
             new MirrorRule("limitType", "limitType"),
-            new MirrorRule("maxAngleX", "maxAngleX", "maxAngleXCurve"),
+            new MirrorRule("maxAngleX", "maxAngleX", "maxAngleXCurve", axis: CurveAxis.BoneIndex),
             // The range of the field ends at 90.
-            new MirrorRule("maxAngleZ", "maxAngleZ", "maxAngleZCurve", write: v => FieldValue.Of(Mathf.Min(v.Float, 90f))),
-            new MirrorRule("maxStretch", "maxStretch", "maxStretchCurve"),
-            new MirrorRule("maxSquish", "maxSquish", "maxSquishCurve"),
+            new MirrorRule("maxAngleZ", "maxAngleZ", "maxAngleZCurve", write: v => FieldValue.Of(Mathf.Min(v.Float, 90f)), axis: CurveAxis.BoneIndex),
+            new MirrorRule("maxStretch", "maxStretch", "maxStretchCurve", axis: CurveAxis.BoneIndex),
+            new MirrorRule("maxSquish", "maxSquish", "maxSquishCurve", axis: CurveAxis.BoneIndex),
             new MirrorRule("radius", "radius", "radiusCurve", true),
             new MirrorRule("allowCollision", "allowCollision"),
             new MirrorRule("allowGrabbing", "allowGrabbing"),
             new MirrorRule("allowPosing", "allowPosing"),
             new MirrorRule("grabMovement", "grabMovement"),
             new MirrorRule("snapToHand", "snapToHand"),
+            new MirrorRule("version", "version", group: ForceGroup),
+            new MirrorRule("integrationType", "integrationType", group: ForceGroup),
+            new MirrorRule("pull", "pull", "pullCurve", axis: CurveAxis.BoneIndex, group: ForceGroup),
+            new MirrorRule("spring", "spring", "springCurve", axis: CurveAxis.BoneIndex, group: ForceGroup),
+            new MirrorRule("stiffness", "stiffness", "stiffnessCurve", axis: CurveAxis.BoneIndex, group: ForceGroup),
+            new MirrorRule("gravity", "gravity", "gravityCurve", axis: CurveAxis.BoneIndex, group: ForceGroup),
+            new MirrorRule("gravityFalloff", "gravityFalloff", "gravityFalloffCurve", axis: CurveAxis.BoneIndex, group: ForceGroup),
         };
 
         protected override IReadOnlyList<MirrorRule> ColliderRules { get; } = new[]
@@ -77,80 +81,19 @@ namespace YanK.PhysicsConverter
 
         #region Forces
 
-        public override PhysBoneMotion MotionOf(PhysBoneForce force, bool simplified, bool old, float length)
-        {
-            float stiffness = simplified ? 0f : old ? force.Stiffness / (1f + force.Stiffness) : force.Stiffness;
-            // In Simplified mode spring is the share of the speed that is kept, whatever the pull is.
-            float kept = simplified ? Mathf.Min(0.99f * force.Spring, 1f) : (1f - stiffness) * force.Spring * (1f - force.Pull);
-            float pulled = simplified ? (1f - kept) * force.Pull : (1f - stiffness) * force.Pull;
-            var response = Response.FromVelocityForm(kept, pulled);
-
-            var motion = new PhysBoneMotion { Return = response.Return, Keep = response.Keep, Hold = pulled < 1f ? Mathf.Clamp01(stiffness / (1f - pulled)) : 0f };
-            if (force.Gravity == 0f) return motion;
-            if (old)
-            {
-                float moved = MovementOf(force.Gravity);
-                motion.Gravity = moved / force.Pull;
-                motion.Falloff = force.Falloff;
-                motion.Acceleration = 3600f * moved * length * (simplified ? 1f - kept : 1f - stiffness) / Mathf.Max(1f - response.Return, 1e-4f);
-            }
-            else
-            {
-                motion.Gravity = TangentOf(force.Gravity);
-                motion.Falloff = FalloffOf(force.Gravity, force.Falloff);
-                motion.Return = ChainFit.FromFixedLength(pulled, motion.Gravity, motion.Falloff);
-                motion.Acceleration = AccelerationOf(motion.Gravity, motion.Return, length);
-            }
-            return motion;
-        }
-
-        public override PhysBoneForce ForceOf(PhysBoneMotion motion)
-        {
-            float ret = ChainFit.ToFixedLength(motion.Return, motion.Gravity, motion.Falloff), stiffness = motion.Hold * (1f - ret), left = 1f - ret - stiffness;
-            var force = new PhysBoneForce
-            {
-                Stiffness = stiffness,
-                Pull = stiffness < 1f ? ret / (1f - stiffness) : 0f,
-                // Stiffness takes speed away as well.
-                Spring = left > 1e-6f ? motion.Keep * (1f - ret) / left : 0f,
-            };
-            SetGravity(ref force, motion);
-            return force;
-        }
-
         protected override string ReadSpringName(Fields fields, bool simplified) => "spring";
         protected override IReadOnlyList<string> SpringNames { get; } = new[] { "spring" };
-        protected override float MostSpring => 1f;
-
-        protected override SourceStep StepOf(bool simplified, bool old, IEnumerable<PhysBoneForce> forces)
-        {
-            var step = old ? SourceStep.Force : SourceStep.FixedLength;
-            if (simplified) step |= SourceStep.RawMotion;
-            // What falloff does there while the chain moves is not known.
-            if (simplified && old && forces.Any(f => f.Gravity != 0f && f.Falloff != 0f)) step |= SourceStep.Unknown;
-            return step;
-        }
 
         #endregion
 
         #region Limits
 
-        protected override Quaternion LimitBase(Vector3 direction) => Shapes.Turn(Vector3.up, direction);
-        protected override Quaternion FromLimitRotation(Vector3 degrees) => Shapes.FromZyx(degrees);
-
-        protected override Vector3 ToLimitRotation(Quaternion rotation, bool cone)
-        {
-            if (!cone) return Shapes.ToZyx(rotation);
-            var middle = rotation * Vector3.up;
-            return new Vector3(Mathf.Asin(Mathf.Clamp(middle.z, -1f, 1f)), 0f, Mathf.Atan2(-middle.x, middle.y)) * Mathf.Rad2Deg;
-        }
-
         protected override void ReadLimitNames(Fields fields, int kind, out string main, out string yaw)
         {
             main = kind != 0 ? "maxAngleX" : null;
             yaw = kind == (int)LimitShape.Polar ? "maxAngleZ" : null;
-            if (main == null) fields.Inactive("maxAngleX", "maxAngleXCurve");
-            if (yaw == null) fields.Inactive("maxAngleZ", "maxAngleZCurve");
+            if (main == null) InactiveNumbers(fields, "maxAngleX");
+            if (yaw == null) InactiveNumbers(fields, "maxAngleZ");
         }
 
         protected override float MostYaw(AngleLimit limit) => Mathf.Min(base.MostYaw(limit), 90f);
@@ -257,14 +200,6 @@ namespace YanK.PhysicsConverter
         protected override string SpheresOnlyName => "bonesAsSpheres";
         protected override Quaternion ReadRotation(Fields fields) => fields.Rotation("rotation", Feature.None);
         protected override FieldValue RotationField(Quaternion rotation) => FieldValue.Of(rotation);
-
-        protected override void Measure(Transform bone, Quaternion rotation, ColliderShape shape, out Vector3 axis, out float along, out float around)
-        {
-            axis = bone.rotation * rotation * Vector3.up;
-            along = around = Shapes.MaxScale(bone);
-        }
-
-        protected override Quaternion Aim(Transform bone, ColliderShape shape, Vector3 axis) => Quaternion.Inverse(bone.rotation) * Shapes.Turn(Vector3.up, axis);
 
         protected override GlobalCollision ReadGlobal(Fields fields, FeatureLog log)
         {

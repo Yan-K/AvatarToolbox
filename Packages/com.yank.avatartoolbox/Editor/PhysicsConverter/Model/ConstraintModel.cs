@@ -15,7 +15,7 @@ namespace YanK.PhysicsConverter
     {
         /// <summary>Can be null, and keeps its place in the list then.</summary>
         public Transform Transform;
-        /// <summary>As Unity and VRChat mean it: positions are not normalized when all weights together are below 1.</summary>
+        /// <summary>As Unity and VRChat mean it: positions are not normalized when there is a single source and its weight is below 1.</summary>
         public float Weight = 1f;
         /// <summary>Parent only. In the direction of the turned source, without its scale: world meters, or the local units of the target's parent when solved in local space.</summary>
         public Vector3 PositionOffset;

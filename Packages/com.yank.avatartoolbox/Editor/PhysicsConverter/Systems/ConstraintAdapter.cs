@@ -16,11 +16,13 @@ namespace YanK.PhysicsConverter
 
         protected readonly ConstraintNames Names;
 
-        protected ConstraintAdapter(SystemId id, string displayName, int maxPerTarget)
+        /// <param name="names">For a system other than Unity, VRChat and ImitatedConstraint; null for those.</param>
+        protected ConstraintAdapter(SystemId id, string displayName, int maxPerTarget, ConstraintNames names = null)
         {
             Id = id;
             DisplayName = displayName;
             MaxPerTarget = maxPerTarget;
+            if (names != null) ConstraintNames.Add(id, names);
             Names = ConstraintNames.Of(id);
         }
 
@@ -99,7 +101,7 @@ namespace YanK.PhysicsConverter
             if (ConstraintMath.Turns(own))
             {
                 model.RotationAtRest = fields.Vector(Names.RotationAtRest, Feature.None);
-                model.RotationAxes = own == ConstraintKind.LookAt && !Names.OneType ? Axes.All : ReadAxes(Names.RotationAxes, fields);
+                model.RotationAxes = own == ConstraintKind.LookAt && !Names.LookAtHasAxes ? Axes.All : ReadAxes(Names.RotationAxes, fields);
                 if (own != ConstraintKind.Parent) model.RotationOffset = fields.Vector(Names.RotationOffset, Feature.None);
             }
             if (own == ConstraintKind.Scale)
@@ -126,9 +128,10 @@ namespace YanK.PhysicsConverter
         private Axes ReadAxes(string name, Fields fields)
         {
             if (Names.OneType) return (Axes)fields.Int(name, Feature.None) & Axes.All;
-            return (fields.Bool(name + "X", Feature.None) ? Axes.X : Axes.None)
-                | (fields.Bool(name + "Y", Feature.None) ? Axes.Y : Axes.None)
-                | (fields.Bool(name + "Z", Feature.None) ? Axes.Z : Axes.None);
+            var switches = Names.Switches(name);
+            return (fields.Bool(switches[0], Feature.None) ? Axes.X : Axes.None)
+                | (fields.Bool(switches[1], Feature.None) ? Axes.Y : Axes.None)
+                | (fields.Bool(switches[2], Feature.None) ? Axes.Z : Axes.None);
         }
 
         protected static float ReadWeight(string path, Fields fields, ReadContext context)
@@ -139,6 +142,35 @@ namespace YanK.PhysicsConverter
             issue.Fields.Add(path);
             context.Report(issue);
             return 0f;
+        }
+
+        /// <summary>The sources from <see cref="ConstraintNames.Places"/>.</summary>
+        protected void ReadPlaces(ConstraintSpec model, Fields fields, ReadContext context)
+        {
+            var places = Names.Places;
+            int count = Mathf.Max(0, fields.Int(places.Count, Feature.None)), inPlaces = Mathf.Min(count, places.Size), known;
+            if (places.CountsAll)
+            {
+                known = Mathf.Min(count, places.Size + fields.Size(places.More));
+                if (known < count) context.Report(new Issue(IssueLevel.Warning, "ypcSourceLists", "The source lists have different lengths"));
+            }
+            else known = inPlaces + fields.Size(places.More);
+
+            for (int i = 0; i < known; i++)
+            {
+                string path = places.PathOf(i, inPlaces);
+                var source = new SourceSpec
+                {
+                    Transform = fields.Reference<Transform>(path + "." + places.Transform, Feature.None),
+                    Weight = ReadWeight(path + "." + places.Weight, fields, context),
+                };
+                if (model.Kind == ConstraintKind.Parent)
+                {
+                    source.PositionOffset = fields.Vector(path + "." + places.PositionOffset, Feature.None);
+                    source.RotationOffset = fields.Vector(path + "." + places.RotationOffset, Feature.None);
+                }
+                model.Sources.Add(source);
+            }
         }
 
         // ── Writing ──
@@ -180,7 +212,7 @@ namespace YanK.PhysicsConverter
             }
             if (all || spec.Kind == ConstraintKind.Position) writer.SetPose(Names.PositionOffset, spec.PositionOffset);
             if (all || ConstraintMath.Turns(spec.Kind)) writer.SetPose(Names.RotationAtRest, spec.RotationAtRest);
-            if (all || ConstraintMath.Turns(spec.Kind) && !look) WriteAxes(Names.RotationAxes, spec.RotationAxes, writer);
+            if (all || ConstraintMath.Turns(spec.Kind) && (!look || Names.LookAtHasAxes)) WriteAxes(Names.RotationAxes, spec.RotationAxes, writer);
             if (all || ConstraintMath.Turns(spec.Kind) && spec.Kind != ConstraintKind.Parent) writer.SetPose(Names.RotationOffset, spec.RotationOffset);
             if (all || spec.Kind == ConstraintKind.Scale)
             {
@@ -210,9 +242,28 @@ namespace YanK.PhysicsConverter
                 writer.Set(name, FieldValue.OfEnum((int)axes));
                 return;
             }
-            writer.Set(name + "X", FieldValue.Of((axes & Axes.X) != 0));
-            writer.Set(name + "Y", FieldValue.Of((axes & Axes.Y) != 0));
-            writer.Set(name + "Z", FieldValue.Of((axes & Axes.Z) != 0));
+            var switches = Names.Switches(name);
+            writer.Set(switches[0], FieldValue.Of((axes & Axes.X) != 0));
+            writer.Set(switches[1], FieldValue.Of((axes & Axes.Y) != 0));
+            writer.Set(switches[2], FieldValue.Of((axes & Axes.Z) != 0));
+        }
+
+        /// <summary>The sources into <see cref="ConstraintNames.Places"/>.</summary>
+        protected void WritePlaces(ConstraintSpec spec, Writer writer)
+        {
+            var places = Names.Places;
+            int count = spec.Sources.Count, inPlaces = Mathf.Min(count, places.Size);
+            if (!places.CountsAll) writer.Set(places.More, FieldValue.Size(count - inPlaces));
+            else if (count > places.Size) writer.Set(places.More, FieldValue.Size(count - places.Size));
+            for (int i = 0; i < count; i++)
+            {
+                string path = places.PathOf(i, inPlaces);
+                writer.Set(path + "." + places.Transform, spec.Sources[i].Transform);
+                writer.Set(path + "." + places.Weight, FieldValue.Of(spec.Sources[i].Weight));
+                writer.SetPose(path + "." + places.PositionOffset, spec.Sources[i].PositionOffset);
+                writer.SetPose(path + "." + places.RotationOffset, spec.Sources[i].RotationOffset);
+            }
+            writer.Set(places.Count, FieldValue.Of(places.CountsAll ? count : inPlaces));
         }
 
         /// <summary>Writes the fields of one new component.</summary>

@@ -26,6 +26,8 @@ namespace YanK.PhysicsConverter
         protected virtual bool AddsInteraction(SystemId source, ConvertOptions options) => false;
         /// <summary>The bones with several children where the result does not move as the source does.</summary>
         protected virtual IEnumerable<Transform> ForksThatDiffer(Chain chain, ForkMode fork) => fork == ForkMode.Shift ? Forks(chain) : Enumerable.Empty<Transform>();
+        /// <summary>Groups of <see cref="ChainRules"/> that are copied from this source as well, such as all forces together.</summary>
+        protected virtual ICollection<string> CopiedGroups(ChainSet set) => null;
 
         #endregion
 
@@ -34,6 +36,7 @@ namespace YanK.PhysicsConverter
         {
             private readonly HashSet<string> _copied;
             private readonly int _deepest;
+            private readonly PhysBoneNames _names;
 
             public readonly ChainSet Set;
             public readonly Chain Chain;
@@ -41,8 +44,9 @@ namespace YanK.PhysicsConverter
             public readonly ObjectRef Component;
             public readonly IReadOnlyList<BoneSample> Segments;
 
-            public Sheet(ChainSet set, Chain chain, PlanContext context, ObjectRef component, HashSet<string> copied)
+            public Sheet(ChainSet set, Chain chain, PlanContext context, ObjectRef component, HashSet<string> copied, PhysBoneNames names)
             {
+                _names = names;
                 Set = set;
                 Chain = chain;
                 Context = context;
@@ -57,17 +61,29 @@ namespace YanK.PhysicsConverter
             public bool Collides => Chain.Bones.Exists(b => b.Radius > 0f);
             public bool InUse(Feature feature) => Set.Used.InUse.ContainsKey(feature);
 
-            /// <summary>Does nothing when the source has given the field already. <paramref name="key"/>: the family's name of it, if that is another.</summary>
-            public void Write(string path, FieldValue value, bool optional = false, string key = null)
+            /// <summary>
+            /// Does nothing when the source has given the field already, or when the system has no such field. <paramref name="name"/>:
+            /// the name of PhysBone, or one of the system's own; <paramref name="key"/>: the family's name of it, if that is another.
+            /// </summary>
+            public void Write(string name, FieldValue value, bool optional = false, string key = null)
             {
-                if (!_copied.Contains(key ?? path)) Context.Ops.Set(Component, path, value, optional);
+                string path = _names.Path(name);
+                if (path != null && !_copied.Contains(key ?? name)) Context.Ops.Set(Component, path, value, optional);
             }
 
-            public void Write(string name, CurveParam param, string key = null)
+            public void Write(string name, CurveParam param, string key = null) => Write(_names.Curve(name), param, key ?? name);
+
+            /// <summary>A number with its curve; a curve that a switch turns on is switched on when there is one.</summary>
+            public void Write(CurveSlot slot, CurveParam param, string key)
             {
-                Write(name, FieldValue.Of(param.Value), key: key ?? name);
-                Write(name + CurveSuffix, FieldValue.Of(param.Curve), key: key ?? name);
+                if (_copied.Contains(key)) return;
+                if (slot.Value != null) Context.Ops.Set(Component, slot.Value, FieldValue.Of(param.Value));
+                Context.Ops.Set(Component, slot.Curve, param.Curve != null ? FieldValue.Of(param.Curve) : _names.NoCurve);
+                if (slot.Use != null) Context.Ops.Set(Component, slot.Use, FieldValue.Of(param.Curve != null));
             }
+
+            /// <summary>A choice of 0 (off), 1 (on) and 2 (only for some), as the system keeps it.</summary>
+            public void WriteChoice(string name, int choice) => Write(name, _names.Choice(name, choice));
 
             /// <summary>The values of the bones as a field and a curve. <paramref name="scale"/>: see <see cref="Curves.For"/>.</summary>
             public CurveParam Take(ParamId id, CurveAxis axis, Func<BoneSample, float> value, float scale = float.NaN)
@@ -141,7 +157,8 @@ namespace YanK.PhysicsConverter
             var component = context.Ops.AddComponent(ObjectRef.To(set.Host), context.TypeOf(ChainType.FullName));
             context.Chains(component, new[] { chain });
             context.Ops.SetEnabled(component, set.Enabled);
-            var sheet = new Sheet(set, chain, context, component, Mirror.Copy(set.Mirror, Mirror.PhysBone, ChainRules, component, context.Ops));
+            var copied = Mirror.Copy(set.Mirror, Mirror.PhysBone, ChainRules, component, context.Ops, ChainNames.NoCurve, CopiedGroups(set));
+            var sheet = new Sheet(set, chain, context, component, copied, ChainNames);
 
             sheet.Write("version", FieldValue.OfEnum(1));
             sheet.Write("integrationType", FieldValue.OfEnum(1));
@@ -222,7 +239,8 @@ namespace YanK.PhysicsConverter
 
             sheet.Write("pull", sheet.Take(ParamId.Return, SegmentAxis, b => used[b].Pull));
             var spring = sheet.Take(ParamId.Keep, SegmentAxis, b => used[b].Spring);
-            foreach (string name in SpringNames) sheet.Write(name, spring);
+            // All of them are the family's spring, also when copied as one.
+            foreach (string name in SpringNames) sheet.Write(name, spring, "spring");
             sheet.Write("stiffness", sheet.Take(ParamId.Stiffness, SegmentAxis, b => used[b].Stiffness));
             sheet.Write("gravity", sheet.Take(ParamId.Gravity, SegmentAxis, b => used[b].Gravity));
             sheet.Write("gravityFalloff", sheet.Take(ParamId.GravityFalloff, SegmentAxis, b => used[b].Falloff));
@@ -317,8 +335,7 @@ namespace YanK.PhysicsConverter
             {
                 sheet.Write("limitType", FieldValue.OfEnum(0));
                 WriteLimitAngles(sheet, new CurveParam { Value = 45f }, new CurveParam { Value = 45f });
-                sheet.Write("limitRotation", FieldValue.Of(Vector3.zero));
-                foreach (string axis in kAxes) sheet.Write("limitRotation" + axis + CurveSuffix, FieldValue.Of((AnimationCurve)null));
+                WriteLimitRotation(sheet, new[] { new CurveParam(), new CurveParam(), new CurveParam() });
                 return;
             }
 
@@ -362,15 +379,26 @@ namespace YanK.PhysicsConverter
                 rotations.Add(bone, degrees);
             }
 
-            var most = Vector3.zero;
+            var angles = new CurveParam[3];
             for (int i = 0; i < 3; i++)
             {
                 int axis = i;
-                var param = sheet.TakeDegrees(SegmentAxis, b => rotations[b][axis]);
-                most[i] = param.Value;
-                sheet.Write("limitRotation" + kAxes[i] + CurveSuffix, FieldValue.Of(param.Curve));
+                angles[i] = sheet.TakeDegrees(SegmentAxis, b => rotations[b][axis]);
             }
-            sheet.Write("limitRotation", FieldValue.Of(most));
+            WriteLimitRotation(sheet, angles);
+        }
+
+        /// <summary>The angles about X, Y and Z that turn a limit.</summary>
+        private void WriteLimitRotation(Sheet sheet, CurveParam[] angles)
+        {
+            string vector = ChainNames.LimitRotation;
+            for (int i = 0; i < 3; i++)
+            {
+                var slot = ChainNames.LimitAngle(i);
+                if (vector == null) sheet.Write(slot, angles[i], ChainNames.LimitAngles[i]);
+                else sheet.Write(slot.Curve, FieldValue.Of(angles[i].Curve));
+            }
+            if (vector != null) sheet.Write(vector, FieldValue.Of(new Vector3(angles[0].Value, angles[1].Value, angles[2].Value)));
         }
 
         #endregion
@@ -396,7 +424,7 @@ namespace YanK.PhysicsConverter
 
             var collision = sheet.Set.GlobalCollision;
             bool added = AddsInteraction(sheet.Set.System, sheet.Context.Options);
-            sheet.Write("allowCollision", FieldValue.OfEnum(added ? 1 : collision == null ? 0 : collision.Filtered ? 2 : 1));
+            sheet.WriteChoice("allowCollision", added ? 1 : collision == null ? 0 : collision.Filtered ? 2 : 1);
             WriteFilter(sheet, collision);
 
             var colliders = new List<FieldValue>();
@@ -406,7 +434,7 @@ namespace YanK.PhysicsConverter
                     foreach (var made in sheet.Context.Colliders(collider)) colliders.Add(FieldValue.Of(made));
                 sheet.Context.Handled(Feature.Colliders);
             }
-            sheet.Context.Ops.SetArray(sheet.Component, "colliders", colliders);
+            sheet.Context.Ops.SetArray(sheet.Component, ChainNames.Path("colliders"), colliders);
             if (colliders.Count > MostColliders) sheet.Report(IssueLevel.Warning, "ypcTooManyColliders", "Only the first 32 colliders work", Feature.None);
         }
 
@@ -417,8 +445,8 @@ namespace YanK.PhysicsConverter
             // Without a radius nothing can be grabbed.
             bool grabs = !sheet.IsFamily && sheet.InUse(Feature.Grab) && sheet.Collides;
             if (grabs) sheet.Context.Handled(Feature.Grab);
-            sheet.Write("allowGrabbing", FieldValue.OfEnum(added || grabs ? 1 : 0));
-            sheet.Write("allowPosing", FieldValue.OfEnum(added ? 1 : 0));
+            sheet.WriteChoice("allowGrabbing", added || grabs ? 1 : 0);
+            sheet.WriteChoice("allowPosing", added ? 1 : 0);
             sheet.Write("snapToHand", FieldValue.Of(false), true);
             sheet.Write("grabMovement", FieldValue.Of(0.5f));
         }
@@ -427,12 +455,12 @@ namespace YanK.PhysicsConverter
         {
             if (chains.Component.NewId == 0)
             {
-                foreach (var helper in helpers) context.Ops.Set(chains.Component, context.Ops.Append(chains.Component, "ignoreTransforms").At(), FieldValue.Of(helper.AsTransform));
+                foreach (var helper in helpers) context.Ops.Set(chains.Component, context.Ops.Append(chains.Component, ChainNames.Path("ignoreTransforms")).At(), FieldValue.Of(helper.AsTransform));
                 return;
             }
             var excluded = chains.Model.Exclusions.Concat(chains.Model.ImpliedExclusions).Distinct()
                 .Where(t => chains.Chains.Any(c => t != c.Root && t.IsChildOf(c.Root))).Select(ObjectRef.To);
-            context.Ops.SetArray(chains.Component, "ignoreTransforms", excluded.Concat(helpers.Select(h => h.AsTransform)).Select(FieldValue.Of).ToList());
+            context.Ops.SetArray(chains.Component, ChainNames.Path("ignoreTransforms"), excluded.Concat(helpers.Select(h => h.AsTransform)).Select(FieldValue.Of).ToList());
         }
 
         #endregion

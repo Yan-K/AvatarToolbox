@@ -37,9 +37,9 @@ namespace YanK.PhysicsConverter
             var spec = new ColliderSpec { System = Id, Source = collider, Enabled = ((Behaviour)collider).enabled, Mirror = new Mirror(Mirror.PhysBone) };
             using (var fields = context.Open(collider, spec.Used))
             {
-                var root = fields.Reference<Transform>("rootTransform", Feature.None);
+                var root = fields.Reference<Transform>(ColliderNames.Path("rootTransform"), Feature.None);
                 spec.Bone = root ? root : collider.transform;
-                spec.Shape = (ColliderShape)fields.Int("shapeType", Feature.None);
+                spec.Shape = (ColliderShape)fields.Int(ColliderNames.Path("shapeType"), Feature.None);
                 ReadShape(fields, spec);
                 spec.SpheresOnly = fields.Bool(SpheresOnlyName, Feature.ColliderSpheresOnly, false);
                 spec.Global = ReadGlobal(fields, spec.Used);
@@ -52,22 +52,22 @@ namespace YanK.PhysicsConverter
 
         private void ReadShape(Fields fields, ColliderSpec spec)
         {
-            spec.A = spec.B = spec.Bone.TransformPoint(fields.Vector("position", Feature.None));
+            spec.A = spec.B = spec.Bone.TransformPoint(fields.Vector(ColliderNames.Path("position"), Feature.None));
             var rotation = Quaternion.identity;
-            if (spec.Shape == ColliderShape.Sphere) fields.Inactive("height", "rotation");
+            if (spec.Shape == ColliderShape.Sphere) fields.Inactive(ColliderNames.Path("height"), ColliderNames.Path("rotation"));
             else rotation = ReadRotation(fields);
             Measure(spec.Bone, rotation, spec.Shape, out var axis, out float along, out float around);
 
             if (spec.Shape == ColliderShape.Plane)
             {
-                fields.Inactive("radius", "height", "insideBounds");
+                fields.Inactive(ColliderNames.Path("radius"), ColliderNames.Path("height"), ColliderNames.Path("insideBounds"));
                 spec.Normal = axis;
                 return;
             }
-            spec.Inside = fields.Bool("insideBounds", Feature.ColliderInside, false);
-            spec.RadiusA = spec.RadiusB = Mathf.Max(fields.Float("radius", Feature.None), 0f) * around;
+            spec.Inside = fields.Bool(ColliderNames.Path("insideBounds"), Feature.ColliderInside, false);
+            spec.RadiusA = spec.RadiusB = Mathf.Max(fields.Float(ColliderNames.Path("radius"), Feature.None), 0f) * around;
             if (spec.Shape != ColliderShape.Capsule) return;
-            Shapes.Ends(spec.A, axis, fields.Float("height", Feature.None) * along, spec.RadiusA, spec.RadiusB, out spec.A, out spec.B);
+            Shapes.Ends(spec.A, axis, fields.Float(ColliderNames.Path("height"), Feature.None) * along, spec.RadiusA, spec.RadiusB, out spec.A, out spec.B);
             if (spec.A == spec.B) spec.Shape = ColliderShape.Sphere;
         }
 
@@ -112,8 +112,8 @@ namespace YanK.PhysicsConverter
             var ops = context.Ops;
             var component = ops.AddComponent(ObjectRef.To(bone.gameObject), context.TypeOf(ColliderType.FullName));
             ops.SetEnabled(component, collider.Enabled);
-            var copied = Mirror.Copy(collider.Mirror, Mirror.PhysBone, ColliderRules, component, ops);
-            ops.Set(component, "rootTransform", FieldValue.Of(ObjectRef.To(bone)));
+            var copied = Mirror.Copy(collider.Mirror, Mirror.PhysBone, ColliderRules, component, ops, ColliderNames.NoCurve);
+            ops.Set(component, ColliderNames.Path("rootTransform"), FieldValue.Of(ObjectRef.To(bone)));
             Write("shapeType", FieldValue.OfEnum((int)shape));
             Write("position", FieldValue.Of(position));
             Write("rotation", RotationField(rotation));
@@ -126,9 +126,11 @@ namespace YanK.PhysicsConverter
             context.Handled(Feature.ColliderInside, Feature.ColliderSpheresOnly);
             return new[] { component };
 
-            void Write(string path, FieldValue value)
+            // By the name of PhysBone, which is also the key in the table.
+            void Write(string name, FieldValue value)
             {
-                if (!copied.Contains(path)) ops.Set(component, path, value);
+                string path = ColliderNames.Path(name);
+                if (path != null && !copied.Contains(name)) ops.Set(component, path, value);
             }
         }
 
