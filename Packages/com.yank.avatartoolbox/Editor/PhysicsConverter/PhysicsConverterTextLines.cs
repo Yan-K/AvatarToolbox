@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using UnityEngine;
 
 namespace YanK.PhysicsConverter
 {
@@ -20,6 +21,8 @@ namespace YanK.PhysicsConverter
         public string Name;
         /// <summary>Shown in front of the text.</summary>
         public UnityEngine.Object Thing;
+        /// <summary>Of an item of the report, the objects above it, as in the window's list.</summary>
+        public string Path;
         /// <summary>It belongs to the item above it.</summary>
         public bool IsInside;
         /// <summary>What the line is about, to be selected.</summary>
@@ -93,6 +96,54 @@ namespace YanK.PhysicsConverter
                 case IssueLevel.Error: return ListMark.Error;
                 default: return ListMark.Note;
             }
+        }
+    }
+
+    /// <summary>Where the object of an item is, to tell items of the same name apart.</summary>
+    public static class SourcePaths
+    {
+        /// <summary>An element of a component that has several stands for a chain of its own, and is known by its first bone.</summary>
+        public static UnityEngine.Object ShownOf(SourceItem item)
+        {
+            if (item.Element >= 0 && item.Model is ChainSet chains && chains.Chains.Count > 0 && chains.Chains[0].Root) return chains.Chains[0].Root;
+            return item.Component;
+        }
+
+        /// <summary>The objects between the source's root and the item's object, without either.</summary>
+        public static string ParentOf(SourceItem item) => ParentOf(ShownOf(item) is Component shown && shown ? shown.transform : null, item.Root);
+
+        public static string ParentOf(Transform shown, SourceRoot root)
+        {
+            var top = root != null && root.Root ? root.Root.transform : null;
+            if (!top || !shown || shown == top || !shown.IsChildOf(top)) return string.Empty;
+            var parent = shown.parent;
+            return parent == top ? string.Empty : Of(parent, top);
+        }
+
+        /// <summary>From the source's root down to the item's object.</summary>
+        public static string FullOf(SourceItem item)
+        {
+            if (!(ShownOf(item) is Component shown) || !shown) return null;
+            var top = item.Root?.Root ? item.Root.Root.transform : null;
+            return top && shown.transform.IsChildOf(top) ? Of(shown.transform, top.parent) : shown.name;
+        }
+
+        /// <summary>Where a source is, to tell it from others of the same name: its file, or the objects above it.</summary>
+        public static string WhereIs(SourceRoot root)
+        {
+            if (root == null || !root.Root) return string.Empty;
+            if (root.Kind == SourceKind.PrefabAsset) return root.AssetPath;
+            var parent = root.Root.transform.parent;
+            return parent ? Of(parent, null) : string.Empty;
+        }
+
+        /// <summary>The names from below <paramref name="above"/> down to <paramref name="t"/>; from the top when it is null.</summary>
+        public static string Of(Transform t, Transform above)
+        {
+            var names = new List<string>();
+            for (; t && t != above; t = t.parent) names.Add(t.name);
+            names.Reverse();
+            return string.Join("/", names);
         }
     }
 

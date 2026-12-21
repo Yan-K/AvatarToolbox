@@ -70,115 +70,192 @@
     flex-basis: auto;
 }
 
-/* ── The target ── */
+/* ── The page: what was found, and beside or below it what it becomes ── */
 
-/* The box for all stands above those of the rows. */
-.ypc-bar {
-    flex-shrink: 0;
-    padding: 0 8px 4px 10px;
-}
-
-/* Before a target is picked: all of them, two, three or four in a line. */
-.ypc-choose > .yk-title {
-    height: 24px;
-    padding-left: 2px;
-}
-
-.ypc-options {
-    flex-direction: row;
-    flex-wrap: wrap;
-    margin: 0 -2px;
-}
-
-.ypc-option {
-    width: 50%;
-    padding: 2px;
-}
-
-.ypc-columns .ypc-option {
-    width: 33.3%;
-}
-
-.ypc-wide .ypc-option {
-    width: 25%;
-}
-
-.ypc-option > .yk-button {
-    flex-grow: 1;
-    flex-direction: column;
-    height: auto;
-    min-height: 34px;
-    padding: 3px 6px;
-}
-
-.ypc-option > .yk-button > .yk-button__text {
-    white-space: normal;
-    -unity-text-align: middle-center;
-    -unity-font-style: bold;
-}
-
-.ypc-option__note {
-    margin: 1px 0 0 0;
-    padding: 0;
-    white-space: normal;
-    -unity-text-align: middle-center;
-    font-size: 10px;
-}
-
-/* Picked: one large button with its menu. */
-.yk-line.ypc-picked {
-    height: 30px;
-}
-
-.yk-line > .ypc-to {
-    flex-shrink: 0;
-    margin: 0 2px 0 6px;
-    padding: 0;
-    -unity-font-style: bold;
-}
-
-.yk-line > .yk-button.ypc-target {
+.ypc-panes {
     flex-grow: 1;
     flex-shrink: 1;
-    min-width: 0;
-    height: 26px;
+    flex-basis: 0;
+    min-height: 0;
 }
 
-.ypc-target > .yk-button__text {
+.ypc-side .ypc-panes {
+    flex-direction: row;
+}
+
+.ypc-left {
     flex-grow: 1;
-    -unity-text-align: middle-left;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    min-height: 0;
+}
+
+/* Select All, its box where those of the sources are. */
+.yk-line.ypc-head {
+    height: 24px;
+    margin: 0;
+    padding: 0 18px 0 6px;
+}
+
+.ypc-head__count {
+    font-size: 11px;
+    opacity: 0.6;
+}
+
+/* As in Material Converter: a title, then one system in a line. */
+.ypc-right {
+    flex-shrink: 0;
+    border-top-width: 1px;
+    border-top-color: var(--yk-border);
+    background-color: rgba(0, 0, 0, 0.09);
+}
+
+.yk-light .ypc-right {
+    background-color: rgba(255, 255, 255, 0.18);
+}
+
+.ypc-side .ypc-right {
+    width: 240px;
+    border-top-width: 0;
+    border-left-width: 1px;
+    border-left-color: var(--yk-border);
+}
+
+.ypc-title {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    height: 32px;
+    padding: 0 10px;
+}
+
+.ypc-title__text {
+    flex-grow: 1;
+    flex-shrink: 1;
+    margin: 0;
+    padding: 0;
+    font-size: 15px;
     -unity-font-style: bold;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Below the list its height is set to what is in it. */
+.ypc-right__body {
+    flex-grow: 0;
+    flex-shrink: 0;
+}
+
+.ypc-side .ypc-right__body {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-height: 0;
+}
+
+.ypc-targets {
+    flex-shrink: 0;
+}
+
+.ypc-to {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    height: 24px;
+    padding: 0 10px;
     font-size: 13px;
 }
 
-.yk-button.ypc-target--problem {
-    color: rgb(240, 196, 90);
+.ypc-to:hover {
+    background-color: rgba(128, 128, 128, 0.13);
 }
 
-.yk-light .yk-button.ypc-target--problem {
-    color: rgb(140, 98, 0);
+.ypc-to__name {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-/* What there is to say about the target and the sources: a mark and a few words each. */
-.ypc-notices {
-    flex-direction: row;
+.ypc-to__note {
+    flex-shrink: 0;
+    margin: 0 0 0 6px;
+    padding: 0;
+    font-size: 11px;
+}
+
+/* A whole sentence goes below the name. */
+.ypc-to--long {
     flex-wrap: wrap;
-    padding: 2px 0 0 2px;
+    height: auto;
+    min-height: 24px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+}
+
+.ypc-to--long > .ypc-to__name {
+    flex-basis: auto;
+    width: 100%;
+}
+
+.ypc-to--long > .ypc-to__note {
+    flex-shrink: 1;
+    width: 100%;
+    margin: 2px 0 0 0;
+    white-space: normal;
+}
+
+.ypc-to--on,
+.ypc-to--on:hover {
+    background-color: var(--yk-accent);
+    color: rgb(255, 255, 255);
+    -unity-font-style: bold;
+}
+
+.ypc-to--on > .ypc-to__note {
+    -unity-font-style: normal;
+}
+
+.ypc-to--gone {
+    opacity: 0.45;
+}
+
+.ypc-to--on.ypc-to--gone {
+    opacity: 0.8;
+}
+
+/* What there is to say about the target and the sources: a mark and a few words each, one below the other. */
+.ypc-notices {
+    flex-shrink: 0;
+    align-items: flex-start;
+    padding: 6px 8px 2px 8px;
 }
 
 .ypc-notice {
     flex-direction: row;
-    flex-shrink: 1;
+    flex-shrink: 0;
     align-items: center;
     justify-content: flex-start;
     max-width: 100%;
     min-width: 0;
-    height: 20px;
-    margin: 0 4px 2px 0;
-    padding: 0 6px 0 3px;
+    min-height: 20px;
+    height: auto;
+    margin: 0 0 3px 0;
+    padding: 2px 6px 2px 3px;
     border-width: 0;
     border-radius: 3px;
     background-color: rgba(128, 128, 128, 0.15);
+}
+
+.yk-button.ypc-notice {
+    height: auto;
 }
 
 .yk-button.ypc-notice:hover {
@@ -202,9 +279,56 @@
     min-width: 0;
     margin: 0;
     padding: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    font-size: 11px;
+}
+
+.ypc-notice__count {
+    flex-shrink: 0;
+    margin: 0 4px 0 -2px;
+    padding: 0;
+    font-size: 11px;
+}
+
+.ypc-notice--shared > .ypc-notice__text {
+    margin-right: 6px;
+}
+
+.ypc-notice__arrow {
+    margin-left: 2px;
+}
+
+.ypc-notice--open > .ypc-notice__arrow {
+    rotate: 90deg;
+}
+
+/* What every row has, opened from its notice. */
+.ypc-shared {
+    flex-shrink: 0;
+    padding: 0 10px 6px 10px;
+}
+
+.ypc-shared__title {
+    flex-direction: row;
+    align-items: center;
+    height: 20px;
+}
+
+.ypc-shared__title > .ypc-mark {
+    margin-right: 4px;
+}
+
+.ypc-shared__name {
+    margin: 0;
+    padding: 0;
+    font-size: 11px;
+    -unity-font-style: bold;
+}
+
+.ypc-shared__text {
+    margin: 0 0 2px 18px;
+    padding: 0;
+    white-space: normal;
     font-size: 11px;
 }
 
@@ -272,7 +396,8 @@
 }
 
 /* In the window, as wide as the name: the path beside it takes the rest. Only a very long name gives way. */
-.ypc-row__item.ypc-item > .yk-object {
+.ypc-row__item.ypc-item > .yk-object,
+.ypc-row__item.ypc-item > .yk-name {
     flex-grow: 0;
     flex-shrink: 1;
     flex-basis: auto;
@@ -327,21 +452,21 @@
 }
 
 /* With room enough this is a column. */
-.ypc-wide .ypc-item__system {
+.ypc-rows--wide .ypc-item__system {
     flex-shrink: 0;
     width: 120px;
 }
 
-/* In a narrow window the path needs the room, and the rows of the sources say which systems are in them. */
+/* In a narrow list the path needs the room, and the rows of the sources say which systems are in them. */
 .ypc-item.ypc-item--group > .ypc-item__system {
     display: none;
 }
 
-.ypc-narrow .ypc-item > .ypc-item__system {
+.ypc-rows--narrow .ypc-item > .ypc-item__system {
     display: none;
 }
 
-.ypc-narrow .ypc-item.ypc-item--group > .ypc-item__system {
+.ypc-rows--narrow .ypc-item.ypc-item--group > .ypc-item__system {
     display: flex;
 }
 
@@ -367,7 +492,7 @@
     background-color: rgba(0, 0, 0, 0);
 }
 
-.ypc-wide .yk-button.ypc-opener {
+.ypc-rows--wide .yk-button.ypc-opener {
     min-width: 112px;
 }
 
@@ -385,7 +510,7 @@
     font-size: 11px;
 }
 
-.ypc-narrow .ypc-opener__count {
+.ypc-rows--narrow .ypc-opener__count {
     display: none;
 }
 

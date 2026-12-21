@@ -11,7 +11,7 @@ namespace YanK.PhysicsConverter
     /// reads; writing is in JigglePhysicsAdapter.Plan.cs and JigglePhysicsAdapter.Nesting.cs, the colliders are in
     /// JigglePhysicsAdapter.Colliders.cs.
     /// </summary>
-    public sealed partial class JigglePhysicsAdapter : IPhysicsAdapter
+    public sealed partial class JigglePhysicsAdapter : IPhysicsAdapter, ISceneCheck
     {
         private const string kData = "jiggleRigData.", kInput = kData + "jiggleTreeInputParameters.", kColliders = kData + "jiggleColliders";
         private const string kGrabLock = kData + "lockFromGrabbing", kGrabStretch = kData + "maxGrabStretch";

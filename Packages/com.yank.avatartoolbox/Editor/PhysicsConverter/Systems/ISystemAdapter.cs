@@ -61,6 +61,16 @@ namespace YanK.PhysicsConverter
         int MaxPerTarget { get; }
     }
 
+    /// <summary>
+    /// For a system whose result needs something in the open scenes. The window asks again whenever a scene changes, without
+    /// scanning or planning, so it has to be quick and may not read the sources' components.
+    /// </summary>
+    public interface ISceneCheck
+    {
+        /// <summary>What the open scenes lack for items of these roots to work once converted to this system; empty when nothing.</summary>
+        IReadOnlyList<Issue> CheckScenes(IEnumerable<SourceRoot> roots, ITypeFinder types);
+    }
+
     public sealed class PlannedChains
     {
         /// <summary>A new component, or one that was there before and is not being converted.</summary>

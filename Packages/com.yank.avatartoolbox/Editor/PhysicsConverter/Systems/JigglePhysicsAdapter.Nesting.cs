@@ -81,7 +81,7 @@ namespace YanK.PhysicsConverter
 
             int count = all.Count(r => r.Item.Root == context.Root);
             if (count > kBasisKeeps && context.Root.Root.GetComponents<MonoBehaviour>().Any(c => c && c.GetType().FullName == "Basis.Scripts.BasisSdk.BasisAvatar"))
-                context.ReportOnce(new Issue(IssueLevel.Warning, "ypcBasisLimit", "{0} chains. Basis keeps only {1} by default", count, kBasisKeeps));
+                context.ReportOnce(new Issue(IssueLevel.Warning, "ypcBasisLimit", "{0} chains. Basis keeps only {1} by default", count, kBasisKeeps) { Category = Category.Physics });
         }
 
         private static Rig RigOf(SourceItem existing)

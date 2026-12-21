@@ -211,13 +211,6 @@ namespace YanK.PhysicsConverter
             foreach (var existing in context.Existing)
                 if (existing.Model is ConstraintSpec other && other.Target == model.Target && IsSameProperty(other, spec))
                     context.Report(new Issue(IssueLevel.Warning, "ypcRunsAfter", "Runs after the {0} that is already on {1}", other.Kind, model.Target).About(existing.Component));
-
-            for (var t = model.Target; t; t = t.parent)
-            {
-                if (!t.GetComponents<MonoBehaviour>().Any(c => c && c.GetType().Name == "VRCAvatarDescriptor")) continue;
-                context.ReportOnce(new Issue(IssueLevel.Warning, "ypcMobile", "VRChat does not allow Unity Constraints on mobile avatars"));
-                break;
-            }
         }
 
         private static bool IsSameProperty(ConstraintSpec a, ConstraintSpec b) =>

@@ -11,11 +11,8 @@ namespace YanK.PhysicsConverter
         /// <summary>PhysicsConverter.uss.</summary>
         internal const string StyleSheetGuid = "cccc9834a4efbc04fbe1a406d2eff11a";
         private const int kPhysicsPage = 0, kConstraintsPage = 1, kSettingsPage = 2;
-        /// <summary>
-        /// Below the first the marks have no numbers. From the second on the settings stand in two columns and the targets in three,
-        /// from the third on the targets in four and the rows have columns of one width.
-        /// </summary>
-        private const float kNarrow = 400f, kColumns = 460f, kWide = 600f;
+        /// <summary>From the first on the settings stand in two columns, from the second on the targets beside the list.</summary>
+        private const float kColumns = 460f, kSide = 600f;
 
         [SerializeField] private int _page;
 
@@ -26,6 +23,7 @@ namespace YanK.PhysicsConverter
         [NonSerialized] private YanKChoice _originals;
         [NonSerialized] private Button _convert;
         [NonSerialized] private string _shownSources;
+        [NonSerialized] private bool _side;
 
         // ── Building ──
 
@@ -52,9 +50,12 @@ namespace YanK.PhysicsConverter
 
             root.RegisterCallback<GeometryChangedEvent>(e =>
             {
-                root.EnableInClassList("ypc-narrow", e.newRect.width < kNarrow);
                 root.EnableInClassList("ypc-columns", e.newRect.width >= kColumns);
-                root.EnableInClassList("ypc-wide", e.newRect.width >= kWide);
+                bool side = e.newRect.width >= kSide;
+                root.EnableInClassList("ypc-side", side);
+                if (side == _side) return;
+                _side = side;
+                foreach (var list in _lists) list.FitPane();
             });
             YanKUI.OnDrop(root, () => DragAndDrop.objectReferences.Any(o => o is GameObject), () => AddSources(DragAndDrop.objectReferences.OfType<GameObject>()));
         }
@@ -112,6 +113,7 @@ namespace YanK.PhysicsConverter
         private void RefreshAll()
         {
             if (!IsShown) return;
+            CheckScenes();
             RefreshSources();
             foreach (var list in _lists) list.Refresh();
             RefreshFoot();
@@ -121,6 +123,11 @@ namespace YanK.PhysicsConverter
         {
             if (_shownSources != SourceNames()) RefreshSources();
             foreach (var list in _lists) list.RefreshNames();
+        }
+
+        private void RefreshNotices()
+        {
+            foreach (var list in _lists) list.RefreshNotices();
         }
 
         private string SourceNames() => string.Join("\n", Alive.Select(s => s.Object.name));

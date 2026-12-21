@@ -103,11 +103,6 @@ namespace YanK.PhysicsConverter
             var springs = SpringsOf(component);
             foreach (var spring in springs)
                 if (spring.Moves) context.Add(component, spring.Index);
-
-            var used = new HashSet<Component>(springs.SelectMany(s => s.Joints));
-            var loose = component.GetComponentsInChildren<MonoBehaviour>(true)
-                .Where(c => IsA(c, _joint) && !used.Contains(c) && c.GetComponentsInParent<MonoBehaviour>(true).First(i => IsA(i, _instance)) == component).ToArray();
-            if (loose.Length > 0) context.Report(SpringBones.About(new Issue(IssueLevel.Note, "ypcLooseJoints", "Joints that no spring uses: {0}", loose.Length), loose));
         }
 
         public bool IsCollider(Component component) => IsA(component, _collider);
@@ -158,9 +153,9 @@ namespace YanK.PhysicsConverter
         }
 
         private static Issue NoObject(Component instance) =>
-            SpringBones.About(new Issue(IssueLevel.Warning, "ypcVrmNoObject", "The VRM instance has no VRM object, so nothing moves"), instance);
+            SpringBones.About(new Issue(IssueLevel.Warning, "ypcVrmNoObject", "The VRM instance has no VRM object, so nothing moves") { Category = Category.Physics }, instance);
         private static Issue NoUpdate(Component instance) =>
-            SpringBones.About(new Issue(IssueLevel.Warning, "ypcVrmNoUpdate", "The VRM instance does not update by itself"), instance);
+            SpringBones.About(new Issue(IssueLevel.Warning, "ypcVrmNoUpdate", "The VRM instance does not update by itself") { Category = Category.Physics }, instance);
 
         private static void ReadChain(List<Component> joints, ChainSet set, ReadContext context)
         {

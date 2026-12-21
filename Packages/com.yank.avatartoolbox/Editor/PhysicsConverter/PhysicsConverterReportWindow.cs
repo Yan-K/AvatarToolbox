@@ -15,7 +15,7 @@ namespace YanK.PhysicsConverter
         {
             public readonly MarkView Mark = new MarkView();
             public readonly YanKObject Thing = new YanKObject();
-            public readonly Label Name = YanKUI.Text(null, "yk-name"), Systems = YanKUI.Text(null, "ypc-item__system");
+            public readonly Label Name = YanKUI.Text(null, "yk-name"), Path = YanKUI.Text(null, "ypc-item__path"), Systems = YanKUI.Text(null, "ypc-item__system");
         }
 
         // A report can't outlive a script reload, so what is shown of it is kept instead, in the language it was in.
@@ -84,12 +84,14 @@ namespace YanK.PhysicsConverter
             // The component may be gone by now, the object it was on is not.
             UnityEngine.Object source = item.Source.Component;
             if (!source && item.Source.Model != null) source = item.Source.Model.Host;
+            var shown = item.Source.Component ? SourcePaths.ShownOf(item.Source) : source;
             return new ListLine
             {
                 Kind = LineKind.Item,
                 Mark = item.Result == ItemResult.Converted ? ListMark.Done : item.Result == ItemResult.Failed ? ListMark.Error : ListMark.Skipped,
                 Thing = source,
                 Name = PhysicsConverterText.NameOf(source),
+                Path = SourcePaths.ParentOf(shown is Component c && c ? c.transform : shown is GameObject o && o ? o.transform : null, item.Source.Root),
                 Text = IssueText.Name(item.Source.System) + " → " + IssueText.Name(item.Target),
             };
         }
@@ -138,7 +140,8 @@ namespace YanK.PhysicsConverter
         private static VisualElement MakeItem()
         {
             var view = new ItemView();
-            foreach (var part in new VisualElement[] { view.Mark, view.Thing, view.Name, view.Systems }) view.Add(part);
+            view.AddToClassList("ypc-item");
+            foreach (var part in new VisualElement[] { view.Mark, view.Thing, view.Name, view.Path, view.Systems }) view.Add(part);
             return view;
         }
 
@@ -150,6 +153,7 @@ namespace YanK.PhysicsConverter
             YanKUI.Show(view.Thing, line.Thing);
             YanKUI.Show(view.Name, !line.Thing);
             view.Name.text = line.Name;
+            view.Path.text = view.Path.tooltip = line.Path ?? string.Empty;
             view.Systems.text = view.Systems.tooltip = line.Text;
         }
 

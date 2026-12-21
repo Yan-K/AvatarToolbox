@@ -48,6 +48,9 @@ namespace YanK.PhysicsConverter
         [NonSerialized] private ScanResult _scan;
         [NonSerialized] private List<UnityEngine.Object> _made = new List<UnityEngine.Object>();
         [NonSerialized] private int _alive;
+        /// <summary>What the open scenes lack for the targets, asked again at every change of a scene.</summary>
+        [NonSerialized] private List<Issue> _sceneNotes = new List<Issue>();
+        [NonSerialized] private bool _scenesChanged;
         private static readonly TypeFinder s_types = new TypeFinder();
 
         protected override void OnEnable()
@@ -59,6 +62,7 @@ namespace YanK.PhysicsConverter
             EditorApplication.hierarchyChanged += RefreshOutside;
             EditorApplication.projectChanged += RefreshOutside;
             EditorApplication.playModeStateChanged += PlayModeChanged;
+            ObjectChangeEvents.changesPublished += ScenesChanged;
         }
 
         protected override void OnDisable()
@@ -68,6 +72,9 @@ namespace YanK.PhysicsConverter
             EditorApplication.hierarchyChanged -= RefreshOutside;
             EditorApplication.projectChanged -= RefreshOutside;
             EditorApplication.playModeStateChanged -= PlayModeChanged;
+            ObjectChangeEvents.changesPublished -= ScenesChanged;
+            EditorApplication.update -= LookAtScenes;
+            _scenesChanged = false;
         }
 
         private static Planner NewPlanner() => new Planner(Registry.Adapters, s_types);
@@ -207,13 +214,14 @@ namespace YanK.PhysicsConverter
             }
 
             var scan = _scan;
+            var around = _sceneNotes.ToList();
             var request = _choice.Request(NewRequest(ReadOptions()));
             Report report = null;
             Try(() =>
             {
                 var planner = NewPlanner();
                 report = new Applier().Apply(planner.Build(scan, request), left => planner.Build(scan, left));
-                foreach (var issue in scan.Issues) Issue.Add(report.Issues, issue);
+                foreach (var issue in scan.Issues.Concat(around)) Issue.Add(report.Issues, issue);
             });
             if (report != null) _made = report.Items.SelectMany(i => i.Created).ToList();
             Rescan();
@@ -243,7 +251,44 @@ namespace YanK.PhysicsConverter
         {
             if (!IsShown) return;
             if (_alive != CountAlive() || Alive.Any(s => s.IsMoved)) Rescan();
-            else RefreshNames();
+            else
+            {
+                RefreshNames();
+                if (CheckScenes()) RefreshNotices();
+            }
+        }
+
+        /// <summary>Also a component that is turned on or off, which tells nobody else. Many come at once, so it waits for the next update.</summary>
+        private void ScenesChanged(ref ObjectChangeEventStream stream)
+        {
+            if (!IsShown || _scenesChanged) return;
+            _scenesChanged = true;
+            EditorApplication.update += LookAtScenes;
+        }
+
+        private void LookAtScenes()
+        {
+            EditorApplication.update -= LookAtScenes;
+            _scenesChanged = false;
+            if (IsShown && CheckScenes()) RefreshNotices();
+        }
+
+        /// <summary>Asks each target that needs something in the scenes, for the sources of what is ticked. True when the answer changed.</summary>
+        private bool CheckScenes()
+        {
+            var notes = new List<Issue>();
+            foreach (var (category, target) in new[] { (Category.Physics, _physicsTarget), (Category.Constraint, _constraintTarget) })
+            {
+                if (target == kNoTarget || !(Registry.Of((SystemId)target) is ISceneCheck check)) continue;
+                var roots = _choice.Of(category).Where(_choice.IsTicked).Select(i => i.Root).Distinct().ToList();
+                if (roots.Count == 0) continue;
+                try { notes.AddRange(check.CheckScenes(roots, s_types)); }
+                catch (Exception e) { Debug.LogException(e); }
+            }
+            string Said(IEnumerable<Issue> issues) => string.Join("\n", issues.Select(i => i.Level + " " + PhysicsConverterText.Of(i)));
+            bool changed = Said(notes) != Said(_sceneNotes);
+            _sceneNotes = notes;
+            return changed;
         }
 
         private int CountAlive()

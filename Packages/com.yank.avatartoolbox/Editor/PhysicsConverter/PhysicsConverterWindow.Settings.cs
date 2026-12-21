@@ -66,8 +66,8 @@ namespace YanK.PhysicsConverter
                     options.ApproximateImmobile, Replan))));
 
             page.Add(YanKUI.Block(YanKUI.Box("ypc-checks",
-                Option(nameof(options.PhysBoneInteraction), "PhysBone Interaction",
-                    "Turns on grabbing, posing and player collision when the original had none. For JigglePhysics in Basis: grabbing only",
+                Option(nameof(options.PhysBoneInteraction), "Grabbing and Posing",
+                    "PhysBone and YASP: turns on grabbing, posing and player collision when the original had none. JigglePhysics in Basis: grabbing only",
                     options.PhysBoneInteraction, Replan),
                 Option(nameof(options.AddVrmInstance), "VRM Instance",
                     "Adds a VRM 1.0 instance when there is none. It also runs expressions and look-at",

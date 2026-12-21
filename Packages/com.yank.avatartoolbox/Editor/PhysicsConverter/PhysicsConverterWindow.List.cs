@@ -11,22 +11,16 @@ namespace YanK.PhysicsConverter
     {
         /// <summary>The marks of a row, in their order. What is only to be known has none, and what can't be converted says why.</summary>
         private static readonly IssueLevel[] s_marks = { IssueLevel.Warning, IssueLevel.Lost, IssueLevel.Approximate };
+        /// <summary>What every row of a page loses or gets only near is said once at the target, and the rows count only their own.</summary>
+        private static readonly IssueLevel[] s_shared = { IssueLevel.Lost, IssueLevel.Approximate };
 
         /// <summary>
-        /// The page of notices that name no system, by the system they come from. The others are on the page of the system they
-        /// name, and those that are about the sources on both.
+        /// Below the first the rows have no system and the marks no numbers; from the second on the system and the marks are
+        /// columns of one width. Of the list, which is narrower than the window when the targets stand beside it.
         /// </summary>
-        private static readonly Dictionary<string, Category> s_noticePages = new Dictionary<string, Category>
-        {
-            ["ypcMobile"] = Category.Constraint,
-            ["ypcBasisLimit"] = Category.Physics,
-            ["ypcStepRate"] = Category.Physics,
-            ["ypcLimitVersion"] = Category.Physics,
-            ["ypcVrmExtras"] = Category.Physics,
-            ["ypcVrmNoUpdate"] = Category.Physics,
-            ["ypcVrmNoObject"] = Category.Physics,
-            ["ypcLooseJoints"] = Category.Physics,
-        };
+        private const float kNarrowRows = 400f, kWideRows = 520f;
+        /// <summary>Below the list, the targets and notices are at most this tall, and scroll.</summary>
+        private const float kBelow = 196f, kTargetRow = 24f;
 
         /// <summary>A notice beside the target in a few words, with the same arguments. The others are short enough as they are.</summary>
         private static readonly Dictionary<string, (string key, string english)> s_shortTexts = new Dictionary<string, (string, string)>
@@ -37,7 +31,6 @@ namespace YanK.PhysicsConverter
             ["ypcNotOnVrchat"] = ("ypcNotOnVrchatShort", "Removed by VRChat"),
             ["ypcNotOnBasis"] = ("ypcNotOnBasisShort", "Removed by Basis"),
             ["ypcBasisLimit"] = ("ypcBasisLimitShort", "Basis keeps {1} of {0} chains"),
-            ["ypcMobile"] = ("ypcMobileShort", "Not allowed on VRChat mobile"),
             ["ypcLimitVersion"] = ("ypcLimitVersionShort", "Angle limits need UniVRM 0.131.4"),
             ["ypcUnknownVersion"] = ("ypcUnknownVersionShort", "{0}: version not supported"),
         };
@@ -72,21 +65,27 @@ namespace YanK.PhysicsConverter
             public readonly MarkView Animations = new MarkView(ListMark.Animation);
         }
 
-        /// <summary>A system to convert to. One without an id can't be picked, and the note says why.</summary>
+        /// <summary>A system to convert to. One that can't be picked says why in its note.</summary>
         private readonly struct TargetOption
         {
             public readonly string Name, Note;
+            /// <summary>Null for a system that has no adapter yet.</summary>
             public readonly SystemId? Id;
+            public readonly bool CanPick;
+            /// <summary>The note is a sentence, which goes below the name.</summary>
+            public readonly bool IsLong;
 
-            public TargetOption(string name, SystemId? id, string note)
+            public TargetOption(string name, SystemId? id, bool canPick, string note, bool isLong = false)
             {
                 Name = name;
                 Id = id;
+                CanPick = canPick;
                 Note = note;
+                IsLong = isLong;
             }
         }
 
-        /// <summary>The page of the physics or of the constraints: the target, and what was found.</summary>
+        /// <summary>The page of the physics or of the constraints: what was found, and beside or below it the targets.</summary>
         private sealed class ListPage
         {
             private readonly PhysicsConverterWindow _window;
@@ -97,11 +96,16 @@ namespace YanK.PhysicsConverter
             private readonly Dictionary<GameObject, List<SourceItem>> _groups = new Dictionary<GameObject, List<SourceItem>>();
             /// <summary>Names that more than one source has.</summary>
             private readonly HashSet<string> _twins = new HashSet<string>();
-            private readonly VisualElement _bar, _choose, _options, _picked, _notices, _empty;
-            private readonly Label _emptyText;
+            /// <summary>What every row that is converted loses or gets only near, in the order of the first of them.</summary>
+            private readonly List<(IssueLevel level, string text)> _shared = new List<(IssueLevel, string)>();
+            private readonly VisualElement _head, _empty, _rows, _notices, _sharedLines;
+            private readonly ScrollView _body;
+            private readonly Label _emptyText, _count;
             private readonly Toggle _all;
-            private readonly Button _target;
             private readonly LineList _list;
+            private bool _sharedOpen;
+            /// <summary>Which target the list of them was last scrolled to.</summary>
+            private SystemId? _scrolledTo;
 
             public readonly VisualElement Root;
 
@@ -110,24 +114,37 @@ namespace YanK.PhysicsConverter
                 _window = window;
                 _category = category;
 
-                // No target yet: all of them, as large buttons.
-                _options = YanKUI.Box("ypc-options");
-                _choose = YanKUI.Box("ypc-choose", YanKUI.Title(L("ypcTargetTooltip", "Convert to")), _options);
-
-                // One is picked: it in one line, to be changed with its menu.
+                // What was found.
                 _all = YanKUI.Check(null, false, on => Tick(Choice.Of(_category).Where(i => !on || Choice.CanTick(i)).ToList(), on), L("ypcSelectAll", "Select All"));
-                var to = YanKUI.Text(L("ypcTargetTooltip", "Convert to"), "ypc-to");
-                _target = YanKUI.Opener(null, string.Empty, TargetMenu);
-                _target.AddToClassList("ypc-target");
-                _picked = YanKUI.Line(_all, to, _target);
-                _picked.AddToClassList("ypc-picked");
-
-                _notices = YanKUI.Box("ypc-notices");
-                _bar = YanKUI.Box("ypc-bar", _choose, _picked, _notices);
+                _count = YanKUI.Text(null, "ypc-head__count");
+                _head = YanKUI.Line(_all, YanKUI.Space(), _count);
+                _head.AddToClassList("ypc-head");
                 _list = new LineList(MakeItem, (view, line) => ShowLine((ItemView)view, line)) { Grouped = true };
                 _empty = YanKUI.Empty(category == Category.Physics ? "jointsAll" : "link", string.Empty);
                 _emptyText = _empty.Q<Label>(className: "yk-empty__text");
-                Root = YanKUI.Box("yk-page", _bar, _list, _empty);
+                var left = YanKUI.Box("ypc-left", _head, _list, _empty);
+                left.RegisterCallback<GeometryChangedEvent>(e =>
+                {
+                    Root.EnableInClassList("ypc-rows--narrow", e.newRect.width < kNarrowRows);
+                    Root.EnableInClassList("ypc-rows--wide", e.newRect.width >= kWideRows);
+                });
+
+                // What it becomes: every system, one in a line, and below them what there is to say about the target.
+                var title = YanKUI.Box("ypc-title", YanKUI.Text(L("ypcTargetTooltip", "Convert to"), "ypc-title__text"));
+                _rows = YanKUI.Box("ypc-targets");
+                _notices = YanKUI.Box("ypc-notices");
+                _sharedLines = YanKUI.Box("ypc-shared");
+                _body = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+                _body.AddToClassList("ypc-right__body");
+                foreach (var part in new[] { _rows, _notices, _sharedLines })
+                {
+                    _body.Add(part);
+                    part.RegisterCallback<GeometryChangedEvent>(_ => FitPane());
+                }
+                var right = YanKUI.Box("ypc-right", title, _body);
+
+                Root = YanKUI.Box("yk-page", YanKUI.Box("ypc-panes", left, right));
+                Root.RegisterCallback<GeometryChangedEvent>(_ => FitPane());
             }
 
             private ConversionChoice Choice => _window._choice;
@@ -159,7 +176,7 @@ namespace YanK.PhysicsConverter
                 }
             }
 
-            // ── The target ──
+            // ── The targets ──
 
             /// <summary>All systems of the page, also those that are not installed.</summary>
             private IEnumerable<TargetOption> Options()
@@ -168,94 +185,107 @@ namespace YanK.PhysicsConverter
                 {
                     if (adapter.Category != _category) continue;
                     var status = adapter.Check(s_types);
-                    yield return status.CanWrite ? new TargetOption(adapter.DisplayName, adapter.Id, null) : new TargetOption(adapter.DisplayName, null, NoteOf(status.Reason));
+                    var reason = status.CanWrite ? null : status.Reason;
+                    yield return new TargetOption(adapter.DisplayName, adapter.Id, status.CanWrite, NoteOf(reason), reason != null && reason.Key != "ypcNotInstalled");
                 }
                 foreach (var listed in Registry.Upcoming)
                     if (listed.Category == _category)
-                        yield return new TargetOption(listed.DisplayName, null, listed.IsInstalled(s_types) ? L("ypcNotYetSupported", "Not supported yet") : L("ypcNotInstalledShort", "Not Installed"));
+                        yield return new TargetOption(listed.DisplayName, null, false, listed.IsInstalled(s_types) ? L("ypcNotYetSupported", "Not supported yet") : L("ypcNotInstalledShort", "Not Installed"));
             }
 
             /// <summary>Why a system can't be picked. A version that is not supported says so in full.</summary>
             private static string NoteOf(Issue reason) =>
-                reason == null ? string.Empty : reason.Key == "ypcNotInstalled" ? ShortOf(reason) : PhysicsConverterText.Of(reason);
+                reason == null ? null : reason.Key == "ypcNotInstalled" ? ShortOf(reason) : PhysicsConverterText.Of(reason);
 
-            /// <summary>A menu has no tooltips, so a system that can't be picked says why behind its name.</summary>
-            private GenericMenu TargetMenu()
+            /// <summary>The one that is picked already is taken back, so that nothing on this page is converted.</summary>
+            private void Pick(TargetOption option)
             {
-                var menu = new GenericMenu();
-                foreach (var option in Options())
-                {
-                    if (!(option.Id is SystemId id)) menu.AddDisabledItem(YanKUI.Item(option.Name + "  —  " + option.Note));
-                    // The one that is picked already is taken back, so that nothing on this page is converted.
-                    else menu.AddItem(YanKUI.Item(option.Name), Target == id, () => Pick(Target == id ? (SystemId?)null : id));
-                }
-                return menu;
-            }
-
-            private void Pick(SystemId? target)
-            {
-                Target = target;
+                if (option.Id is SystemId id && Target == id) Target = null;
+                else if (option.CanPick) Target = option.Id;
+                else return;
                 _window.Say(null);
                 _window.Replan();
             }
 
-            private void RefreshTarget()
+            private void RefreshTargets()
             {
-                bool picked = Target != null;
-                YanKUI.Show(_choose, !picked);
-                YanKUI.Show(_picked, picked);
-                if (Target is SystemId target)
+                _rows.Clear();
+                VisualElement picked = null;
+                foreach (var option in Options())
                 {
-                    YanKUI.SetText(_target, IssueText.Name(target));
-                    var status = Registry.Of(target)?.Check(s_types);
-                    _target.EnableInClassList("ypc-target--problem", status != null && !status.CanWrite);
+                    bool on = option.Id != null && option.Id == Target;
+                    var line = TargetLine(option, on);
+                    if (on) picked = line;
+                    _rows.Add(line);
                 }
-                else ShowOptions();
+                // A target that was picked before may be further down than a short list shows.
+                if (_scrolledTo != Target && picked != null) _body.schedule.Execute(() => _body.ScrollTo(picked)).StartingIn(50);
+                _scrolledTo = Target;
                 ShowNotices(Notices());
             }
 
-            private void ShowOptions()
+            private VisualElement TargetLine(TargetOption option, bool on)
             {
-                _options.Clear();
-                foreach (var option in Options())
+                var line = YanKUI.Box("ypc-to");
+                line.EnableInClassList("ypc-to--on", on);
+                line.EnableInClassList("ypc-to--gone", !option.CanPick);
+                line.EnableInClassList("ypc-to--long", option.IsLong);
+                line.Add(YanKUI.Text(option.Name, "ypc-to__name"));
+                if (!string.IsNullOrEmpty(option.Note)) line.Add(YanKUI.Text(option.Note, "ypc-to__note"));
+                line.RegisterCallback<ClickEvent>(_ => Pick(option));
+                return line;
+            }
+
+            /// <summary>Beside the list the targets have the height of the window; below it, as much as they need, up to a part of the page.</summary>
+            public void FitPane()
+            {
+                if (_window._side)
                 {
-                    var id = option.Id;
-                    var button = YanKUI.Button(null, option.Name, () => Pick(id));
-                    button.SetEnabled(id != null);
-                    if (!string.IsNullOrEmpty(option.Note)) button.Add(YanKUI.Text(option.Note, "ypc-option__note"));
-                    _options.Add(YanKUI.Box("ypc-option", button));
+                    if (_body.style.height.keyword != StyleKeyword.Null) _body.style.height = StyleKeyword.Null;
+                    return;
                 }
+                float content = _rows.layout.height + _notices.layout.height + _sharedLines.layout.height;
+                if (float.IsNaN(content)) return;
+                float most = Mathf.Max(kTargetRow * 4f, float.IsNaN(Root.layout.height) ? kBelow : Root.layout.height * 0.4f);
+                float height = Mathf.Ceil(Mathf.Min(content, kBelow, most));
+                if (Mathf.Abs(_body.resolvedStyle.height - height) > 0.5f) _body.style.height = height;
             }
 
             // ── Notices ──
 
-            /// <summary>What there is to say about the target and the sources as a whole, the worst first.</summary>
+            /// <summary>What there is to say about the target, the scenes and the sources as a whole, the worst first.</summary>
             private List<Issue> Notices()
             {
+                // Why the picked target can't be used is on its line already.
+                string onLine = Target is SystemId target && Registry.Of(target)?.Check(s_types) is SystemStatus status && !status.CanWrite && status.Reason != null
+                    ? PhysicsConverterText.Of(status.Reason) : null;
                 var notices = new List<Issue>();
-                if (Target is SystemId target && Registry.Of(target)?.Check(s_types) is SystemStatus status && !status.CanWrite && status.Reason != null)
-                    notices.Add(status.Reason);
-                foreach (var issue in Choice.Issues)
+                foreach (var issue in _window._sceneNotes.Concat(Choice.Issues))
                 {
                     if (PageOf(issue) is Category page && page != _category) continue;
                     string text = PhysicsConverterText.Of(issue);
-                    if (!notices.Exists(n => n.Level == issue.Level && PhysicsConverterText.Of(n) == text)) notices.Add(issue);
+                    if (text != onLine && !notices.Exists(n => n.Level == issue.Level && PhysicsConverterText.Of(n) == text)) notices.Add(issue);
                 }
                 var levels = IssueText.Levels.ToList();
                 return notices.OrderBy(n => levels.IndexOf(n.Level)).ToList();
             }
 
+            /// <summary>The page it is shown on; null for both.</summary>
             private static Category? PageOf(Issue issue)
             {
+                if (issue.Category != null) return issue.Category;
                 foreach (object argument in issue.Args)
                     if (argument is SystemId system) return ConversionChoice.CategoryOf(system);
-                return s_noticePages.TryGetValue(issue.Key, out var page) ? page : (Category?)null;
+                return null;
             }
 
             private static string ShortOf(Issue issue) =>
                 PhysicsConverterText.Of(s_shortTexts.TryGetValue(issue.Key, out var text) ? new Issue(issue.Level, text.key, text.english, issue.Args) : issue);
 
-            /// <summary>A mark and a few words; the whole text is its tooltip, and it selects what it is about.</summary>
+            /// <summary>Those about the scenes may change without a new plan.</summary>
+            public void RefreshNotices() => ShowNotices(Notices());
+
+            /// <summary>A mark and a few words each; the whole text is its tooltip, and it selects what it is about.</summary>
             private void ShowNotices(List<Issue> notices)
             {
                 _notices.Clear();
@@ -270,8 +300,63 @@ namespace YanK.PhysicsConverter
                     notice.tooltip = PhysicsConverterText.Of(issue);
                     _notices.Add(notice);
                 }
+                if (_shared.Count > 0) _notices.Add(SharedNotice());
                 YanKUI.Show(_notices, _notices.childCount > 0);
+                ShowShared();
             }
+
+            /// <summary>What every row has, counted with the marks of the rows. It opens to the whole texts.</summary>
+            private VisualElement SharedNotice()
+            {
+                var notice = YanKUI.Button(null, null, () =>
+                {
+                    _sharedOpen = !_sharedOpen;
+                    ShowNotices(Notices());
+                });
+                notice.AddToClassList("ypc-notice");
+                notice.AddToClassList("ypc-notice--shared");
+                notice.EnableInClassList("ypc-notice--open", _sharedOpen);
+                notice.Add(YanKUI.Text(L("ypcEveryRow", "In every row"), "ypc-notice__text"));
+                foreach (var level in s_shared)
+                {
+                    int count = _shared.Count(s => s.level == level);
+                    if (count == 0) continue;
+                    notice.Add(new MarkView(IssueLines.MarkOf(level)));
+                    notice.Add(YanKUI.Text(count.ToString(), "ypc-notice__count"));
+                }
+                var arrow = new YanKIcon("right", 8f);
+                arrow.AddToClassList("ypc-notice__arrow");
+                notice.Add(arrow);
+                notice.tooltip = string.Join("\n", _shared.Select(s => s.text));
+                return notice;
+            }
+
+            private void ShowShared()
+            {
+                _sharedLines.Clear();
+                if (_sharedOpen)
+                    foreach (var level in s_shared)
+                    {
+                        var texts = _shared.Where(s => s.level == level).ToList();
+                        if (texts.Count == 0) continue;
+                        _sharedLines.Add(YanKUI.Box("ypc-shared__title", new MarkView(IssueLines.MarkOf(level)), YanKUI.Text(PhysicsConverterText.NameOf(level), "ypc-shared__name")));
+                        foreach (var shared in texts) _sharedLines.Add(YanKUI.Text(shared.text, "ypc-shared__text"));
+                    }
+                YanKUI.Show(_sharedLines, _sharedLines.childCount > 0);
+            }
+
+            /// <summary>Only with two rows or more: of one row, the row says it all.</summary>
+            private void FindShared()
+            {
+                _shared.Clear();
+                var converted = _details.Values.Where(d => d.Target != null).ToList();
+                if (converted.Count < 2) return;
+                foreach (var level in s_shared)
+                    foreach (string text in converted[0].Issues.Of(level).Select(l => l.Text).Distinct().ToList())
+                        if (converted.TrueForAll(d => d.Issues.Of(level).Any(l => l.Text == text))) _shared.Add((level, text));
+            }
+
+            private bool IsShared(IssueLevel level, string text) => _shared.Contains((level, text));
 
             private static void SelectObjects(UnityEngine.Object[] objects)
             {
@@ -299,7 +384,7 @@ namespace YanK.PhysicsConverter
 
             private static void Select(SourceItem item)
             {
-                if (item == null || !(ShownOf(item) is Component shown) || !shown) return;
+                if (item == null || !(SourcePaths.ShownOf(item) is Component shown) || !shown) return;
                 Selection.activeObject = shown.gameObject;
                 EditorGUIUtility.PingObject(shown);
             }
@@ -310,12 +395,14 @@ namespace YanK.PhysicsConverter
             {
                 _details.Clear();
                 foreach (var item in Choice.Of(_category)) _details.Add(item, DetailsOf(item));
+                FindShared();
 
-                RefreshTarget();
+                RefreshTargets();
                 int ticked = Choice.Ticked(_category), possible = _details.Keys.Count(Choice.CanTick);
                 _all.SetEnabled(possible > 0);
                 _all.SetValueWithoutNotify(possible > 0 && ticked == possible);
                 _all.showMixedValue = ticked > 0 && ticked < possible;
+                _count.text = PhysicsConverterText.Format("ypcTickedOf", "{0} of {1}", ticked, _details.Count);
                 YanKUI.SetText(_window._tabs.At(IsPhysics ? kPhysicsPage : kConstraintsPage), _details.Count > 0 ? Name + " " + _details.Count : Name);
                 Lay();
             }
@@ -345,7 +432,7 @@ namespace YanK.PhysicsConverter
                 }
                 foreach (var name in _groups.Keys.GroupBy(r => r.name).Where(g => g.Count() > 1)) _twins.Add(name.Key);
 
-                YanKUI.Show(_bar, _details.Count > 0);
+                YanKUI.Show(_head, _details.Count > 0);
                 YanKUI.Show(_list, _lines.Count > 0);
                 YanKUI.Show(_empty, _lines.Count == 0);
                 _emptyText.text = !_window.Alive.Any() ? L("ypcDrop", "Drop GameObjects or prefabs here")
@@ -401,13 +488,6 @@ namespace YanK.PhysicsConverter
             }
 
             // ── The rows ──
-
-            /// <summary>An element of a component that has several stands for a chain of its own, and is known by its first bone.</summary>
-            private static UnityEngine.Object ShownOf(SourceItem item)
-            {
-                if (item.Element >= 0 && item.Model is ChainSet chains && chains.Chains.Count > 0 && chains.Chains[0].Root) return chains.Chains[0].Root;
-                return item.Component;
-            }
 
             /// <summary>Of a constraint the component, which tells the system and the kind.</summary>
             private string SystemOf(SourceItem item) =>
@@ -477,7 +557,7 @@ namespace YanK.PhysicsConverter
                 YanKUI.Show(view.Reason, false);
 
                 var items = root != null && _groups.TryGetValue(root, out var found) ? found : new List<SourceItem>();
-                // In a narrow window the rows have no room for it.
+                // In a narrow list the rows have no room for it.
                 YanKUI.Show(view.System, true);
                 view.System.text = view.System.tooltip = string.Join(", ", items.Select(i => InRow(SystemOf(i))).Distinct());
                 int ticked = items.Count(Choice.IsTicked), possible = items.Count(Choice.CanTick);
@@ -485,7 +565,7 @@ namespace YanK.PhysicsConverter
                 view.Check.SetValueWithoutNotify(possible > 0 && ticked == possible);
                 view.Check.showMixedValue = ticked > 0 && ticked < possible;
                 view.Thing.Set(root);
-                view.Path.text = view.Path.tooltip = root != null && items.Count > 0 && _twins.Contains(root.name) ? WhereIs(items[0].Root) : string.Empty;
+                view.Path.text = view.Path.tooltip = root != null && items.Count > 0 && _twins.Contains(root.name) ? SourcePaths.WhereIs(items[0].Root) : string.Empty;
                 view.Count.text = items.Count.ToString();
             }
 
@@ -497,9 +577,9 @@ namespace YanK.PhysicsConverter
                 view.Check.SetEnabled(Choice.CanTick(item));
                 view.Check.SetValueWithoutNotify(Choice.IsTicked(item));
                 view.Check.showMixedValue = false;
-                view.Thing.Set(ShownOf(item));
-                view.Thing.tooltip = view.Path.tooltip = FullPathOf(item);
-                view.Path.text = ParentPathOf(item);
+                view.Thing.Set(SourcePaths.ShownOf(item));
+                view.Thing.tooltip = view.Path.tooltip = SourcePaths.FullOf(item);
+                view.Path.text = SourcePaths.ParentOf(item);
 
                 bool blocked = details.Reason != null && !details.IsDone;
                 view.tooltip = details.IsDone ? details.Reason : null;
@@ -519,52 +599,16 @@ namespace YanK.PhysicsConverter
                 var tips = new List<string>();
                 for (int i = 0; i < s_marks.Length; i++)
                 {
-                    int count = details.Issues.Count(s_marks[i]);
+                    var level = s_marks[i];
+                    int count = details.Issues.Of(level).Count(l => !IsShared(level, l.Text));
                     YanKUI.Show(view.Marks[i], count > 0);
                     YanKUI.Show(view.Counts[i], count > 0);
                     view.Counts[i].text = count.ToString();
-                    if (count > 0) tips.Add(PhysicsConverterText.NameOf(s_marks[i]) + " " + count);
+                    if (count > 0) tips.Add(PhysicsConverterText.NameOf(level) + " " + count);
                 }
                 YanKUI.Show(view.Animations, details.Animations.Count > 0);
                 if (details.Animations.Count > 0) tips.Add(L("ypcAnimations", "Animations that stop working") + " " + details.Animations.Count);
                 view.Opener.tooltip = string.Join("\n", tips);
-            }
-
-            // ── Where things are ──
-
-            /// <summary>The objects between the source's root and the item's object, which tell items of the same name apart.</summary>
-            private static string ParentPathOf(SourceItem item)
-            {
-                var top = item.Root?.Root ? item.Root.Root.transform : null;
-                if (!top || !(ShownOf(item) is Component shown) || !shown || shown.transform == top || !shown.transform.IsChildOf(top)) return string.Empty;
-                var parent = shown.transform.parent;
-                return parent == top ? string.Empty : PathOf(parent, top);
-            }
-
-            /// <summary>From the source's root down to the item's object.</summary>
-            private static string FullPathOf(SourceItem item)
-            {
-                if (!(ShownOf(item) is Component shown) || !shown) return null;
-                var top = item.Root?.Root ? item.Root.Root.transform : null;
-                return top && shown.transform.IsChildOf(top) ? PathOf(shown.transform, top.parent) : shown.name;
-            }
-
-            /// <summary>Where a source is, to tell it from others of the same name: its file, or the objects above it.</summary>
-            private static string WhereIs(SourceRoot root)
-            {
-                if (root == null || !root.Root) return string.Empty;
-                if (root.Kind == SourceKind.PrefabAsset) return root.AssetPath;
-                var parent = root.Root.transform.parent;
-                return parent ? PathOf(parent, null) : string.Empty;
-            }
-
-            /// <summary>The names from below <paramref name="above"/> down to <paramref name="t"/>; from the top when it is null.</summary>
-            private static string PathOf(Transform t, Transform above)
-            {
-                var names = new List<string>();
-                for (; t && t != above; t = t.parent) names.Add(t.name);
-                names.Reverse();
-                return string.Join("/", names);
             }
         }
     }

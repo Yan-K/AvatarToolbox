@@ -279,7 +279,7 @@ namespace YanK.PhysicsConverter
                 if (limits.Exists(l => !l.FollowsParent))
                     _context.Report(new Issue(IssueLevel.Approximate, "ypcLimitParent", "Angle limits are measured from {0} instead of {1}", "ypcFromParent", "ypcFromAnimation"));
                 if (SpringBones.IsOutOfRange(_needed, _used)) _context.Report(SpringBones.Range(kYaw, _needed, _used));
-                if (!IsExported()) _context.ReportOnce(new Issue(IssueLevel.Note, "ypcLimitVersion", "Angle limits in a .vrm file need UniVRM 0.131.4 or later"));
+                if (!IsExported()) _context.ReportOnce(new Issue(IssueLevel.Note, "ypcLimitVersion", "Angle limits in a .vrm file need UniVRM 0.131.4 or later") { Category = Category.Physics });
             }
 
             private bool IsExported()

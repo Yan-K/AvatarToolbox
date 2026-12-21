@@ -29,6 +29,11 @@ namespace YanK.PhysicsConverter
         public readonly object[] Args;
         /// <summary>The feature this speaks for, so that it is not listed as lost as well.</summary>
         public Feature Feature = Feature.None;
+        /// <summary>
+        /// Whether it is about physics or constraints, for one that names no system: where the window shows it. Null for one that
+        /// names a system, which tells it, and for one about the sources as a whole.
+        /// </summary>
+        public Category? Category;
         /// <summary>The source's fields, as serialized paths.</summary>
         public readonly List<string> Fields = new List<string>();
         /// <summary>What can be selected from the list.</summary>
@@ -56,6 +61,15 @@ namespace YanK.PhysicsConverter
                 if (!same.Fields.Contains(field)) same.Fields.Add(field);
             foreach (var o in issue.Objects)
                 if (!same.Objects.Contains(o)) same.Objects.Add(o);
+        }
+
+        /// <summary>One that can be added to without changing this one.</summary>
+        public Issue Copy()
+        {
+            var copy = new Issue(Level, Key, Fallback, Args) { Feature = Feature, Category = Category };
+            copy.Fields.AddRange(Fields);
+            copy.Objects.AddRange(Objects);
+            return copy;
         }
 
         private bool SaysTheSame(Issue other)

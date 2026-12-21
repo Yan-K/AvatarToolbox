@@ -138,7 +138,7 @@ namespace YanK.PhysicsConverter
                 Feature.Exclusions, Feature.IgnoreOthers, Feature.Radius, Feature.AnimatedRest, Feature.ResetOnDisable);
             if (context.Options.ConvertColliders) context.Handled(Feature.Colliders);
             if (isBasis) context.Handled(Feature.GlobalCollision, Feature.Grab);
-            if (planned.Checked.Add(context.Root)) WarnOfProject(isBasis, context);
+            if (planned.Checked.Add(context.Root)) WarnOfProject(context);
         }
 
         #region The joints
@@ -419,8 +419,8 @@ namespace YanK.PhysicsConverter
             context.Ops.Set(component, kInput + name + ".curve", FieldValue.Of(curve));
         }
 
-        /// <summary>What has to be right in the project and around the avatar for the result to move.</summary>
-        private void WarnOfProject(bool isBasis, PlanContext context)
+        /// <summary>What has to be right in the project and around the avatar for the result to work. The updater is <see cref="CheckScenes"/>.</summary>
+        private void WarnOfProject(PlanContext context)
         {
             var root = context.Root;
             if (root.Root.GetComponentsInParent<MonoBehaviour>(true).Any(c => c && c.GetType().Name == "VRCAvatarDescriptor"))
@@ -428,21 +428,28 @@ namespace YanK.PhysicsConverter
 
             float rate = RateOf(context.Options), step = Time.fixedDeltaTime;
             if (Mathf.Abs(step * rate - 1f) > 0.01f)
-                context.ReportOnce(new Issue(IssueLevel.Warning, "ypcStepRate", "Made for {0} steps per second, but this project uses {1}", rate, Mathf.Round(100f / Mathf.Max(step, 1e-4f)) / 100f));
-
-            // Basis does it by itself, and a file is not in any scene yet.
-            if (isBasis || root.Kind == SourceKind.PrefabAsset) return;
-            var updaters = context.Types.Find(kUpdater);
-            if (updaters.Count > 0 && !updaters.Any(IsInScene))
-                context.ReportOnce(new Issue(IssueLevel.Warning, "ypcNoUpdater", "Nothing in the scene updates {0}, so the bones will not move", Id));
+                context.ReportOnce(new Issue(IssueLevel.Warning, "ypcStepRate", "Made for {0} steps per second, but this project uses {1}", rate, Mathf.Round(100f / Mathf.Max(step, 1e-4f)) / 100f) { Category = Category.Physics });
         }
 
+        /// <summary>The updater, which the scene may get or lose at any time; a plan would keep what was true when it was made.</summary>
+        public IReadOnlyList<Issue> CheckScenes(IEnumerable<SourceRoot> roots, ITypeFinder types)
+        {
+            // Basis does it by itself, and a file is not in any scene yet.
+            var rig = TypeCheck.ToCreate(types, RigType);
+            if (rig == null || IsBasis(rig) || !roots.Any(r => r != null && r.Kind != SourceKind.PrefabAsset)) return Array.Empty<Issue>();
+            var updaters = types.Find(kUpdater);
+            if (updaters.Count == 0 || updaters.Any(IsInScene)) return Array.Empty<Issue>();
+            return new[] { new Issue(IssueLevel.Warning, "ypcNoUpdater", "Nothing in the scene updates {0}, so the bones will not move", Id) };
+        }
+
+        /// <summary>A turned off updater does nothing, so it does not count.</summary>
         private static bool IsInScene(Type type)
         {
             for (int i = 0; i < SceneManager.sceneCount; i++)
             {
                 var scene = SceneManager.GetSceneAt(i);
-                if (scene.isLoaded && scene.GetRootGameObjects().Any(o => o.GetComponentInChildren(type))) return true;
+                // Unity gives the components of a root that is turned off as well.
+                if (scene.isLoaded && scene.GetRootGameObjects().Any(o => o.GetComponentsInChildren(type).Any(c => c && c.gameObject.activeInHierarchy && (!(c is Behaviour b) || b.enabled)))) return true;
             }
             return false;
         }

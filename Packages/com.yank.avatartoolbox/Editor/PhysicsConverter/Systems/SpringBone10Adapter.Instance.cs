@@ -126,7 +126,6 @@ namespace YanK.PhysicsConverter
             ops.Set(instance, "UpdateType", FieldValue.OfEnum(kLateUpdate));
             ops.Set(instance, kGroups, FieldValue.Size(0));
             ops.Set(instance, kSprings, FieldValue.Size(0));
-            shared.ReportOnce(SpringBones.About(new Issue(IssueLevel.Warning, "ypcVrmExtras", "The new VRM instance also runs expressions and look-at in Play Mode"), animator.gameObject));
             return instance;
         });
 
