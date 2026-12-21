@@ -183,6 +183,9 @@ namespace YanK.PhysicsConverter
         private static FieldValue ToChoice(FieldValue on) => FieldValue.OfEnum(on.Bool ? 1 : 0);
         // "Other" lets more than nobody do it.
         private static FieldValue ToSwitch(FieldValue choice) => FieldValue.Of(choice.Int != 0);
+        // YASP keeps its numbers in these ranges and puts them back when it loads; a PhysBone can hold one outside them (a negative radius,
+        // which collides with nothing, as 0 does), and copied as it is that would not read back.
+        private static System.Func<FieldValue, FieldValue> Within(float min, float max = float.MaxValue) => v => FieldValue.Of(Mathf.Clamp(v.Float, min, max));
 
         protected override IReadOnlyList<MirrorRule> ChainRules => _names.Rules ??= NewChainRules();
 
@@ -192,26 +195,26 @@ namespace YanK.PhysicsConverter
             new MirrorRule("multiChildType", "branchMode"),
             new MirrorRule("ignoreOtherPhysBones", "excludeOtherChains"),
             new MirrorRule("immobileType", "settings.steadyMode"),
-            new MirrorRule("immobile", Number("immobile"), CurveAxis.BoneIndex),
+            new MirrorRule("immobile", Number("immobile"), CurveAxis.BoneIndex, write: Within(0f, 1f)),
             new MirrorRule("limitType", "settings.limitMode"),
-            new MirrorRule("maxAngleX", Number("maxAngleX"), CurveAxis.BoneIndex),
-            new MirrorRule("maxAngleZ", Number("maxAngleZ"), CurveAxis.BoneIndex),
-            new MirrorRule("maxStretch", Number("maxStretch"), CurveAxis.BoneIndex),
-            new MirrorRule("maxSquish", Number("maxSquish"), CurveAxis.BoneIndex),
-            new MirrorRule("radius", Number("radius"), sameAxis: true),
+            new MirrorRule("maxAngleX", Number("maxAngleX"), CurveAxis.BoneIndex, write: Within(0f, 180f)),
+            new MirrorRule("maxAngleZ", Number("maxAngleZ"), CurveAxis.BoneIndex, write: Within(0f, 180f)),
+            new MirrorRule("maxStretch", Number("maxStretch"), CurveAxis.BoneIndex, write: Within(0f)),
+            new MirrorRule("maxSquish", Number("maxSquish"), CurveAxis.BoneIndex, write: Within(0f, 1f)),
+            new MirrorRule("radius", Number("radius"), sameAxis: true, write: Within(0f)),
             new MirrorRule("allowCollision", "useGlobalColliders", read: ToChoice, write: ToSwitch),
             new MirrorRule("allowGrabbing", "canBeGrabbed", read: ToChoice, write: ToSwitch),
             new MirrorRule("allowPosing", "canBePosed", read: ToChoice, write: ToSwitch),
-            new MirrorRule("grabMovement", "settings.grabFollow"),
+            new MirrorRule("grabMovement", "settings.grabFollow", write: Within(0f, 1f)),
             new MirrorRule("version", "settings.model", group: ForceGroup),
             new MirrorRule("integrationType", "settings.motionMode", group: ForceGroup),
-            new MirrorRule("pull", Number("pull"), CurveAxis.BoneIndex, group: ForceGroup),
+            new MirrorRule("pull", Number("pull"), CurveAxis.BoneIndex, group: ForceGroup, write: Within(0f, 1f)),
             // Spring of PhysBone is Inertia in Advanced mode.
-            new MirrorRule("spring", Number("spring"), CurveAxis.BoneIndex, group: ForceGroup, readWhen: kSimple),
-            new MirrorRule("spring", Number("inertia"), CurveAxis.BoneIndex, group: ForceGroup, readWhen: kAdvanced),
-            new MirrorRule("stiffness", Number("stiffness"), CurveAxis.BoneIndex, group: ForceGroup),
-            new MirrorRule("gravity", Number("gravity"), CurveAxis.BoneIndex, group: ForceGroup),
-            new MirrorRule("gravityFalloff", Number("gravityFalloff"), CurveAxis.BoneIndex, group: ForceGroup),
+            new MirrorRule("spring", Number("spring"), CurveAxis.BoneIndex, group: ForceGroup, readWhen: kSimple, write: Within(0f, 1f)),
+            new MirrorRule("spring", Number("inertia"), CurveAxis.BoneIndex, group: ForceGroup, readWhen: kAdvanced, write: Within(0f, 1f)),
+            new MirrorRule("stiffness", Number("stiffness"), CurveAxis.BoneIndex, group: ForceGroup, write: Within(0f, 1f)),
+            new MirrorRule("gravity", Number("gravity"), CurveAxis.BoneIndex, group: ForceGroup, write: Within(-1f, 1f)),
+            new MirrorRule("gravityFalloff", Number("gravityFalloff"), CurveAxis.BoneIndex, group: ForceGroup, write: Within(0f, 1f)),
         };
 
         protected override IReadOnlyList<MirrorRule> ColliderRules { get; } = new[]
