@@ -44,7 +44,8 @@ namespace YanK.PhysicsConverter
         // falloff, the formula has the chain rest as the component does, but the simulated source rests elsewhere, and the swing
         // pulls towards it: a long hair hung 4° higher upright and 10° lying than with the formula. So there the formula's rest is
         // kept, upright and turned across gravity, within this many degrees, and each squared degree more costs this much.
-        // Not where a segment has a limit: the source rests against it, which neither of the two knows.
+        // Not where a segment has a limit: the source rests against it, which neither of the two knows. Nor without the long chain
+        // correction, which the formula needs to rest there (a long hair: 19° off, against 5° when left free).
         private const double kRestFree = 0.5, kRestWeight = 1.0;
         // Below this cosine between the chain and down, upright already shows how it hangs across gravity (60°).
         private const float kAcross = 0.5f;
@@ -118,7 +119,7 @@ namespace YanK.PhysicsConverter
             }
             _side = all < 0f ? -1f : 1f;
             _falls = target.OneForce ? _force != 0f : Array.Exists(_pull, w => w != 0f);
-            _holdsRest = target.OneForce && _falls && source.Falloff != null && Array.Exists(source.Falloff, f => f > 0f) && !Array.Exists(_limited, l => l);
+            _holdsRest = start.Compensated && target.OneForce && _falls && source.Falloff != null && Array.Exists(source.Falloff, f => f > 0f) && !Array.Exists(_limited, l => l);
 
             // Only Dynamic Bone has m_Inert, and the formula finds it. Other targets get the source's following from the adapter,
             // after this, so it is left out on both sides.
@@ -153,7 +154,7 @@ namespace YanK.PhysicsConverter
         /// <summary>All that the result depends on.</summary>
         public float[] Key()
         {
-            var key = new List<float> { kVersion, _fromImitated ? 1f : 0f, _target.Accumulates ? 1f : 0f, _target.OneForce ? 1f : 0f, _target.Inert ? 1f : 0f, (int)_target.Falloff, (int)_source.Step, (int)_source.Basis, _force };
+            var key = new List<float> { kVersion, _fromImitated ? 1f : 0f, _target.Accumulates ? 1f : 0f, _target.OneForce ? 1f : 0f, _target.Inert ? 1f : 0f, (int)_target.Falloff, (int)_source.Step, (int)_source.Basis, _force, _holdsRest ? 1f : 0f };
             void Add(Vector3 v) { key.Add(v.x); key.Add(v.y); key.Add(v.z); }
             Add(_source.Down);
             Add(_down);

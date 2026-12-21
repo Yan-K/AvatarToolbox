@@ -69,6 +69,8 @@ namespace YanK.PhysicsConverter
         public Vector3 Down;
         /// <summary>Only with <see cref="FitTarget.OneForce"/>, in meters per step along <see cref="Down"/>: the force that always acts, and the one that cancels out in the first pose.</summary>
         public float AlwaysStep, FalloffStep;
+        /// <summary>Whether long chains were made up for; without it a long chain does not rest where the source does.</summary>
+        public bool Compensated;
         /// <summary>For the adapter to report.</summary>
         public readonly List<Issue> Issues = new List<Issue>();
     }
@@ -379,7 +381,7 @@ namespace YanK.PhysicsConverter
         /// <param name="targetName">For the issues.</param>
         public static FitResult Fit(ChainSet set, FitTarget target, bool compensate, string targetName)
         {
-            var result = new FitResult { Down = DownOf(set) };
+            var result = new FitResult { Down = DownOf(set), Compensated = compensate };
             var runs = Runs(set, out bool mixed);
             var fits = runs.ConvertAll(run => Fit(run, target, compensate));
             if (target.OneForce) ShareForce(runs, fits, result, ref mixed);

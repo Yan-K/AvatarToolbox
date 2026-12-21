@@ -127,7 +127,7 @@ namespace YanK.PhysicsConverter
         /// <summary>The average by the length of the paths, for the bones that are in several of them and for the one force.</summary>
         private static FitResult Combine(List<ForceRun> runs, List<PathFit> fits, FitTarget target, FitResult start)
         {
-            var result = new FitResult { Down = start.Down };
+            var result = new FitResult { Down = start.Down, Compensated = start.Compensated };
             result.Issues.AddRange(start.Issues);
 
             var sums = new Dictionary<BoneSample, (float length, float strength, float keep, float pull, float falloff, float inert)>();
