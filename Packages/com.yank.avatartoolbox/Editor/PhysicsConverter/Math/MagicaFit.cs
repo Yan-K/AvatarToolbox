@@ -32,6 +32,11 @@ namespace YanK.PhysicsConverter
             /// <summary>How far it is from the source, 0 = the same.</summary>
             public float Error;
             public bool Searched;
+            /// <summary>
+            /// The values of the formula that takes one segment at a time, which a component got before whole chains were fitted:
+            /// the fit would miss more of what is looked for (<see cref="Formula"/>).
+            /// </summary>
+            public bool FromFormula;
             /// <summary>How many settings were tried, and how long it took the first time.</summary>
             public int Tries;
             public double Milliseconds;
@@ -39,7 +44,8 @@ namespace YanK.PhysicsConverter
             public override string ToString()
             {
                 string Of(float[] values) => string.Join(" ", values.Select(v => v.ToString("R", CultureInfo.InvariantCulture)));
-                return string.Format(CultureInfo.InvariantCulture, "stiffness {0} damping {1} attenuation {2:R} inertia {3:R} carried {4} error {5:R} limit {6:R}", Of(Stiffness), Of(Damping), Attenuation, Inertia, Carried, Error, LimitScale);
+                return string.Format(CultureInfo.InvariantCulture, "stiffness {0} damping {1} attenuation {2:R} inertia {3:R} carried {4} error {5:R} limit {6:R}{7}", Of(Stiffness), Of(Damping), Attenuation, Inertia, Carried, Error, LimitScale,
+                    FromFormula ? " formula" : "");
             }
 
             public Result Copy()
@@ -117,6 +123,14 @@ namespace YanK.PhysicsConverter
         private const int kMostKept = 4096;
         private static readonly Dictionary<string, Result> s_kept = new Dictionary<string, Result>();
 
+        // What a converted chain is held to against the source: settling at most this much slower, swinging at least this far
+        // (a longer chain less), and swinging back past rest at most this share more. The model's numbers miss the real ones by
+        // about kModelSlack, so it has to stay that far inside them.
+        private const double kMostSettle = 1.5, kLeastPeak = 0.6, kLeastLongPeak = 0.4, kMostSwingBack = 0.15, kModelSlack = 0.1, kSwingBackWeight = 4.0;
+        private const int kShortChain = 5;
+        // As the formula had them: a segment with less way back than this has none, and so strong a one is as strong as any.
+        private const float kLeastReturn = 1e-4f, kMostStrength = 50f;
+
         /// <param name="source">The source's segments from the root on, at 60 steps per second.</param>
         /// <param name="gravity">For every segment, how much the target's gravity pulls it back in a step of 90 Hz, see <see cref="MagicaFitChain.Load"/>. Null = none.</param>
         /// <param name="search">False: the start alone, which is quick.</param>
@@ -138,19 +152,24 @@ namespace YanK.PhysicsConverter
                 // What does not swing at all goes along with the root, and swings as it would without that at what moves it
                 // otherwise, such as the bones between the root and the component.
                 var free = source.Select(s => new AnswerFit.Segment { Return = s.Return, Keep = s.Keep, Length = s.Length, Hold = s.Hold }).ToArray();
-                result = Solve(new Problem(free, gravity, false), search);
+                var alone = new Problem(free, gravity, false);
+                result = Solve(alone, search);
+                if (search) result = Insure(alone, result, alone, Formula(free));
                 result.Inertia = 1f;
             }
             else
             {
+                var chosen = problem;
                 result = Solve(problem, search);
                 // What follows the movement more than the turning: the component can give it all of the movement and only some of
                 // the turning instead.
                 if (source.Any(s => s.MoveFollow > s.TurnFollow + kNoticed))
                 {
-                    var carried = Solve(new Problem(source, gravity, true, rooms, rawMotion), search);
-                    if (carried.Error < result.Error) result = carried;
+                    var carriedProblem = new Problem(source, gravity, true, rooms, rawMotion);
+                    var carried = Solve(carriedProblem, search);
+                    if (carried.Error < result.Error) (result, chosen) = (carried, carriedProblem);
                 }
+                if (search && !problem.Still) result = Insure(chosen, result, problem, Formula(source));
             }
             result.Milliseconds = clock.Elapsed.TotalMilliseconds;
             lock (s_kept)
@@ -169,6 +188,56 @@ namespace YanK.PhysicsConverter
             if (search && !problem.Still) result = problem.Search(result);
             result.Carried = problem.Carried;
             return result;
+        }
+
+        /// <summary>
+        /// The values a component got before whole chains were fitted: the first segment alone decides the damping and the
+        /// attenuation, every segment's stiffness goes with its own way back and gets looser towards the end, and the inertia is
+        /// what the source follows of the movement.
+        /// </summary>
+        public static Result Formula(IReadOnlyList<AnswerFit.Segment> source)
+        {
+            int count = source.Count;
+            var first = source[0];
+            if (first.Return < kLeastReturn)
+            {
+                var strongest = source.OrderByDescending(s => s.Return).First();
+                first = new AnswerFit.Segment { Return = strongest.Return, Keep = strongest.Keep };
+            }
+            float strength = StrengthOf(first.Return);
+            var response = new Response(strength / (1f + strength), first.Keep);
+            var setting = MagicaMath.Solve(response, MagicaMath.LagOf(response, first.Hold));
+            double whole = source.Sum(s => Math.Max(s.Length, 1e-6f)), reach = 0.0, moved = 0.0;
+            var result = new Result { Stiffness = new float[count], Damping = new float[count], Attenuation = setting.Attenuation, FromFormula = true };
+            for (int i = 0; i < count; i++)
+            {
+                double length = Math.Max(source[i].Length, 1e-6f), t = (reach += length) / whole;
+                result.Stiffness[i] = (float)Math.Min(1.0, setting.Stiffness * StrengthOf(source[i].Return) / strength * (1.0 + (1.0 / count - 1.0) * t));
+                result.Damping[i] = setting.Damping;
+                moved += Clamp01(source[i].MoveFollow) * length;
+            }
+            result.Inertia = (float)(moved / whole);
+            return result;
+        }
+
+        private static float StrengthOf(float ret) => Math.Min(ret / Math.Max(1f - ret, 1e-6f), kMostStrength);
+
+        /// <summary>
+        /// The fit, unless the model says that it misses more of what a converted chain is held to than the formula does: the
+        /// search only comes as near the source as it can, and where that is not near enough, what components got before may be
+        /// nearer to what is looked for.
+        /// </summary>
+        /// <param name="fitted">The problem <paramref name="fit"/> was found for; <paramref name="plain"/> without anything carried, for <paramref name="formula"/>.</param>
+        private static Result Insure(Problem fitted, Result fit, Problem plain, Result formula)
+        {
+            if (fitted.Still || plain.Still) return fit;
+            int count = fit.Stiffness.Length;
+            double missed = fitted.Compare(fit).Missed(count);
+            if (missed <= 0.0 || plain.Compare(formula).Missed(count) >= missed) return fit;
+            formula.Error = (float)plain.ErrorOf(formula.Stiffness, formula.Damping, formula.Attenuation, formula.Inertia);
+            formula.Searched = fit.Searched;
+            formula.Tries = fit.Tries;
+            return formula;
         }
 
         /// <summary>The inertia that fits best with these fields, for a chain that is not fitted as a whole.</summary>
@@ -227,6 +296,19 @@ namespace YanK.PhysicsConverter
 
             internal Comparison(double peakTurn, double peakStep, double settleTurn, double settleStep, double swingBack) =>
                 (PeakTurn, PeakStep, SettleTurn, SettleStep, SwingBack) = (peakTurn, peakStep, settleTurn, settleStep, swingBack);
+
+            /// <summary>
+            /// How far it is outside what a converted chain is held to, 0 = inside: settling at most 1.5 times as long, swinging at
+            /// least 0.6 times as far (0.4 for more than five segments) and swinging back at most 0.15 more. The model's numbers miss
+            /// the real ones by about 0.1, so it has to stay that far inside them.
+            /// </summary>
+            public double Missed(int segments)
+            {
+                double slowest = kMostSettle - kModelSlack, least = (segments > kShortChain ? kLeastLongPeak : kLeastPeak) + kModelSlack;
+                static double Over(double value, double line) => value > line ? Math.Log(value / line) : 0.0;
+                return Over(SettleTurn, slowest) + Over(SettleStep, slowest) + Over(least, Math.Max(PeakTurn, 1e-3)) + Over(least, Math.Max(PeakStep, 1e-3))
+                       + kSwingBackWeight * Math.Max(SwingBack - (kMostSwingBack - kModelSlack), 0.0);
+            }
 
             public override string ToString() => string.Format(CultureInfo.InvariantCulture, "peak {0:F2}/{1:F2} settle {2:F2}/{3:F2} back {4:+0.00;-0.00}", PeakTurn, PeakStep, SettleTurn, SettleStep, SwingBack);
         }
