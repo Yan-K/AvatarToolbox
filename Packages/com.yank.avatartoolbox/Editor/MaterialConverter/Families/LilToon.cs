@@ -89,7 +89,9 @@ namespace YanK.MaterialConverter
             return new VariantInfo
             {
                 id = id, displayName = menu, shaderGuid = guid, shaderName = shader, canWrite = !shape.multi, isFakeShadow = shape.fakeShadow,
-                compatKey = KeyOf(shape), pipelines = PipelineMask.BuiltIn | PipelineMask.Urp | PipelineMask.Hdrp
+                compatKey = KeyOf(shape), pipelines = PipelineMask.BuiltIn | PipelineMask.Urp | PipelineMask.Hdrp,
+                // One line of the target list for each variant and for Lite; lilToon itself is the row.
+                group = LilShape.ContainerOf(id) + (shape.lite ? "lite" : ""), isMain = id == "lts"
             };
         }
 

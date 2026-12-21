@@ -41,6 +41,7 @@ namespace YanK.MaterialConverter
         readonly List<HistoryRow> _historyRows = new List<HistoryRow>();
         readonly List<HistoryView> _historyViews = new List<HistoryView>();
         [NonSerialized] VisualElement _historyPage, _noHistory;
+        [NonSerialized] Label _historySize;
         [NonSerialized] ListView _historyList;
         [NonSerialized] string _openRecord;                        // folder of the one that is opened
         [NonSerialized] bool _historyThumbs;                       // some are still to come
@@ -64,7 +65,8 @@ namespace YanK.MaterialConverter
             _historyList.unbindItem = (element, _) => ((HistoryView)element).Index = -1;
             _noHistory = YanKUI.Empty("history", T("ymcNoHistory"));
             AddClock(_noHistory.Q<YanKIcon>(), 56f);
-            return YanKUI.Box("ymc-history", _historyList, _noHistory);
+            _historySize = YanKUI.Text(null, "ymc-history__size");
+            return YanKUI.Box("ymc-history", _historyList, _noHistory, YanKUI.Box("ymc-history__foot", YanKUI.Space(), _historySize));
         }
 
         /// <summary>The shared icons have no clock yet, so it is drawn into the empty one.</summary>
@@ -133,7 +135,10 @@ namespace YanK.MaterialConverter
             }
             YanKUI.Show(_historyList, _historyRows.Count > 0);
             YanKUI.Show(_noHistory, _historyRows.Count == 0);
+            _historySize.text = T("ymcBackupSize", EditorUtility.FormatBytes(BackupStore.Records.Sum(r => r.size)));
+            YanKUI.Show(_historySize.parent, _historyRows.Count > 0);
             _historyList.RefreshItems();
+            RefreshDone();
         }
 
         void ShowHistoryRow(HistoryView view, int index)
@@ -281,22 +286,16 @@ namespace YanK.MaterialConverter
             Say(text, result.failed > 0 || result.error != null, back == null ? null : T("ymcUndo"), () => AskRestore(back));
         }
 
-        /// <summary>The rows say again what the files are.</summary>
+        /// <summary>The rows say again what the files are. After Undo the results are gone: that conversion no longer is.</summary>
         void RenewRestored(HistoryRecord record)
         {
-            if (_entries == null) return;
-            _index = null;
+            if (_all == null) return;
             var guids = new HashSet<string>(record.files.Select(f => f.guid).Concat(record.materials.SelectMany(m => new[] { m.source.guid, m.result.guid })).Where(g => !string.IsNullOrEmpty(g)));
-            _entries.RemoveAll(e => e.Found.IsGone);
-            foreach (var entry in _entries)
-            {
-                if (entry.Found.Guid == null ? entry.Outcome == Outcome.None : !guids.Contains(entry.Found.Guid)) continue;
-                Renew(entry);
-                entry.Outcome = Outcome.None;
-                entry.Known = false;
-                entry.Ticked = true;
-            }
-            _lookMore = true;
+            _all.RemoveAll(e => e.Found.IsGone);
+            foreach (var entry in _all) if (entry.Found.Guid != null && guids.Contains(entry.Found.Guid)) Renew(entry);
+            if (record == _done?.Record) ClearResults();
+            _factsDue = _settings.Replace.Value;
+            Refilter();
             RefreshAll();
         }
 

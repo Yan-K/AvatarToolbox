@@ -17,8 +17,8 @@ namespace YanK.MaterialConverter
 
         static readonly VariantInfo[] s_variants = new[]
         {
-            new VariantInfo { id = Metallic, displayName = "Standard", shaderFileId = 46, shaderName = "Standard", compatKey = "standard.metallic" },
-            new VariantInfo { id = Specular, displayName = "Standard (Specular setup)", shaderFileId = 45, shaderName = "Standard (Specular setup)", compatKey = "standard.specular" },
+            new VariantInfo { id = Metallic, displayName = "Standard", isMain = true, shaderFileId = 46, shaderName = "Standard", compatKey = "standard.metallic" },
+            new VariantInfo { id = Specular, displayName = "Standard (Specular setup)", listName = "Standard (Specular)", shaderFileId = 45, shaderName = "Standard (Specular setup)", compatKey = "standard.specular" },
             new VariantInfo { id = Autodesk, displayName = "Autodesk Interactive", shaderFileId = 47, shaderName = "Autodesk Interactive", compatKey = "standard.roughness" }
         }
         .Concat(Old("Legacy Shaders/", 1, "Diffuse Fast", "Bumped Diffuse", "Specular", "Bumped Specular", "Diffuse Detail", "VertexLit", "Diffuse", "Parallax Diffuse", "Parallax Specular"))

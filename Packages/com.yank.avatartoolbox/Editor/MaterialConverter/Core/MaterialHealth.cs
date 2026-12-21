@@ -34,7 +34,7 @@ namespace YanK.MaterialConverter
         }
 
         /// <summary>One SubShader is enough, or a fallback that fits. A project with a pipeline of its own is never called wrong: nothing is known about it.</summary>
-        static bool FitsPipeline(Shader shader, PipelineMask pipeline, int depth = 0)
+        internal static bool FitsPipeline(Shader shader, PipelineMask pipeline, int depth = 0)
         {
             if (pipeline == PipelineMask.None) return true;
             bool open = false;

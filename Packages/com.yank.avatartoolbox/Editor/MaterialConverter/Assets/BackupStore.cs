@@ -96,13 +96,15 @@ namespace YanK.MaterialConverter
         public MaterialNote Reversed() => new MaterialNote { name = name, from = to, to = from, source = result, result = source };
 
         /// <summary>To be asked for while the source is still there. The result comes later.</summary>
+        /// <param name="target">What the run converted to; the family and variant the run chose for this one say it more exactly.</param>
         public static MaterialNote Of(ConversionItem item, string target)
         {
             var found = item.detected; var family = found?.familyId == null ? null : ShaderFamilies.Find(found.familyId);
             string shader = item.model?.source?.shaderName;
             return new MaterialNote
             {
-                name = item.source.name, to = target, source = MaterialRef.Of(item.source),
+                name = item.source.name, source = MaterialRef.Of(item.source),
+                to = item.family == null || item.family is GenericFamily ? target : TargetChoice.NameOf(item.family, item.family.Variant(item.variant)),
                 from = family != null ? TargetChoice.NameOf(family, found.variant == null ? null : family.Variant(found.variant)) : shader?.Substring(shader.LastIndexOf('/') + 1)
             };
         }

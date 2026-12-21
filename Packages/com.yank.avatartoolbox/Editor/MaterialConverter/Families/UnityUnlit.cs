@@ -19,7 +19,7 @@ namespace YanK.MaterialConverter
         {
             // One entry for the four: which of them it is follows from the model.
             BuiltIn(Textured, 10752, "Unlit/Texture", "Unlit"), BuiltIn(Plain, 10755, "Unlit/Color"), BuiltIn(Transparent, 10750, "Unlit/Transparent"), BuiltIn(Cutout, 10751, "Unlit/Transparent Cutout"),
-            new VariantInfo { id = Urp, displayName = "URP Unlit", shaderGuid = "650dd9526735d5b46b79224bc6e94025", shaderName = "Universal Render Pipeline/Unlit", compatKey = "unlit.urp", pipelines = PipelineMask.Urp },
+            new VariantInfo { id = Urp, displayName = "URP Unlit", isMain = true, shaderGuid = "650dd9526735d5b46b79224bc6e94025", shaderName = "Universal Render Pipeline/Unlit", compatKey = "unlit.urp", pipelines = PipelineMask.Urp },
             new VariantInfo { id = UniUnlit, displayName = "UniUnlit", shaderGuid = "8c17b56f4bf084c47872edcb95237e4a", shaderName = "UniGLTF/UniUnlit", compatKey = "unlit.uniunlit", pipelines = PipelineMask.BuiltIn | PipelineMask.Urp },
             Source("lightmapped", BuiltInGuid, 10708, "Mobile/Unlit (Supports Lightmap)"),
             Source(Vrm + "texture", "1a70c9898704e1a4691843883f5101af", 0, "VRM/UnlitTexture"), Source(Vrm + "cutout", "4c9ce97af40038f45811fc4b0975a483", 0, "VRM/UnlitCutout"),
@@ -32,7 +32,8 @@ namespace YanK.MaterialConverter
             Source(Particle + "mobile.multiply", BuiltInGuid, 10723, "Mobile/Particles/Multiply")
         };
 
-        static VariantInfo BuiltIn(string id, long fileId, string shader, string menu = null) => new VariantInfo { id = id, displayName = menu, shaderGuid = BuiltInGuid, shaderFileId = fileId, shaderName = shader, compatKey = "unlit." + id };
+        // The row stands for these and URP Unlit: which one follows from the material and the pipeline.
+        static VariantInfo BuiltIn(string id, long fileId, string shader, string menu = null) => new VariantInfo { id = id, displayName = menu, shaderGuid = BuiltInGuid, shaderFileId = fileId, shaderName = shader, compatKey = "unlit." + id, group = "builtin", isMain = true };
         static VariantInfo Source(string id, string guid, long fileId, string shader) => new VariantInfo { id = id, shaderGuid = guid, shaderFileId = fileId, shaderName = shader, canWrite = false };
 
         public override IReadOnlyList<VariantInfo> Variants() => s_variants;

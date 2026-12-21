@@ -121,7 +121,7 @@ namespace YanK.MaterialConverter
 
         static readonly VariantInfo[] s_variants =
         {
-            new VariantInfo { id = Lit, displayName = "Lit", shaderGuid = "933532a4fcc9baf4fa0491de14d08ed7", shaderName = "Universal Render Pipeline/Lit", compatKey = "urp.lit", pipelines = PipelineMask.Urp },
+            new VariantInfo { id = Lit, displayName = "Lit", isMain = true, shaderGuid = "933532a4fcc9baf4fa0491de14d08ed7", shaderName = "Universal Render Pipeline/Lit", compatKey = "urp.lit", pipelines = PipelineMask.Urp },
             new VariantInfo { id = ComplexLit, displayName = "Complex Lit", shaderGuid = "ee7e4c9a5f6364b688a332c67fc32cca", shaderName = "Universal Render Pipeline/Complex Lit", compatKey = "urp.complexlit", pipelines = PipelineMask.Urp },
             new VariantInfo { id = SimpleLit, displayName = "Simple Lit", shaderGuid = "8d2bb70cbf9db8d4da26e15b26e74248", shaderName = "Universal Render Pipeline/Simple Lit", compatKey = "urp.simplelit", pipelines = PipelineMask.Urp }
         };

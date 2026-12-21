@@ -31,13 +31,16 @@ namespace YanK.MaterialConverter
         static VariantInfo Info(PoiyomiGuids.Entry e)
         {
             bool written = !e.IsPro && (e.version == "10.0" || e.version == "9.3");
+            bool fur = e.name.IndexOf("Fur", StringComparison.Ordinal) >= 0;
             // Fur, Grab Pass and the like are not offered: PickShader takes them when the material needs them.
             string menu = !written || e.name != "Poiyomi Toon" && e.name != "Poiyomi Toon World" && e.name != "Poiyomi Toon URP" && e.name != "Poiyomi Toon URP World" ? null
                 : e.version == "10.0" ? e.name : e.name + " " + e.version;
             return new VariantInfo
             {
                 id = e.Id, displayName = menu, shaderGuid = e.guid, shaderName = e.fullName, compatKey = Key(e.version), canWrite = written,
-                pipelines = e.IsUrp ? PipelineMask.Urp : PipelineMask.BuiltIn
+                pipelines = e.IsUrp ? PipelineMask.Urp : PipelineMask.BuiltIn,
+                // One line for each version in the target list; World and URP are the same line, the pipeline picks.
+                listName = !written ? null : fur ? "Poiyomi Fur" : menu != null ? "Poiyomi Toon " + e.version : null, group = !written ? null : fur ? "fur" : e.version
             };
         }
 

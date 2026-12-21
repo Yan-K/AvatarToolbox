@@ -17,7 +17,7 @@ namespace YanK.MaterialConverter
 
         static readonly VariantInfo[] s_variants =
         {
-            new VariantInfo { id = Plain, displayName = "NonToon", shaderGuid = "78361b0b760724141a2d2c09100cf00f", shaderName = "NonToon", compatKey = "nontoon", pipelines = PipelineMask.BuiltIn | PipelineMask.Urp, minUrpMajor = 17 },
+            new VariantInfo { id = Plain, displayName = "NonToon", isMain = true, shaderGuid = "78361b0b760724141a2d2c09100cf00f", shaderName = "NonToon", compatKey = "nontoon", pipelines = PipelineMask.BuiltIn | PipelineMask.Urp, minUrpMajor = 17 },
             // Not in the menu: the model decides.
             new VariantInfo { id = Fur, shaderGuid = "ecae2da2bee224d439be859858777d00", shaderName = "NonToonFur", compatKey = "nontoon.fur", pipelines = PipelineMask.BuiltIn | PipelineMask.Urp, minUrpMajor = 17 }
         };

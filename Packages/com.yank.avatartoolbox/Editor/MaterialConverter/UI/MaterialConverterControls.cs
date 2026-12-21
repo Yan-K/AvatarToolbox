@@ -57,33 +57,78 @@ namespace YanK.MaterialConverter
         }
     }
 
-    /// <summary>How far something is, in one to three stages. The present one is wider and has the text.</summary>
-    internal sealed class StageBar : VisualElement
+    /// <summary>The place where materials can be dropped: a dashed frame, which USS can't draw.</summary>
+    internal sealed class DashedBox : VisualElement
     {
-        readonly VisualElement[] _stages = new VisualElement[3], _fills = new VisualElement[3];
-        readonly Label[] _texts = new Label[3];
+        const float kDash = 4f, kGap = 3f, kRadius = 4f;
+        static readonly Color s_line = new Color32(0x77, 0x77, 0x77, 0xff);
 
-        public StageBar()
+        public DashedBox()
         {
-            AddToClassList("ymc-progress");
-            for (int i = 0; i < 3; i++)
-            {
-                _stages[i] = YanKUI.Box("ymc-progress__stage", _fills[i] = YanKUI.Box("ymc-progress__fill"), _texts[i] = YanKUI.Text(null, "ymc-progress__text"));
-                Add(_stages[i]);
-            }
+            AddToClassList("ymc-drop");
+            generateVisualContent += Draw;
         }
 
-        public void Set(int stages, int now, float amount, string text)
+        void Draw(MeshGenerationContext context)
         {
-            for (int i = 0; i < 3; i++)
+            var r = new Rect(0.5f, 0.5f, layout.width - 1f, layout.height - 1f);
+            if (r.width < 10f || r.height < 10f) return;
+            var p = context.painter2D;
+            p.strokeColor = s_line;
+            p.lineWidth = 1f;
+            // Along the edges only; the corners are short arcs.
+            Edge(p, new Vector2(r.xMin + kRadius, r.yMin), new Vector2(r.xMax - kRadius, r.yMin));
+            Edge(p, new Vector2(r.xMax, r.yMin + kRadius), new Vector2(r.xMax, r.yMax - kRadius));
+            Edge(p, new Vector2(r.xMax - kRadius, r.yMax), new Vector2(r.xMin + kRadius, r.yMax));
+            Edge(p, new Vector2(r.xMin, r.yMax - kRadius), new Vector2(r.xMin, r.yMin + kRadius));
+            Corner(p, new Vector2(r.xMin + kRadius, r.yMin + kRadius), 180f);
+            Corner(p, new Vector2(r.xMax - kRadius, r.yMin + kRadius), 270f);
+            Corner(p, new Vector2(r.xMax - kRadius, r.yMax - kRadius), 0f);
+            Corner(p, new Vector2(r.xMin + kRadius, r.yMax - kRadius), 90f);
+        }
+
+        static void Edge(Painter2D p, Vector2 from, Vector2 to)
+        {
+            float length = (to - from).magnitude;
+            var way = (to - from) / length;
+            p.BeginPath();
+            for (float at = 0f; at < length; at += kDash + kGap)
             {
-                YanKUI.Show(_stages[i], i < stages);
-                _stages[i].EnableInClassList("ymc-progress__stage--now", i == now);
-                _stages[i].EnableInClassList("ymc-progress__stage--first", i == 0);
-                _stages[i].EnableInClassList("ymc-progress__stage--last", i == stages - 1);
-                _fills[i].style.width = Length.Percent(i < now ? 100f : i == now ? Mathf.Clamp01(amount) * 100f : 0f);
-                _texts[i].text = i == now ? text : null;
+                p.MoveTo(from + way * at);
+                p.LineTo(from + way * Mathf.Min(length, at + kDash));
             }
+            p.Stroke();
+        }
+
+        static void Corner(Painter2D p, Vector2 center, float from)
+        {
+            p.BeginPath();
+            p.Arc(center, kRadius, from, from + 90f);
+            p.Stroke();
+        }
+    }
+
+    /// <summary>The one bar of a conversion or a scan, in place of the button: how many of how many, nothing about stages.</summary>
+    internal sealed class ProgressLine : VisualElement
+    {
+        readonly VisualElement _fill = new VisualElement();
+        readonly Label _text = YanKUI.Text(null, "ymc-progress__text");
+
+        public ProgressLine()
+        {
+            AddToClassList("ymc-progress");
+            _fill.AddToClassList("ymc-progress__fill");
+            _fill.pickingMode = _text.pickingMode = PickingMode.Ignore;
+            Add(_fill);
+            Add(_text);
+        }
+
+        public string Text => _text.text;
+
+        public void Set(float amount, string text)
+        {
+            _fill.style.width = Length.Percent(Mathf.Clamp01(amount) * 100f);
+            _text.text = text;
         }
     }
 }

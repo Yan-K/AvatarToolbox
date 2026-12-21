@@ -9,8 +9,12 @@ namespace YanK.MaterialConverter
 {
     internal enum ConversionStage { Preparing, Textures, Saving, Done }
 
-    /// <summary>Skipped = a Fake Shadow on its way to another family: that slot stays, or is removed (<see cref="WriteOptions.removeFakeShadowSlots"/>). Saved = its file is written.</summary>
-    internal enum ConversionState { Waiting, Unsupported, Skipped, Ready, Saved, Failed, Cancelled }
+    /// <summary>Skipped = left alone, <see cref="ConversionItem.skip"/> says why (already the target, a Fake Shadow on its way to another family, or the user's choice). Saved = its file is written.
+    /// Any shader is read and written, by the names of its properties when no family knows it.</summary>
+    internal enum ConversionState { Waiting, Skipped, Ready, Saved, Failed, Cancelled }
+
+    /// <summary>Why a material was left out, or what was done in place of converting it.</summary>
+    internal enum SkipReason { None, SameShader, KeptFakeShadow, RemovedFakeShadow, ByUser, InModelOrPackage, ReadOnlyFile }
 
     /// <summary>Something the tool itself found wrong. Its text is always in the language of now; those of Unity and the system stay as they are.</summary>
     internal sealed class ConversionException : Exception
@@ -26,9 +30,11 @@ namespace YanK.MaterialConverter
         public readonly Material source;
         public DetectResult detected;                              // set before: the user's choice. Otherwise found by asking the families
         public ConversionState state;
+        public SkipReason skip;                                    // Skipped: why. Can be set before the run starts, the material is then left alone
         public Exception error;                                    // Failed: why
         public MaterialModel model;                                // after RenderOptions; what the target was written from
         public string variant;                                     // VariantInfo.id of the target
+        public ShaderFamily family;                                // that wrote it; a target with several families chooses one for each material
         public Material result;                                    // in memory while Ready, the saved asset once Saved; otherwise null
         public bool native;                                        // copied property by property (WriteNative)
         public readonly List<(BakeRequest request, BakeHandle handle)> bakes = new List<(BakeRequest, BakeHandle)>();
@@ -38,6 +44,7 @@ namespace YanK.MaterialConverter
         internal MaterialAccess access;
         internal ReadResult read;
         internal WriteResult write;
+        internal WriteOptions options;                             // the run's, with the variant this one goes to
 
         public ConversionItem(Material source) { this.source = source; }
     }
@@ -52,7 +59,7 @@ namespace YanK.MaterialConverter
     /// <summary>The conversion, in steps small enough for a window to draw between them. Until the first file is saved the project does not change; cancelled before that, nothing has happened.</summary>
     internal sealed class ConversionRun : IDisposable
     {
-        readonly ShaderFamily _family;
+        readonly ConversionTarget _target;
         readonly WriteOptions _options;
         readonly IBakePlan _plan;
         readonly IConversionOutput _output;
@@ -60,23 +67,31 @@ namespace YanK.MaterialConverter
         readonly HashSet<BakeRequest> _solids = new HashSet<BakeRequest>();
         int _next;
         bool _cancel, _computed;
+        float _textures;
 
         /// <param name="plan">Null = no texture can be made; every request gets a handle with an error.</param>
         /// <param name="output">Null = save nothing (preview, estimate): materials stay in <see cref="ConversionItem.result"/>, in memory, until this is disposed.</param>
         /// <param name="maxTextureSize">0 = no limit of its own.</param>
-        public ConversionRun(IEnumerable<ConversionItem> items, ShaderFamily family, WriteOptions options, IBakePlan plan, IConversionOutput output, int maxTextureSize = 0)
+        public ConversionRun(IEnumerable<ConversionItem> items, ConversionTarget target, WriteOptions options, IBakePlan plan, IConversionOutput output, int maxTextureSize = 0)
         {
-            Items = items.ToList(); _family = family; _options = options; _plan = plan; _output = output; _maxTextureSize = maxTextureSize;
+            Items = items.ToList(); _target = target; _options = options; _plan = plan; _output = output; _maxTextureSize = maxTextureSize;
             if (Items.Count == 0) Stage = ConversionStage.Done;
         }
+
+        /// <summary>Always to this family and options.variant, and never skipped as already there.</summary>
+        public ConversionRun(IEnumerable<ConversionItem> items, ShaderFamily family, WriteOptions options, IBakePlan plan, IConversionOutput output, int maxTextureSize = 0)
+            : this(items, new ConversionTarget { entry = new TargetEntry { id = family.Id, name = family.DisplayName }, IsKnown = family.State == FamilyState.Ready, For = _ => (family, options.variant) }, options, plan, output, maxTextureSize) { }
 
         public IReadOnlyList<ConversionItem> Items { get; }
         public ConversionStage Stage { get; private set; }
         /// <summary>Materials looked at in Preparing and Saving.</summary>
         public int Done => _next;
         public int Total => Items.Count;
-        /// <summary>0–1, in Textures.</summary>
-        public float TextureProgress { get; private set; }
+        /// <summary>0–1 over all of the work, never goes back, 1 only when there is nothing left to wait for. The only number the window shows: as materials, <see cref="Shown"/> of <see cref="Total"/>.</summary>
+        public float Progress => Stage == ConversionStage.Done ? 1f : Total == 0 ? 0f : Stage == ConversionStage.Preparing ? .3f * _next / Total : Stage == ConversionStage.Textures ? .3f + .4f * TextureProgress : .7f + .3f * _next / Total;
+        public int Shown => Mathf.FloorToInt(Progress * Total);
+        /// <summary>0–1, in Textures. Never goes back, also when a second round of textures is asked for.</summary>
+        public float TextureProgress { get => _textures; private set => _textures = Mathf.Max(_textures, Mathf.Clamp01(value)); }
         public bool Cancelled { get; private set; }
         /// <summary>Called while textures are computed, which is one long step: draw a progress bar; return false to cancel.</summary>
         public Func<ConversionRun, bool> OnTextureProgress;
@@ -139,15 +154,17 @@ namespace YanK.MaterialConverter
 
         void Prepare(ConversionItem item)
         {
+            if (item.skip != SkipReason.None) { item.state = ConversionState.Skipped; return; }
             var source = item.access = MaterialAccess.Open(item.source);
+            // The finder shares one result between the materials of a shader: it is never changed here.
             var found = item.detected ??= ShaderFamilies.Detect(source);
             var from = found.familyId == null ? null : ShaderFamilies.Find(found.familyId);
-            // A guess below 0.6 is not good enough to go by: the user has to say what it is.
-            if (from == null || from.State == FamilyState.Planned || found.confidence < 0.6f) { item.state = ConversionState.Unsupported; return; }
-            source.SavedFlags = from.SavedFlags;
+            var reader = from ?? ShaderFamilies.Generic;
+            source.SavedFlags = reader.SavedFlags;
+            var variant = from?.Variant(found.variant);
 
-            var variant = found.variant == null ? null : from.Variant(found.variant);
-            if (variant != null && variant.isFakeShadow && from.Id != _family.Id) { item.state = ConversionState.Skipped; return; }
+            // Already what was asked for. A broken one is converted all the same: that can mend it.
+            if (_target.IsAlready != null && source.Broken == BrokenKind.None && _target.IsAlready(found, source.ShaderGuid, source.ShaderFileId)) { Skip(item, SkipReason.SameShader); return; }
 
             item.read = new ReadResult { model = new MaterialModel { source = Describe(item, from, variant), native = source.CaptureNative(found.compatKey) } };
             var model = item.read.model;
@@ -155,11 +172,20 @@ namespace YanK.MaterialConverter
             model.surface.instancing = item.source.enableInstancing;
             model.surface.doubleSidedGI = item.source.doubleSidedGI;
             model.extra.vrcFallback = source.GetTag("VRCFallback");
-            from.Read(source, found, item.read);
+            reader.Read(source, found, item.read);
             RenderOptions.Apply(item.model = item.read.model, _options);
             model = item.model;
 
-            var shader = _family.PickShader(model, _options, out item.variant);
+            var (family, chosen) = _target.For(model);
+            item.family = family ?? throw new ConversionException("ymcErrorNoShader");
+            var options = item.options = chosen == _options.variant ? _options : _options.With(chosen);
+            if (variant != null && variant.isFakeShadow && from.Id != family.Id && _options.fakeShadow != FakeShadowChoice.Convert)
+            {
+                Skip(item, _options.fakeShadow == FakeShadowChoice.Keep ? SkipReason.KeptFakeShadow : SkipReason.RemovedFakeShadow);
+                return;
+            }
+
+            var shader = family.PickShader(model, options, out item.variant);
             if (shader == null) throw new ConversionException("ymcErrorNoShader");
             item.target = MaterialAccess.Create(shader, item.source.name);
             item.result = item.target.Material;
@@ -169,12 +195,57 @@ namespace YanK.MaterialConverter
             item.result.doubleSidedGI = model.surface.doubleSidedGI;
 
             item.write = new WriteResult();
-            item.native = _options.KeepsRenderState && model.native != null && _family.WriteNative(model.native, item.target, item.variant, _options, item.write);
+            item.native = options.KeepsRenderState && model.native != null && family.WriteNative(model.native, item.target, item.variant, options, item.write);
             if (item.native) item.result.globalIlluminationFlags = item.source.globalIlluminationFlags;
-            else _family.Write(model, item.target, item.variant, _options, item.write);
+            else family.Write(model, item.target, item.variant, options, item.write);
+            Variants(item, from, variant, family, shader);
 
             foreach (var request in item.write.bakes) item.bakes.Add((request, Ask(request.job, request.slot)));
             item.state = ConversionState.Ready;
+        }
+
+        static void Skip(ConversionItem item, SkipReason why) { item.skip = why; item.state = ConversionState.Skipped; }
+
+        static ReportEntry Warning(string code, string property, params string[] args) => new ReportEntry { kind = ReportKind.Warning, code = code, property = property, args = args };
+
+        /// <summary>What only names could tell, and the shaders nobody knows (detection.md §1.4): one line each, so the user knows to look.</summary>
+        static void Variants(ConversionItem item, ShaderFamily from, VariantInfo variant, ShaderFamily family, Shader shader)
+        {
+            var read = item.read.report; var written = item.write.report; var found = item.detected;
+            string sourceName = item.model.source.shaderName ?? "";
+            if (from == null || from.State == FamilyState.Planned) read.Add(Warning("readByName", null, from?.DisplayName ?? sourceName));
+            else if (found.confidence < 0.6f) read.Add(Warning("familyGuessed", null, from.DisplayName));
+            if (family is GenericFamily || family.State == FamilyState.Planned) written.Add(Warning("writtenByName", null, family is GenericFamily ? shader.name : family.DisplayName));
+
+            var target = family.Variant(item.variant);
+            bool same = from == family && variant != null && target != null && family.SameGroup(variant.id, target.id);
+            if (variant != null && variant.isUnknown)
+            {
+                read.Add(Warning("variantUnknown", null, variant.ListName ?? variant.shaderName));
+                // lilToon says this itself, in one line.
+                if (!same && !item.model.extra.unsupported.Any(n => n.id == "variantOwn") && item.access.ShaderName != null)
+                    Own(item, ShaderProfile.Added(item.source.shader, from.Original(variant)), variant.ListName ?? variant.shaderName);
+            }
+            if (target != null && target.isUnknown && (variant == null || !variant.isUnknown || !same))
+            {
+                written.Add(Warning("variantUnknown", null, target.ListName ?? target.shaderName));
+                var on = ShaderProfile.OnByDefault(shader, family.Original(target));
+                if (!same && on.Count > 0 && !written.Any(e => e.code == "variantDefaultOn")) written.Add(Warning("variantDefaultOn", string.Join(", ", on), string.Join(", ", on)));
+            }
+            // Read by names: what went neither through the model nor over by its own name.
+            if (item.model.native?.familyData is ShaderProfile profile && !item.native)
+                Own(item, item.model.native.props.Where(p => !profile.Owns(p.name)).Select(p => p.name), sourceName);
+        }
+
+        /// <summary>One line for the settings of the source that the target has nowhere: those that are not at their default.</summary>
+        static void Own(ConversionItem item, IEnumerable<string> names, string shader)
+        {
+            var native = item.model.native;
+            if (native == null) return;
+            var copied = item.write.copied;
+            var own = names.Distinct().Where(n => !ShaderProfile.IsInternal(n) && !ShaderProfile.IsRenderState(n) && !copied.Contains(n) && native.props.Any(p => p.name == n && !p.isDefault && !p.IsEmptyTexture())).ToList();
+            if (own.Count == 0) return;
+            item.read.report.Add(new ReportEntry { grade = Grade.Dropped, property = string.Join(", ", own), code = "ownSettings", args = new[] { own.Count.ToString(), shader } });
         }
 
         static SourceInfo Describe(ConversionItem item, ShaderFamily family, VariantInfo variant)
@@ -183,10 +254,10 @@ namespace YanK.MaterialConverter
             return new SourceInfo
             {
                 materialName = item.source.name,
-                shaderName = found.originalShader ?? source.ShaderName ?? variant?.shaderName ?? family.DisplayName,
+                shaderName = found.originalShader ?? source.ShaderName ?? variant?.shaderName ?? family?.DisplayName,
                 shaderGuid = source.ShaderGuid,
                 shaderFileId = source.ShaderFileId,
-                familyId = family.Id,
+                familyId = family?.Id,
                 variant = found.variant,
                 confidence = found.confidence,
                 evidence = found.evidence,
@@ -276,7 +347,7 @@ namespace YanK.MaterialConverter
             item.state = ConversionState.Saved;
             if (saved != made && !EditorUtility.IsPersistent(made)) UnityEngine.Object.DestroyImmediate(made);
             // The file is complete without this, so a mistake here does not undo it.
-            try { if (!item.native && _family.AfterSave(item.model, item.variant, saved)) AssetDatabase.SaveAssetIfDirty(saved); }
+            try { if (!item.native && item.family.AfterSave(item.model, item.variant, saved)) AssetDatabase.SaveAssetIfDirty(saved); }
             catch (Exception e) { Debug.LogException(e, saved); }
         }
 
@@ -285,6 +356,10 @@ namespace YanK.MaterialConverter
             var read = new List<ReportEntry>(item.read.report);
             var written = new List<ReportEntry>(item.write.report);
             var model = item.model;
+            // A variant nobody knows that lacks what the writer expects: that was not written (detection.md §1.4).
+            if (item.family?.Variant(item.variant)?.isUnknown == true)
+                foreach (var entry in written)
+                    if (entry.property != null && entry.grade != Grade.Dropped && item.target.Undeclared.Contains(entry.property)) { entry.grade = Grade.Dropped; entry.code = "notInTarget"; }
             if (item.native)
             {
                 foreach (var p in model.native.props) if (p.textureGuid != null) read.Add(GoneTexture(p.name, p.textureGuid));

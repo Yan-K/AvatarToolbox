@@ -12,7 +12,7 @@ using Object = UnityEngine.Object;
 
 namespace YanK.MaterialConverter
 {
-    internal enum SourceKind { Asset, OpenScenes, Project }
+    internal enum SourceKind { Asset, OpenScenes, Project, ProjectAndPackages }
 
     /// <summary>One thing the user wants the materials of: a material, an object, a prefab or model, a folder, a scene file, all open scenes, or the project.</summary>
     [Serializable]
@@ -23,6 +23,7 @@ namespace YanK.MaterialConverter
 
         public static MaterialSource OpenScenes => new MaterialSource { kind = SourceKind.OpenScenes };
         public static MaterialSource Project => new MaterialSource { kind = SourceKind.Project };
+        public static MaterialSource ProjectAndPackages => new MaterialSource { kind = SourceKind.ProjectAndPackages };
 
         /// <summary>Null for something that can't have materials.</summary>
         public static MaterialSource Of(Object o)
@@ -59,7 +60,16 @@ namespace YanK.MaterialConverter
         public string ShaderName;                                  // null when the shader is gone
         public BrokenKind Broken;
         public DetectResult Detected;                              // never null
+        public string ShaderGuid;                                  // null for a shader in memory. Also there when the shader is gone
+        public long ShaderFileId;
+        public SpecialKind Special;                                // None = always listed. The finder finds all of them, the window leaves the others out unless the user wants them
         public readonly List<MaterialUser> Users = new List<MaterialUser>();
+
+        // What Special is decided from (SpecialMaterials.Of).
+        internal SpecialKind ByShader;                             // or by the file it is in
+        internal bool IsSurface, IsScreen;                         // a shader that is always listed; its main texture is a render texture
+        internal bool IsPicked;                                    // the user put in this very material
+        internal int Uses;                                         // SpecialMaterials.UseOf of all that use it
 
         public FoundMaterial(Material kept, string guid, long fileId) { _kept = kept; Guid = guid; FileId = fileId; }
 
@@ -114,6 +124,7 @@ namespace YanK.MaterialConverter
     internal sealed class ScannedFile
     {
         public string guid, shader, parent;                        // Unity saves null as an empty text
+        public string[] main;                                      // SpecialMaterials.MainTextures
         public long stamp, shaderId;
         public bool read, loaded;                                  // its text was read; its materials had to be loaded, and are these
         public List<ScannedMaterial> materials = new List<ScannedMaterial>();
@@ -123,7 +134,10 @@ namespace YanK.MaterialConverter
     internal sealed class ScannedMaterial
     {
         public long id;
-        public string name, shader, family, variant, compatKey, evidence, originalShader;
+        public string name, shader, shaderGuid, family, variant, compatKey, evidence, originalShader;
+        public long shaderId;
+        public SpecialKind byShader;
+        public bool surface, screen;
         public BrokenKind broken;
         public SourceSupport support;
         public float confidence;
@@ -133,21 +147,23 @@ namespace YanK.MaterialConverter
             var d = found.Detected;
             return new ScannedMaterial
             {
-                id = found.FileId, name = found.Name, shader = found.ShaderName, broken = found.Broken,
+                id = found.FileId, name = found.Name, shader = found.ShaderName, shaderGuid = found.ShaderGuid, shaderId = found.ShaderFileId, broken = found.Broken,
+                byShader = found.ByShader, surface = found.IsSurface, screen = found.IsScreen,
                 family = d.familyId, variant = d.variant, compatKey = d.compatKey, evidence = d.evidence, originalShader = d.originalShader, support = d.support, confidence = d.confidence
             };
         }
 
         public FoundMaterial Found(string guid) => new FoundMaterial(null, guid, id)
         {
-            Name = name, ShaderName = OrNull(shader), Broken = broken,
+            Name = name, ShaderName = OrNull(shader), ShaderGuid = OrNull(shaderGuid), ShaderFileId = shaderId, Broken = broken,
+            ByShader = byShader, IsSurface = surface, IsScreen = screen,
             Detected = new DetectResult { familyId = OrNull(family), variant = OrNull(variant), compatKey = OrNull(compatKey), evidence = OrNull(evidence), originalShader = OrNull(originalShader), support = support, confidence = confidence }
         };
 
         internal static string OrNull(string text) => string.IsNullOrEmpty(text) ? null : text;
     }
 
-    /// <summary>Finds the materials of the sources, in steps small enough for a window to draw between them. Of a material file only the text is read, unless nobody knows its shader.</summary>
+    /// <summary>Finds the materials of the sources, in steps small enough for a window to draw between them. Of a material file only the text is read, unless its shader can't tell what it is.</summary>
     internal sealed class MaterialFinder
     {
         readonly struct FileInfo
@@ -155,15 +171,29 @@ namespace YanK.MaterialConverter
             public readonly bool read;                             // false: binary, or no material in it
             public readonly string shader, parent;
             public readonly long shaderId;
-            public FileInfo(string shader, long shaderId, string parent) { read = true; this.shader = shader; this.shaderId = shaderId; this.parent = parent; }
+            public readonly string[] main;
+            public FileInfo(string shader, long shaderId, string parent, string[] main) { read = true; this.shader = shader; this.shaderId = shaderId; this.parent = parent; this.main = main; }
         }
+
+        /// <summary>What all materials of one shader have in common.</summary>
+        sealed class ShaderInfo
+        {
+            public string name, tags;                              // name null = it is gone
+            public BrokenKind broken;
+            public int main = SpecialMaterials.AllMain;
+            public DetectResult detected;                          // shared by its materials; null = each has to be asked itself
+            public (SpecialKind kind, bool surface) special;       // only when detected is known
+        }
+
+        /// <summary>The sky of a scene: nobody put in this material.</summary>
+        sealed class Sky { public Material material; }
 
         readonly IEnumerator _work;
         readonly Dictionary<(string, long), FoundMaterial> _byFile = new Dictionary<(string, long), FoundMaterial>();
         readonly Dictionary<Material, FoundMaterial> _inMemory = new Dictionary<Material, FoundMaterial>();
         readonly HashSet<(FoundMaterial, MaterialUser)> _uses = new HashSet<(FoundMaterial, MaterialUser)>();
         readonly Dictionary<Shader, BrokenKind> _health = new Dictionary<Shader, BrokenKind>();
-        readonly Dictionary<(string, long), (string name, BrokenKind broken)> _shaders = new Dictionary<(string, long), (string, BrokenKind)>();
+        readonly Dictionary<(string, long), ShaderInfo> _shaders = new Dictionary<(string, long), ShaderInfo>();
         readonly Dictionary<string, FileInfo> _files = new Dictionary<string, FileInfo>();
         readonly Dictionary<string, long> _stamps = new Dictionary<string, long>();
         readonly Dictionary<string, List<FoundMaterial>> _loaded = new Dictionary<string, List<FoundMaterial>>();
@@ -182,7 +212,7 @@ namespace YanK.MaterialConverter
         public List<FoundMaterial> Found { get; } = new List<FoundMaterial>();
         public int Done { get; private set; }
         public int Total { get; private set; }
-        /// <summary>How many materials had to be loaded only for this. A model is loaded as a whole.</summary>
+        /// <summary>How many materials and shaders had to be loaded only for this. A model is loaded as a whole.</summary>
         public int Loaded { get; private set; }
 
         /// <summary>Looks into the next component or file. Returns false when there are no more.</summary>
@@ -197,7 +227,7 @@ namespace YanK.MaterialConverter
             foreach (var stamp in _stamps)
             {
                 _files.TryGetValue(stamp.Key, out var info);
-                var file = new ScannedFile { guid = stamp.Key, stamp = stamp.Value, read = info.read, shader = info.shader, shaderId = info.shaderId, parent = info.parent };
+                var file = new ScannedFile { guid = stamp.Key, stamp = stamp.Value, read = info.read, shader = info.shader, shaderId = info.shaderId, parent = info.parent, main = info.main };
                 if (file.loaded = _loaded.TryGetValue(stamp.Key, out var all)) file.materials.AddRange(all.Select(ScannedMaterial.Of));
                 memory.files.Add(file);
             }
@@ -215,7 +245,7 @@ namespace YanK.MaterialConverter
 
         IEnumerator Work(List<MaterialSource> sources)
         {
-            var places = new List<object>();                       // materials, components, paths
+            var places = new List<object>();                       // materials, skies, components, paths
             foreach (var source in sources) places.AddRange(Places(source));
             Total = places.Count;
             foreach (object place in places)
@@ -231,8 +261,17 @@ namespace YanK.MaterialConverter
         void LookInto(object place)
         {
             if (place is string path) AddFile(path);
-            else if (place is Material material) { if (material != null) Add(material); }
-            else if (place is Component component && component != null) foreach (var (property, used) in References(component)) AddUser(Add(used), component, property);
+            else if (place is Material material) { if (material != null) Decide(Add(material), picked: true); }
+            else if (place is Sky sky) { if (sky.material != null) Decide(Add(sky.material), SpecialMaterials.SkyUse); }
+            else if (place is Component component && component != null)
+            {
+                int use = 0;
+                foreach (var (property, used) in References(component))
+                {
+                    if (use == 0) use = SpecialMaterials.UseOf(component);
+                    AddUser(Add(used), component, property, use);
+                }
+            }
         }
 
         // ── Where to look ──
@@ -240,6 +279,7 @@ namespace YanK.MaterialConverter
         static IEnumerable<object> Places(MaterialSource source)
         {
             if (source.kind == SourceKind.Project) return FilesIn("Assets");
+            if (source.kind == SourceKind.ProjectAndPackages) return FilesIn();
             if (source.kind == SourceKind.OpenScenes)
             {
                 var all = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Where(s => s.isLoaded).SelectMany(InScene);
@@ -247,7 +287,7 @@ namespace YanK.MaterialConverter
                 if (stage != null) all = all.Concat(InObject(stage.prefabContentsRoot));
                 var sky = RenderSettings.skybox;
                 // Every new scene has Unity's own sky.
-                return sky != null && !IsBuiltIn(sky) ? all.Append(sky) : all;
+                return sky != null && !IsBuiltIn(sky) ? all.Append(new Sky { material = sky }) : all;
             }
             if (source.asset is GameObject root) return InObject(root);
             if (source.asset is Material material) return new object[] { material };
@@ -263,16 +303,16 @@ namespace YanK.MaterialConverter
         static IEnumerable<object> InScene(Scene scene) => scene.GetRootGameObjects().SelectMany(InObject);
         static IEnumerable<object> InObject(GameObject root) => root.GetComponentsInChildren<Component>(true).Where(CanHoldMaterials);
 
-        /// <summary>The material of a font is part of the font; with another shader its letters are gone.</summary>
-        static IEnumerable<object> FilesIn(string folder) => AssetDatabase.FindAssets("t:Material", new[] { folder }).Select(AssetDatabase.GUIDToAssetPath).Distinct()
-            .Where(p => IsMaterialFile(p) || AssetDatabase.GetMainAssetTypeAtPath(p)?.Name.EndsWith("FontAsset", StringComparison.Ordinal) != true);
+        /// <param name="folder">Null = Assets and all packages.</param>
+        static IEnumerable<object> FilesIn(string folder = null) =>
+            (folder == null ? AssetDatabase.FindAssets("t:Material") : AssetDatabase.FindAssets("t:Material", new[] { folder })).Select(AssetDatabase.GUIDToAssetPath).Distinct();
 
         static bool CanHoldMaterials(Component c)
         {
             if (c == null) return false;
             if (c is Renderer || c is Skybox) return true;
             string type = c.GetType().FullName;
-            return c is MonoBehaviour ? !type.StartsWith("TMPro.", StringComparison.Ordinal) : type == "UnityEngine.Terrain" || type == "UnityEngine.Projector";
+            return c is MonoBehaviour || type == "UnityEngine.Terrain" || type == "UnityEngine.Projector";
         }
 
         static IEnumerable<(string path, Material material)> References(Component owner)
@@ -311,11 +351,13 @@ namespace YanK.MaterialConverter
         FoundMaterial Add(Material material, bool keep = true)
         {
             FoundMaterial found;
+            string path = null;
             if (EditorUtility.IsPersistent(material) && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(material, out string guid, out long id))
             {
                 if (_byFile.TryGetValue((guid, id), out found)) return found;
+                path = AssetDatabase.GetAssetPath(material);
                 found = _byFile[(guid, id)] = new FoundMaterial(keep ? material : null, guid, id);
-                if (!keep) found.Stamp = Stamp(guid, AssetDatabase.GetAssetPath(material));
+                if (!keep) found.Stamp = Stamp(guid, path);
             }
             else
             {
@@ -324,16 +366,51 @@ namespace YanK.MaterialConverter
             }
             found.Name = material.name;
             found.Broken = MaterialHealth.Check(material, _health);
-            found.ShaderName = MaterialHealth.IsMissing(material.shader) ? null : material.shader.name;
-            found.Detected = ShaderFamilies.Detect(MaterialAccess.Open(material));
+            // Opening it goes through all it has stored: only for what neither its shader nor the text of its file can tell.
+            MaterialAccess access = null;
+            MaterialAccess Open() => access ??= MaterialAccess.Open(material);
+            if (MaterialHealth.IsMissing(material.shader)) { found.ShaderGuid = Open().ShaderGuid; found.ShaderFileId = Open().ShaderFileId; }
+            else if (AssetDatabase.TryGetGUIDAndLocalFileIdentifier(material.shader, out string shaderGuid, out long shaderId)) { found.ShaderGuid = shaderGuid; found.ShaderFileId = shaderId; }
+            var shader = ShaderOf(found.ShaderGuid, found.ShaderFileId, path, material);
+            found.ShaderName = shader.name;
+            found.Detected = shader.detected ?? ShaderFamilies.Detect(Open());
+            (found.ByShader, found.IsSurface) = shader.detected != null ? shader.special : SpecialMaterials.Of(found.ShaderGuid, found.ShaderFileId, shader.name, shader.tags, found.Detected);
+            if (SpecialMaterials.IsInFont(path)) (found.ByShader, found.IsSurface) = (SpecialKind.Font, false);
+            var file = IsMaterialFile(path) && found.FileId == MaterialRef.kMain && !EditorUtility.IsDirty(material) ? Read(found.Guid) : default;
+            // A model can't have one.
+            found.IsScreen = file.read ? IsScreen(file, shader) : !(path != null && AssetImporter.GetAtPath(path) is ModelImporter) && SpecialMaterials.IsScreen(Open());
             Found.Add(found);
+            Decide(found);
             return found;
         }
 
-        void AddUser(FoundMaterial found, Component owner, string path)
+        void AddUser(FoundMaterial found, Component owner, string path, int use)
         {
             var user = new MaterialUser(owner, path);
-            if (_uses.Add((found, user))) found.Users.Add(user);
+            if (!_uses.Add((found, user))) return;
+            found.Users.Add(user);
+            if ((found.Uses & use) == 0) Decide(found, use);
+        }
+
+        /// <summary>Again with everything new that is learned about a material, as what uses it is found later.</summary>
+        static void Decide(FoundMaterial found, int use = 0, bool picked = false)
+        {
+            found.Uses |= use;
+            found.IsPicked |= picked;
+            found.Special = SpecialMaterials.Of(found);
+        }
+
+        /// <summary>A variant shows the main texture of its parent where it has none of its own.</summary>
+        bool IsScreen(FileInfo file, ShaderInfo shader)
+        {
+            var files = new List<string[]> { file.main };
+            for (int depth = 0; file.parent != null && depth < 32; depth++)
+            {
+                file = Read(file.parent);
+                if (!file.read) break;
+                files.Add(file.main);
+            }
+            return SpecialMaterials.IsScreen(files, shader.main);
         }
 
         void AddFile(string path)
@@ -349,24 +426,28 @@ namespace YanK.MaterialConverter
             }
             if (_byFile.ContainsKey((guid, MaterialRef.kMain))) return;
 
+            // With changes that are not saved yet it is what it is in memory.
+            if (AssetDatabase.IsMainAssetAtPathLoaded(path) && AssetDatabase.LoadAssetAtPath<Material>(path) is Material live && live != null && EditorUtility.IsDirty(live)) { Add(live, false); return; }
+
             var file = Read(guid);
-            var detected = TopShader(file, out string shader, out long shaderId, out bool orphan) ? ShaderFamilies.MatchGuid(shader, shaderId) : null;
-            if (detected == null || detected.support == SourceSupport.Unknown)
+            var known = TopShader(file, out string shader, out long shaderId, out bool orphan) ? ShaderOf(shader, shaderId, path) : null;
+            if (known?.detected == null)
             {
-                if (shader != null && !orphan && _before.ContainsKey(guid) && CanStay(ShaderOf(path, shader, shaderId).broken) && Remember(guid, path)) return;
+                if (known != null && !orphan && _before.ContainsKey(guid) && CanStay(known.broken) && Remember(guid, path)) return;
                 Stamp(guid, path);
                 var material = AssetDatabase.LoadAssetAtPath<Material>(path);
                 Loaded++;
                 if (material != null) _loaded[guid] = new List<FoundMaterial> { Add(material, false) };
                 return;
             }
-            var known = ShaderOf(path, shader, shaderId);
             var found = _byFile[(guid, MaterialRef.kMain)] = new FoundMaterial(null, guid, MaterialRef.kMain)
             {
-                Name = Path.GetFileNameWithoutExtension(path), ShaderName = known.name, Detected = detected,
-                Broken = known.broken == BrokenKind.None && orphan ? BrokenKind.VariantBroken : known.broken
+                Name = Path.GetFileNameWithoutExtension(path), ShaderName = known.name, ShaderGuid = shader, ShaderFileId = shaderId, Detected = known.detected,
+                Broken = known.broken == BrokenKind.None && orphan ? BrokenKind.VariantBroken : known.broken,
+                ByShader = known.special.kind, IsSurface = known.special.surface, IsScreen = IsScreen(file, known)
             };
             Found.Add(found);
+            Decide(found);
         }
 
         /// <summary>The pipeline is the same as in the scan before, a shader that was missing need not be.</summary>
@@ -385,23 +466,63 @@ namespace YanK.MaterialConverter
                     found.Stamp = file.stamp;
                     // A file that was renamed is the same file.
                     if (IsMaterialFile(path)) found.Name = Path.GetFileNameWithoutExtension(path);
+                    Decide(found);
                 }
                 all.Add(found);
             }
             return true;
         }
 
-        (string name, BrokenKind broken) ShaderOf(string path, string shader, long shaderId) => _shaders.TryGetValue((shader, shaderId), out var known) ? known : _shaders[(shader, shaderId)] = Look(path, shader);
+        // ── One shader ──
 
-        /// <summary>Asks the shader itself, by way of the first material that has it.</summary>
-        (string, BrokenKind) Look(string path, string shaderGuid)
+        /// <param name="path">A material file that has it.</param>
+        /// <param name="material">The material, if it is loaded anyway.</param>
+        ShaderInfo ShaderOf(string guid, long id, string path, Material material = null)
         {
-            if (string.IsNullOrEmpty(AssetDatabase.GUIDToAssetPath(shaderGuid))) return (null, BrokenKind.ShaderMissing);
-            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
-            Loaded++;
-            if (material == null || MaterialHealth.IsMissing(material.shader)) return (null, BrokenKind.ShaderMissing);
-            var broken = MaterialHealth.Check(material, _health);
-            return (material.shader.name, broken == BrokenKind.VariantBroken ? BrokenKind.None : broken);
+            if (guid != null && _shaders.TryGetValue((guid, id), out var known)) return known;
+            var info = new ShaderInfo();
+            var detected = ShaderFamilies.MatchGuid(guid, id);
+            bool byGuid = detected.support != SourceSupport.Unknown, gone = material == null && string.IsNullOrEmpty(AssetDatabase.GUIDToAssetPath(guid));
+            // When its guid is enough the shader is loaded alone: a material brings all its textures.
+            Material probe = null;
+            bool same = true;
+            if (material == null && !gone)
+            {
+                var alone = byGuid ? Load(guid, id) : null;
+                material = alone != null ? probe = new Material(alone) { hideFlags = HideFlags.HideAndDontSave } : AssetDatabase.LoadAssetAtPath<Material>(path);
+                Loaded++;
+                // Its parent can have another shader in memory than in its file. Then this is only true of this material.
+                same = probe != null || material == null || MaterialHealth.IsMissing(material.shader)
+                    || AssetDatabase.TryGetGUIDAndLocalFileIdentifier(material.shader, out string loaded, out long loadedId) && loaded == guid && loadedId == id;
+            }
+            try
+            {
+                var shader = material != null ? material.shader : null;
+                if (MaterialHealth.IsMissing(shader)) info.broken = BrokenKind.ShaderMissing;
+                else
+                {
+                    info.name = shader.name;
+                    info.main = SpecialMaterials.MainOf(shader);
+                    info.broken = MaterialHealth.Check(material, _health);
+                    if (info.broken == BrokenKind.VariantBroken) info.broken = BrokenKind.None;
+                    if (!SpecialMaterials.IsSurface(info.name)) info.tags = SpecialMaterials.TagsOf(shader);
+                    // A hidden shader can be a locked one, and then only the material knows of what; unless its name says it is something special.
+                    if (!byGuid && (!SpecialMaterials.IsHidden(info.name) || !IsListed(SpecialMaterials.Of(guid, id, info.name, info.tags)))) { detected = ShaderFamilies.Detect(MaterialAccess.Open(material)); byGuid = true; }
+                }
+            }
+            finally { if (probe != null) Object.DestroyImmediate(probe); }
+            if (byGuid) { info.detected = detected; info.special = SpecialMaterials.Of(guid, id, info.name, info.tags, detected); }
+            return guid == null || !same ? info : _shaders[(guid, id)] = info;
+        }
+
+        static bool IsListed(SpecialKind kind) => kind == SpecialKind.None || kind == SpecialKind.Hidden;
+
+        /// <summary>Null for Unity's built-in ones, and when the file has another one under this number.</summary>
+        static Shader Load(string guid, long id)
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            var shader = path.StartsWith("Assets/", StringComparison.Ordinal) || path.StartsWith("Packages/", StringComparison.Ordinal) ? AssetDatabase.LoadAssetAtPath<Shader>(path) : null;
+            return shader != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(shader, out string _, out long found) && found == id ? shader : null;
         }
 
         // ── The text of a file ──
@@ -412,13 +533,13 @@ namespace YanK.MaterialConverter
             string path = AssetDatabase.GUIDToAssetPath(guid), file = string.IsNullOrEmpty(path) || !IsMaterialFile(path) ? null : FileUtil.GetPhysicalPath(path);
             if (file == null || !File.Exists(file)) return _files[guid] = info;
             long stamp = Stamp(guid, path);
-            if (_before.TryGetValue(guid, out var before) && before.read && before.stamp == stamp) return _files[guid] = new FileInfo(ScannedMaterial.OrNull(before.shader), before.shaderId, ScannedMaterial.OrNull(before.parent));
+            if (_before.TryGetValue(guid, out var before) && before.read && before.stamp == stamp) return _files[guid] = new FileInfo(ScannedMaterial.OrNull(before.shader), before.shaderId, ScannedMaterial.OrNull(before.parent), before.main);
             Opened++;
             string block = MaterialFile.Block(File.ReadAllText(file), MaterialRef.kMain.ToString());
             if (block != null)
             {
                 var (shader, shaderId) = Reference(block, "m_Shader");
-                info = new FileInfo(shader, shaderId, Reference(block, "m_Parent").guid);
+                info = new FileInfo(shader, shaderId, Reference(block, "m_Parent").guid, SpecialMaterials.MainTextures(block));
             }
             return _files[guid] = info;
         }

@@ -85,9 +85,18 @@ namespace YanK.MaterialConverter
         // ── What is installed ──
 
         static List<VariantInfo> s_all;
+        static int s_version = -1;
 
-        /// <summary>lilToon's own shaders, then those of all variants in the project.</summary>
-        public static IReadOnlyList<VariantInfo> All => s_all ??= LilToonFamily.Own.Concat(Scan()).ToList();
+        /// <summary>lilToon's own shaders, then those of all variants in the project. Looked for again when ShaderIndex says the shaders changed.</summary>
+        public static IReadOnlyList<VariantInfo> All
+        {
+            get
+            {
+                if (s_all != null && s_version == ShaderIndex.Version) return s_all;
+                s_version = ShaderIndex.Version;
+                return s_all = LilToonFamily.Own.Concat(Scan()).ToList();
+            }
+        }
 
         /// <summary>Goes by the names alone, so it finds variants nobody has seen. One shader of each is loaded, to see that it has lilToon's properties.</summary>
         static IEnumerable<VariantInfo> Scan()
@@ -113,6 +122,7 @@ namespace YanK.MaterialConverter
                     var v = LilToonFamily.Info(pair.Key + "/" + file, null, shader);
                     v.menuName = MenuName;
                     v.ownName = brand?.name ?? pair.Key;
+                    v.isUnknown = brand == null;
                     if (brand != null) { v.pipelines = brand.pipelines; v.canWrite &= brand.canWrite; }
                     // "lts" comes first, if there is one.
                     if (offer && v.canWrite) { v.displayName = brand?.name ?? pair.Key; offer = false; }
@@ -125,16 +135,6 @@ namespace YanK.MaterialConverter
         {
             var shader = Shader.Find(name);
             return shader != null && shader.FindPropertyIndex("_lilToonVersion") >= 0;
-        }
-
-        sealed class Watcher : AssetPostprocessor
-        {
-            static readonly string[] s_kinds = { ".shader", ".lilcontainer", ".lilblock", ".shadergraph" };
-
-            static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] movedFrom)
-            {
-                if (s_all != null && imported.Concat(deleted).Any(path => s_kinds.Any(kind => path.EndsWith(kind, StringComparison.OrdinalIgnoreCase)))) s_all = null;
-            }
         }
 
         // ── Writing ──
@@ -167,27 +167,9 @@ namespace YanK.MaterialConverter
         }
 
         /// <summary>Switches of a variant nobody knows that are on from the start.</summary>
-        public static List<string> OnByDefault(Shader shader, Shader lilToon)
-        {
-            var found = new List<string>();
-            if (lilToon == null) return found;
-            for (int i = 0; i < shader.GetPropertyCount(); i++)
-            {
-                string name = shader.GetPropertyName(i);
-                var type = shader.GetPropertyType(i);
-                bool number = type == UnityEngine.Rendering.ShaderPropertyType.Float || type == UnityEngine.Rendering.ShaderPropertyType.Range, whole = type == UnityEngine.Rendering.ShaderPropertyType.Int;
-                if (!number && !whole || lilToon.FindPropertyIndex(name) >= 0 || (number ? shader.GetPropertyDefaultFloatValue(i) : shader.GetPropertyDefaultIntValue(i)) == 0f) continue;
-                bool toggle = shader.GetPropertyAttributes(i).Any(a => a.IndexOf("Toggle", StringComparison.OrdinalIgnoreCase) >= 0);
-                if (toggle || new[] { "Enable", "Use", "IsOn", "Active" }.Any(word => name.Contains(word))) found.Add(name);
-            }
-            return found;
-        }
+        public static List<string> OnByDefault(Shader shader, Shader lilToon) => ShaderProfile.OnByDefault(shader, lilToon);
 
         /// <summary>What a shader has that lilToon's own shader of the same kind does not. Empty when lilToon is not there to compare.</summary>
-        public static IEnumerable<string> Added(Shader shader, Shader lilToon)
-        {
-            for (int i = 0; lilToon != null && i < shader.GetPropertyCount(); i++)
-                if (lilToon.FindPropertyIndex(shader.GetPropertyName(i)) < 0) yield return shader.GetPropertyName(i);
-        }
+        public static IEnumerable<string> Added(Shader shader, Shader lilToon) => ShaderProfile.Added(shader, lilToon);
     }
 }

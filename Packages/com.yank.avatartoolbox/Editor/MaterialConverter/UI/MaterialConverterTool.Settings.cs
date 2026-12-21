@@ -11,153 +11,130 @@ namespace YanK.MaterialConverter
     /// <summary>The settings page. Everything counts at once; what the settings mean for a conversion is in <see cref="ConverterSettings.ToOptions"/>.</summary>
     internal sealed partial class MaterialConverterTool
     {
-        static readonly int[] s_sizes = { 512, 1024, 2048, 4096, 8192 }, s_keeps = { 10, 20, 50, 0 };
+        static readonly int[] s_sizes = { 512, 1024, 2048, 4096, 8192 }, s_mobileSizes = { 256, 512, 1024, 2048 }, s_keeps = { 0, 10, 20, 50 };
 
-        [NonSerialized] YanKChoice _where;
-        [NonSerialized] TextField _path;
-        [NonSerialized] Label _pathHint;
-        [NonSerialized] VisualElement _pathLine, _sizeRow, _bakeKinds;
-        [NonSerialized] Toggle _removeShadow;
-        [NonSerialized] List<Toggle> _ofMode;                      // what the render mode decides when one is picked
-        [NonSerialized] bool _typingPath;
+        /// <summary>Everything on the page that shows a setting, to show it again when it was changed elsewhere.</summary>
+        readonly List<Action> _showSettings = new List<Action>();
+        /// <summary>The blocks of single families, by the row of the target list that says whether the family is installed.</summary>
+        readonly Dictionary<string, VisualElement> _familyBlocks = new Dictionary<string, VisualElement>();
+        [NonSerialized] DropdownField _textureFolder;
+        [NonSerialized] VisualElement _textureRows;
+        [NonSerialized] List<Toggle> _ofMode;                      // what a render mode decides once one is picked
 
         VisualElement BuildSettings()
         {
-            var sides = YanKUI.Box("ymc-settings", YanKUI.Box("ymc-settings__side", General().ToArray()), YanKUI.Box("ymc-settings__side", Special().ToArray()));
-            sides.ElementAt(1).AddToClassList("ymc-settings__right");
+            _showSettings.Clear();
+            _familyBlocks.Clear();
+            var left = YanKUI.Box("ymc-settings__column", NewTextures(),
+                Family("row:liltoon", T("ymcFakeShadow"), Row(T("ymcWhenConverting"), Choice(_settings.FakeShadow, new[] { 0, 1, 2 }, new[] { "ymcShadowKeep", "ymcShadowRemove", "ymcShadowConvert" }.Select(T)), true)),
+                Family("row:poiyomi", "Poiyomi", Switch("ymcPoiMarkAnimated", _settings.PoiMarkAnimated)),
+                Family("row:mtoon", "MToon", Row(T("ymcFromRealistic"), Choice(_settings.MToonLook, new[] { 0, 1 }, new[] { T("ymcKeepLook"), T("ymcToonShadows") }), true)),
+                Family("row:vrc", "VRChat Toon", Switch("ymcMobileShadows", _settings.MobileShadows), Row(T("ymcMaxSize"), Choice(_settings.MobileMaxSize, s_mobileSizes, s_mobileSizes.Select(s => s.ToString())))),
+                Family("row:nilotoon", "NiloToon", Switch("ymcAddComponent", _settings.NiloComponent)),
+                Family("row:potatoon", "PotaToon", Switch("ymcAddComponent", _settings.PotaComponent), Switch("ymcPotaReminders", _settings.PotaReminders)),
+                Block(T("ymcHistory"), Row(T("ymcKeepHistory"), Choice(_settings.KeepHistory, s_keeps, s_keeps.Select(n => n == 0 ? T("ymcKeepAll") : T("ymcKeepLast", n))))));
+            var listSpecial = Switch("ymcListSpecial", _settings.ListSpecial, Refilter);
+            var right = YanKUI.Box("ymc-settings__column", Block(T("ymcMaterials"), listSpecial, Switch("ymcWarnAnimations", _settings.WarnAnimations), Switch("ymcNotifyImports", _settings.NotifyImports)), Advanced());
+            right.AddToClassList("ymc-settings__right");
             var page = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
             page.AddToClassList("yk-page");
-            page.contentContainer.style.flexGrow = 1f;
-            page.Add(sides);
+            page.AddToClassList("ymc-settings-page");
+            page.Add(YanKUI.Box("ymc-settings", left, right));
             return page;
         }
 
-        IEnumerable<VisualElement> General()
+        static VisualElement Block(string title, params VisualElement[] children)
         {
-            _where = new YanKChoice(T("ymcNextToSource"), T("ymcCustomFolder"));
-            _where.Picked += index => { _settings.CustomFolder.Value = index == 1; RefreshSettings(); RefreshTicks(); };
-            var where = YanKUI.Line(_where);
-            where.AddToClassList("ymc-first");
-            yield return YanKUI.Block(YanKUI.Title(T("ymcOutputFolder")), where, BuildPath(),
-                Switch("ymcAssignCopies", _settings.AssignCopies, true, "ymcAssignCopiesTip"));
-
-            var create = Switch("ymcCreateTextures", _settings.CreateTextures, true);
-            create.AddToClassList("yk-strong");
-            yield return YanKUI.Block(create, _sizeRow = Choice("ymcMaxSize", _settings.MaxSize, s_sizes, s_sizes.Select(s => s.ToString()), true));
-
-            var remind = YanKUI.Block();
-            if (Finished.Has(ToolParts.Animations)) remind.Add(Switch("ymcWarnAnimations", _settings.WarnAnimations, true, "ymcWarnAnimationsTip"));
-            if (Finished.Has(ToolParts.Imports)) remind.Add(Switch("ymcNotifyImports", _settings.NotifyImports, false));
-            if (remind.childCount > 0) yield return remind;
-
-            if (Finished.Has(ToolParts.History)) yield return YanKUI.Block(Choice("ymcKeepHistory", _settings.KeepHistory, s_keeps, s_keeps.Select(n => n == 0 ? T("ymcKeepAll") : T("ymcKeepLast", n)), false));
+            var block = YanKUI.Block(YanKUI.Title(title));
+            block.AddToClassList("ymc-block");
+            foreach (var child in children) block.Add(child);
+            return block;
         }
 
-        IEnumerable<VisualElement> Special()
-        {
-            if (Finished.Has(ToolParts.Poiyomi))
-            {
-                var poiyomi = new YanKFold("Poiyomi", null, _wide || Target?.Family.Id == "poiyomi");
-                poiyomi.Add(Switch("ymcPoiMarkAnimated", _settings.PoiMarkAnimated, true, "ymcPoiMarkAnimatedTip"));
-                poiyomi.Add(Switch("ymcPoiLock", _settings.PoiLock, false, "ymcPoiLockTip"));
-                yield return poiyomi;
-            }
+        VisualElement Family(string row, string title, params VisualElement[] children) => _familyBlocks[row] = Block(title, children);
 
+        VisualElement NewTextures()
+        {
+            _textureFolder = new DropdownField();
+            _textureFolder.RegisterValueChangedCallback(_ => PickTextureFolder(_textureFolder.index));
+            _textureRows = YanKUI.Box("ymc-rows", Row(T("ymcSaveTo"), _textureFolder), Row(T("ymcMaxSize"), Choice(_settings.MaxSize, s_sizes, s_sizes.Select(s => s.ToString()))));
+            return Block(T("ymcNewTextures"), Switch("ymcCreateTextures", _settings.CreateTextures), _textureRows);
+        }
+
+        VisualElement Advanced()
+        {
             var advanced = new YanKFold(T("ymcAdvanced"), null, _settings.AdvancedOpen.Value);
+            advanced.AddToClassList("ymc-block");
             advanced.Opened += open => _settings.AdvancedOpen.Value = open;
             var modes = new[] { "ymcModeSame", "ymcModeOpaque", "ymcModeCutout", "ymcModeTransparent" };
-            advanced.Add(Choice("ymcRenderMode", _settings.RenderMode, new[] { 0, 1, 2, 3 }, modes.Select(T), true, "ymcRenderModeTip"));
+            advanced.Add(Row(T("ymcRenderMode"), Choice(_settings.RenderMode, new[] { 0, 1, 2, 3 }, modes.Select(T)), true));
             advanced.Add(YanKUI.Text(T("ymcCopyFrom"), "ymc-sub"));
-            _ofMode = new List<Toggle>
-            {
-                Switch("ymcCopyQueue", _settings.CopyQueue, true, "ymcCopyQueueTip"), Switch("ymcCopyZWrite", _settings.CopyZWrite, true, "ymcCopyZWriteTip"), Switch("ymcCopyBlend", _settings.CopyBlend, true, "ymcCopyBlendTip")
-            };
-            advanced.Add(YanKUI.Box("ymc-pairs", Switch("ymcCopyCull", _settings.CopyCull, true, "ymcCopyCullTip"), _ofMode[0], Switch("ymcCopyStencil", _settings.CopyStencil, true, "ymcCopyStencilTip"), _ofMode[1], _ofMode[2]));
-            advanced.Add(YanKUI.Text(T("ymcBakeKinds"), "ymc-sub"));
-            advanced.Add(_bakeKinds = YanKUI.Box("ymc-pairs",
-                Switch("ymcBakeColor", _settings.BakeColor, true, "ymcBakeColorTip"), Switch("ymcBakeNormal", _settings.BakeNormal, true, "ymcBakeNormalTip"),
-                Switch("ymcBakeShadow", _settings.BakeShadow, true, "ymcBakeShadowTip"), Switch("ymcBakeEmission", _settings.BakeEmission, true, "ymcBakeEmissionTip"),
-                Switch("ymcBakeMatCap", _settings.BakeMatCap, true, "ymcBakeMatCapTip"), Switch("ymcBakeMasks", _settings.BakeMasks, true, "ymcBakeMasksTip")));
-            _removeShadow = Switch("ymcRemoveFakeShadow", _settings.RemoveFakeShadow, true, "ymcRemoveFakeShadowTip");
-            _removeShadow.AddToClassList("ymc-gap");
-            advanced.Add(_removeShadow);
-            advanced.Add(Switch("ymcAvatarSafe", _settings.AvatarSafeLight, true, "ymcAvatarSafeTip"));
-            yield return advanced;
+            _ofMode = new List<Toggle> { Switch("ymcCopyQueue", _settings.CopyQueue), Switch("ymcCopyZWrite", _settings.CopyZWrite), Switch("ymcCopyBlend", _settings.CopyBlend) };
+            advanced.Add(YanKUI.Box("ymc-pairs", Switch("ymcCopyCull", _settings.CopyCull), _ofMode[0], Switch("ymcCopyStencil", _settings.CopyStencil), _ofMode[1], _ofMode[2]));
+            var safe = Switch("ymcAvatarSafe", _settings.AvatarSafeLight);
+            safe.AddToClassList("ymc-gap");
+            advanced.Add(safe);
+            advanced.Add(Switch("ymcVariantEffects", _settings.VariantEffects));
+            return advanced;
         }
 
-        /// <param name="matters">It changes what comes out, so the list is worked out again.</param>
-        Toggle Switch(string key, Setting<bool> setting, bool matters, string tip = null) =>
-            YanKUI.Check(T(key), setting.Value, on => { setting.Value = on; Changed(matters); }, tip == null ? null : T(tip));
-
-        VisualElement Choice(string key, Setting<int> setting, int[] values, IEnumerable<string> names, bool matters, string tip = null)
+        Toggle Switch(string key, Setting<bool> setting, Action then = null)
         {
-            var field = new DropdownField(names.ToList(), Mathf.Max(0, Array.IndexOf(values, setting.Value))) { tooltip = tip == null ? null : T(tip) };
+            var toggle = YanKUI.Check(T(key), setting.Value, on => { setting.Value = on; then?.Invoke(); RefreshSettings(); });
+            _showSettings.Add(() => toggle.SetValueWithoutNotify(setting.Value));
+            return toggle;
+        }
+
+        DropdownField Choice(Setting<int> setting, int[] values, IEnumerable<string> names)
+        {
+            var field = new DropdownField(names.ToList(), Mathf.Max(0, Array.IndexOf(values, setting.Value)));
             field.RegisterValueChangedCallback(_ =>
             {
                 if (field.index < 0) return;
                 setting.Value = values[field.index];
-                Changed(matters);
+                RefreshSettings();
             });
-            return YanKUI.Row(T(key), field);
+            _showSettings.Add(() => field.SetValueWithoutNotify(field.choices[Mathf.Max(0, Array.IndexOf(values, setting.Value))]));
+            return field;
         }
 
-        void Changed(bool matters)
+        List<string> TextureFolderNames()
         {
-            if (matters) Forget(false);
-            RefreshSettings();
-            RefreshRows();
+            var names = new List<string> { T("ymcNextToOriginal") };
+            if (!string.IsNullOrEmpty(_settings.TextureFolder.Value)) names.Add(_settings.TextureFolder.Value);
+            names.Add(T("ymcChooseFolder"));
+            return names;
         }
 
-        VisualElement BuildPath()
+        void PickTextureFolder(int index)
         {
-            _path = new TextField();
-            _path.AddToClassList("yk-grow");
-            _path.AddToClassList("ymc-path");
-            _path.SetValueWithoutNotify(_settings.OutputFolder.Value);
-            _path.RegisterValueChangedCallback(e =>
+            var names = TextureFolderNames();
+            if (index == names.Count - 1)
             {
-                _settings.OutputFolder.Value = e.newValue;
-                RefreshTicks();
-            });
-            // TextField has no placeholder in 2022.3.
-            _pathHint = YanKUI.Text("Assets/…", "ymc-path__hint");
-            _pathHint.pickingMode = PickingMode.Ignore;
-            _path.Add(_pathHint);
-            _typingPath = false;
-            _path.RegisterCallback<FocusInEvent>(_ => { _typingPath = true; RefreshPath(); });
-            _path.RegisterCallback<FocusOutEvent>(_ => { _typingPath = false; _path.schedule.Execute(RefreshPath); });
-            return _pathLine = YanKUI.Line(_path, YanKUI.Flat("folder", PickOutput, T("ymcBrowse")));
+                _textureFolder.schedule.Execute(() =>
+                {
+                    string picked = PickFolder(T("ymcSaveTo"));
+                    if (picked != null) _settings.TextureFolder.Value = picked;
+                    RefreshSettings();
+                });
+                return;
+            }
+            if (index == 0) _settings.TextureFolder.Value = string.Empty;
+            RefreshSettings();
         }
 
-        void PickOutput()
-        {
-            string picked = EditorUtility.OpenFolderPanel(T("ymcOutputFolder"), "Assets", string.Empty);
-            if (string.IsNullOrEmpty(picked)) return;
-            if (!OutputFolder.IsValid(picked)) { Say(T("ymcBadFolder"), true); return; }
-            _settings.OutputFolder.Value = OutputFolder.Normalize(picked);
-            RefreshPath();
-            RefreshTicks();
-        }
-
-        void RefreshPath()
-        {
-            string folder = _settings.OutputFolder.Value;
-            if (!_typingPath && OutputFolder.IsValid(folder)) _settings.OutputFolder.Value = folder = OutputFolder.Normalize(folder);
-            if (!_typingPath) _path.SetValueWithoutNotify(folder);
-            YanKUI.Show(_pathHint, !_typingPath && string.IsNullOrEmpty(folder));
-        }
-
-        /// <summary>What has no effect as the other settings are can't be changed.</summary>
+        /// <summary>What the settings are now; a family's block only while its shader is installed. What has no effect as the others are is greyed.</summary>
         void RefreshSettings()
         {
-            if (!IsShown) return;
-            _where.Set(_settings.CustomFolder.Value ? 1 : 0);
-            YanKUI.Show(_pathLine, _settings.CustomFolder.Value);
-            YanKUI.Show(_sizeRow, _settings.CreateTextures.Value);
+            if (!IsShown || _textureFolder == null) return;
+            foreach (var show in _showSettings) show();
+            var names = TextureFolderNames();
+            _textureFolder.choices = names;
+            _textureFolder.SetValueWithoutNotify(names[names.Count > 2 ? 1 : 0]);
+            _textureRows.SetEnabled(_settings.CreateTextures.Value);
             foreach (var toggle in _ofMode) toggle.SetEnabled(_settings.RenderMode.Value == (int)RenderModeChoice.SameAsSource);
-            _bakeKinds.SetEnabled(_settings.CreateTextures.Value);
-            _removeShadow.SetEnabled(_settings.AssignCopies.Value && !_settings.Replace.Value);
-            RefreshPath();
+            var rows = TargetList.Rows();
+            foreach (var block in _familyBlocks) YanKUI.Show(block.Value, rows.Any(r => r.id == block.Key && r.note != TargetNote.NotInstalled));
         }
     }
 }

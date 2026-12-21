@@ -125,8 +125,16 @@ namespace YanK.MaterialConverter
         public int minUrpMajor;                                    // 0 = no limit
         public bool canWrite = true;                               // false = only as a source (Legacy, Mobile)
         public bool isFakeShadow;                                  // lilToon's Fake Shadow: can only be converted within the family; when converting to another family, the conversion keeps or removes that slot
+        public string listName;                                    // its line below the family in the target list; null = displayName. Neither = no line of its own
+        public string group;                                       // variants of one group share one line of the list, and a material in any of them already is there (cutout, outline, the other pipeline); null = the id
+        public bool isMain;                                        // what the family's own row stands for: its group gets no line below the row
+        public bool isUnknown;                                     // found in the project and in no table (detection.md §1.4): its own settings mean nothing to the converter
 
-        const string BuiltInGuid = "0000000000000000f000000000000000";
+        public string Group => group ?? id;
+        /// <summary>Null = not listed.</summary>
+        public string ListName => listName ?? displayName;
+
+        internal const string BuiltInGuid = "0000000000000000f000000000000000";
 
         /// <summary>Returns null when it is not found.</summary>
         public Shader Load()
@@ -172,6 +180,7 @@ namespace YanK.MaterialConverter
         public List<ReportEntry> report = new List<ReportEntry>();
         public List<BakeRequest> bakes = new List<BakeRequest>();  // the textures it needs; after baking, apply of each one is called in list order
         public Action<IMaterialAccess> finish;                     // what is only done after every apply (keywords, passes, official validation functions, queue); null = nothing
+        public HashSet<string> copied = new HashSet<string>();     // source properties that went over under their own name (generic family); what is left of the source's own settings is reported by the conversion
     }
 
     /// <summary>Render Mode. All but SameAsSource = forces that mode; Render Queue, ZWrite and Blend are then decided by the mode, not by CopyState.</summary>
@@ -204,6 +213,9 @@ namespace YanK.MaterialConverter
         All = MainColor | Normal | Shadow | Emission | MatCap | Masks
     }
 
+    /// <summary>What becomes of a lilToon Fake Shadow on its way to another family.</summary>
+    internal enum FakeShadowChoice { Keep, RemoveSlot, Convert }
+
     /// <summary>What the user chose on the settings page (ui.md §8). Everything automatic that changes the result has to have a switch here. Who has to do what when one is off is in model.md §0.4.</summary>
     internal sealed class WriteOptions
     {
@@ -219,11 +231,16 @@ namespace YanK.MaterialConverter
         public bool avatarSafeLight;                               // false = as in the source; true = when the source has no lower and upper limit for brightness, the writer fills in the safe values of its own family and switches off vertex lights
         public Dictionary<string, bool> toggles = new Dictionary<string, bool>();  // the family's own switches, the UI fills in all of them every time; not listed = false. For example "vrc.toonlit.bakeShade"
 
+        public int mobileMaxSize = 1024;                           // Max Size of the textures for the mobile shaders of VRChat
+
         // ── Handled by the conversion, writers do not look at these ──
-        public bool removeFakeShadowSlots;                         // removes the Fake Shadow slots from renderers that got new materials; no effect when the target is the same family (lilToon)
+        public FakeShadowChoice fakeShadow;                        // no effect when the target is the same family (lilToon). RemoveSlot: the slots go from renderers that got new materials, never when the originals are replaced
+        public bool removeFakeShadowSlots => fakeShadow == FakeShadowChoice.RemoveSlot;
 
         public bool CanBake(BakeKinds kind) => allowBake && (bakeKinds & kind) != 0;
         public bool Toggle(string key) => toggles.TryGetValue(key, out bool on) && on;
+        /// <summary>The same for another variant: a target with several families chooses one for each material.</summary>
+        internal WriteOptions With(string chosen) { var o = (WriteOptions)MemberwiseClone(); o.variant = chosen; return o; }
         /// <summary>All render state is as in the source. When false, the fast path cannot be taken, because it moves everything over as it is.</summary>
         public bool KeepsRenderState => renderMode == RenderModeChoice.SameAsSource && copy == CopyState.All;
     }
@@ -274,8 +291,39 @@ namespace YanK.MaterialConverter
         public abstract FamilyGroup Group { get; }
         public virtual int Order => 0;                             // from low to high within a group
         public virtual FamilyState State => FamilyState.Ready;
-        public abstract IReadOnlyList<VariantInfo> Variants();     // a fixed list, includes what is not installed; ask VariantInfo.Status whether it can be used
-        public VariantInfo Variant(string id) => Variants().FirstOrDefault(v => v.id == id);
+        public abstract IReadOnlyList<VariantInfo> Variants();     // a fixed list, includes what is not installed; ask VariantInfo.Status whether it can be used. The target list uses Discover
+        /// <summary>Of the table, of what Discover found, or a shader this family recognizes by its name and properties. Null when none of them has this id.</summary>
+        public VariantInfo Variant(string id) => id == null ? null : Variants().FirstOrDefault(v => v.id == id) ?? ShaderFamilies.Installed(this).FirstOrDefault(v => v.id == id) ?? ShaderFamilies.Unlisted(this, id);
+
+        // ── What is in this project (detection.md §1) ──
+
+        /// <summary>Properties only shaders of this family declare. ShaderIndex looks for them in the text of every .shader file and keeps their display names.</summary>
+        public virtual IReadOnlyList<string> Marks => Array.Empty<string>();
+
+        /// <summary>A shader that is in no table: its data when it is of this family, otherwise null. mark gives the display name of a property of <see cref="Marks"/>, "" when it has none, and null when the shader does not declare it (or that is not known yet).
+        /// Fill in what only the family knows (listName, group, canWrite, pipelines, compatKey); the id is the shader's name, and the rest is filled in by the caller. A name starting with Hidden/ is recognized, but never listed.</summary>
+        public virtual VariantInfo Recognize(string shader, Func<string, string> mark) => null;
+
+        /// <summary>The variants that are in this project: those of the table that are installed, and the shaders <see cref="Recognize"/> knows. Loads nothing. Ask through <see cref="ShaderFamilies.Installed"/>, which keeps the result until the project changes.</summary>
+        public virtual IEnumerable<VariantInfo> Discover(ShaderIndex shaders)
+        {
+            var table = Variants();
+            foreach (var v in table) if (shaders.Has(v)) yield return v;
+            var guids = new HashSet<string>(table.Where(v => v.shaderGuid != null).Select(v => v.shaderGuid));
+            var names = new HashSet<string>(table.Where(v => v.shaderName != null).Select(v => v.shaderName));
+            foreach (var entry in shaders.Shaders)
+            {
+                if (entry.guid != null && guids.Contains(entry.guid) || names.Contains(entry.name)) continue;
+                var found = Recognize(entry.name, entry.Mark);
+                if (found != null) yield return ShaderFamilies.Complete(found, entry.name, entry.guid, entry.fileId);
+            }
+        }
+
+        /// <summary>The shader of this family an unknown variant was made from, to tell what that adds. Null = not known, or not installed.</summary>
+        public virtual Shader Original(VariantInfo variant) => null;
+
+        /// <summary>A material of the one is already of the other: they share a line of the target list.</summary>
+        public virtual bool SameGroup(string a, string b) => a == b || a != null && b != null && Variant(a)?.Group is string x && x == Variant(b)?.Group;
 
         // ── Recognizing the source ──
         /// <summary>Only uses GUID and fileID and loads nothing, for the text scan of the list. Returns null when it is not its own. For a locked material, ask with the tag OriginalShaderGUID. Families with many GUIDs can use a lookup table instead.</summary>
@@ -287,8 +335,28 @@ namespace YanK.MaterialConverter
                     return new DetectResult { variant = v.id, compatKey = v.compatKey, evidence = "guid" };
             return null;
         }
-        /// <summary>Full check: GUID → tag → name → property fingerprint (q11 §1.3). Returns null when it is not its own.</summary>
-        public virtual DetectResult Detect(IMaterialAccess source) => MatchGuid(source.ShaderGuid, source.ShaderFileId);
+        /// <summary>Full check: GUID → tag → name → property fingerprint (q11 §1.3). Returns null when it is not its own.
+        /// Default: GUID, then the name of a shader in the table, then <see cref="Recognize"/>: by properties .9, by the saved values of a material whose shader is gone .6.</summary>
+        public virtual DetectResult Detect(IMaterialAccess source)
+        {
+            var found = MatchGuid(source.ShaderGuid, source.ShaderFileId);
+            if (found != null) return found;
+            string name = source.ShaderName;
+            var v = name == null ? null : Variants().FirstOrDefault(x => x.shaderName == name);
+            if (v != null) return new DetectResult { variant = v.id, compatKey = v.compatKey, evidence = "name" };
+            return Recognized(source);
+        }
+
+        /// <summary>What <see cref="Recognize"/> says of the shader of a material.</summary>
+        protected DetectResult Recognized(IMaterialAccess source)
+        {
+            string name = source.ShaderName;
+            var shader = name == null ? null : source.Material.shader;
+            var v = Recognize(name ?? "", p => shader != null ? ShaderProfile.Mark(shader, p) : source.Has(p) ? "" : null);
+            if (v == null) return null;
+            // The values of a material are kept when it gets another shader, so they say less than a shader's own properties.
+            return new DetectResult { variant = name == null ? null : Variant(name)?.id, compatKey = v.compatKey, confidence = name == null ? 0.6f : 0.9f, evidence = name == null ? "fingerprint" : "property" };
+        }
 
         /// <summary>Used when a property has no shader to look up its flags in (shader gone, Saved). Only list those with [HDR] or [Gamma]; return None for the others, Color is converted by the normal rule.</summary>
         public virtual ShaderPropertyFlags SavedFlags(string property) => ShaderPropertyFlags.None;
@@ -303,7 +371,7 @@ namespace YanK.MaterialConverter
         /// When model.native is of its own family, it can also look at model.source.variant to keep differences the model does not show (tessellation, two-pass transparent).
         /// Returns null when the shader is not found; the material then counts as failed and Write is not called.</summary>
         public abstract Shader PickShader(MaterialModel model, WriteOptions options, out string variant);
-        /// <summary>target is a new material made with the shader from PickShader, everything is at its default. variant is the one PickShader gave, never null. Must not read model.native.</summary>
+        /// <summary>target is a new material made with the shader from PickShader, everything is at its default. variant is the one PickShader gave, never null. Must not read model.native (only the generic family does, for properties of the same name).</summary>
         public abstract void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result);
         public abstract TargetCaps Caps(string variant);
         /// <summary>Right after the file was saved, for shaders whose own editor code changes a material at that moment. saved is the asset. Returns true = changed, save it once more.</summary>
@@ -329,26 +397,47 @@ namespace YanK.MaterialConverter
         }
     }
 
-    /// <summary>A family that is not done yet. Filling in the data is enough to recognize the source and give its name; it does not show up in the target menu. When it is done, change the base class to ShaderFamily.</summary>
+    /// <summary>A family that has no reader and writer of its own yet. Filling in the data is enough to recognize the source, to give its name and to list its shaders; reading and writing go through the generic family, by the names of the properties.
+    /// When it is done, change the base class to ShaderFamily.</summary>
     internal abstract class PlannedFamily : ShaderFamily
     {
         public sealed override FamilyState State => FamilyState.Planned;
-        public sealed override void Read(IMaterialAccess source, DetectResult detected, ReadResult result) => throw new NotSupportedException(Id);
-        public sealed override Shader PickShader(MaterialModel model, WriteOptions options, out string variant) => throw new NotSupportedException(Id);
-        public sealed override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result) => throw new NotSupportedException(Id);
-        public sealed override TargetCaps Caps(string variant) => new TargetCaps();
+        public sealed override void Read(IMaterialAccess source, DetectResult detected, ReadResult result) => ShaderFamilies.Generic.Read(source, detected, result);
+
+        /// <summary>The one asked for, or of its group the one that fits the pipeline; without a choice the first of the table that fits, then the first that is there.</summary>
+        public override Shader PickShader(MaterialModel model, WriteOptions options, out string variant)
+        {
+            var asked = Variant(options.variant);
+            var all = Variants().Concat(ShaderFamilies.Installed(this)).Where(v => v.canWrite && !v.isFakeShadow).Distinct().ToList();
+            var candidates = asked == null ? all : new[] { asked }.Concat(all.Where(v => v.Group == asked.Group)).ToList();
+            var now = ActivePipeline.Current;
+            foreach (var v in candidates.Where(v => now == PipelineMask.None || (v.pipelines & now) != 0).Concat(candidates))
+            {
+                var shader = v.Load();
+                if (shader != null) { variant = v.id; return shader; }
+            }
+            variant = null;
+            return null;
+        }
+
+        public sealed override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result) => ShaderFamilies.Generic.Write(model, target, GenericFamily.IdOf(target.Material.shader), options, result);
+        public sealed override TargetCaps Caps(string variant) => ShaderFamilies.Generic.Caps(GenericFamily.IdOf(Variant(variant)?.Load()));
     }
 
     /// <summary>The list of all families, nothing to register: a new subclass shows up by itself.</summary>
     internal static class ShaderFamilies
     {
         static List<ShaderFamily> s_all;
+        static GenericFamily s_generic;
 
-        /// <summary>Sorted by group, Order and name.</summary>
-        public static IReadOnlyList<ShaderFamily> All => s_all ??= TypeCache.GetTypesDerivedFrom<ShaderFamily>().Where(t => !t.IsAbstract)
+        /// <summary>Sorted by group, Order and name. Without the generic family, which is no family of its own.</summary>
+        public static IReadOnlyList<ShaderFamily> All => s_all ??= TypeCache.GetTypesDerivedFrom<ShaderFamily>().Where(t => !t.IsAbstract && t != typeof(GenericFamily))
             .Select(t => (ShaderFamily)Activator.CreateInstance(t)).OrderBy(f => f.Group).ThenBy(f => f.Order).ThenBy(f => f.DisplayName, StringComparer.Ordinal).ToList();
 
-        public static ShaderFamily Find(string id) => All.FirstOrDefault(f => f.Id == id);
+        /// <summary>Reads and writes any shader by the names of its properties. Never wins over a family.</summary>
+        public static GenericFamily Generic => s_generic ??= new GenericFamily();
+
+        public static ShaderFamily Find(string id) => id == GenericFamily.FamilyId ? Generic : All.FirstOrDefault(f => f.Id == id);
 
         /// <summary>What the target menu lists. What is not installed or does not fit the pipeline is in it too (disabled, with the reason); what is not done yet or read-only is not.</summary>
         public static IEnumerable<(ShaderFamily family, VariantInfo variant)> Targets() =>
@@ -357,7 +446,7 @@ namespace YanK.MaterialConverter
         /// <summary>For the text scan of the list. Never returns null: when nobody recognizes it, support = Unknown, and Detect checks again later when the material is loaded.</summary>
         public static DetectResult MatchGuid(string guid, long fileId) => Best(f => f.MatchGuid(guid, fileId));
 
-        /// <summary>Full check, takes the one with the highest confidence. Never returns null.</summary>
+        /// <summary>Full check, takes the one with the highest confidence. Never returns null: familyId null = nobody knows it, the generic family reads it.</summary>
         public static DetectResult Detect(IMaterialAccess source) => Best(f => f.Detect(source));
 
         static DetectResult Best(Func<ShaderFamily, DetectResult> ask)
@@ -372,6 +461,53 @@ namespace YanK.MaterialConverter
                 best = d;
             }
             return best ?? new DetectResult { support = SourceSupport.Unknown, confidence = 0f };
+        }
+
+        // ── What is in the project, kept until it changes ──
+
+        static readonly Dictionary<ShaderFamily, IReadOnlyList<VariantInfo>> s_installed = new Dictionary<ShaderFamily, IReadOnlyList<VariantInfo>>();
+        static readonly Dictionary<(ShaderFamily, string), VariantInfo> s_unlisted = new Dictionary<(ShaderFamily, string), VariantInfo>();
+        static (int version, PipelineMask pipeline) s_state = (-1, PipelineMask.None);
+
+        static void Check()
+        {
+            var now = (ShaderIndex.Version, ActivePipeline.Current);
+            if (now == s_state) return;
+            s_state = now; s_installed.Clear(); s_unlisted.Clear();
+        }
+
+        /// <summary><see cref="ShaderFamily.Discover"/>, once for each change of the project or the pipeline.</summary>
+        public static IReadOnlyList<VariantInfo> Installed(ShaderFamily family)
+        {
+            Check();
+            if (s_installed.TryGetValue(family, out var found)) return found;
+            // Variant() of the family may ask while it is worked out.
+            s_installed[family] = Array.Empty<VariantInfo>();
+            return s_installed[family] = family.Discover(ShaderIndex.Current).ToList();
+        }
+
+        /// <summary>A shader of that name that the family recognizes, though the index has not read its file yet. Loads it, the material that asks has it loaded anyway.</summary>
+        internal static VariantInfo Unlisted(ShaderFamily family, string id)
+        {
+            Check();
+            if (s_unlisted.TryGetValue((family, id), out var known)) return known;
+            var entry = ShaderIndex.Current.Find(id);
+            var shader = entry == null ? null : Shader.Find(id);
+            var v = shader == null ? null : family.Recognize(shader.name, p => ShaderProfile.Mark(shader, p));
+            if (v != null)
+            {
+                AssetDatabase.TryGetGUIDAndLocalFileIdentifier(shader, out string guid, out long fileId);
+                v = Complete(v, shader.name, string.IsNullOrEmpty(guid) ? null : guid, fileId);
+            }
+            return s_unlisted[(family, id)] = v;
+        }
+
+        /// <summary>What every recognized shader has.</summary>
+        internal static VariantInfo Complete(VariantInfo v, string name, string guid, long fileId)
+        {
+            v.id ??= name; v.shaderName = name; v.shaderGuid ??= guid; if (v.shaderGuid == guid) v.shaderFileId = fileId; v.isUnknown = true;
+            if (name.StartsWith("Hidden/", StringComparison.Ordinal)) v.displayName = v.listName = null;
+            return v;
         }
     }
 }
