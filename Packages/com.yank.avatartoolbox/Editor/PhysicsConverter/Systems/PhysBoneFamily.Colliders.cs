@@ -121,7 +121,9 @@ namespace YanK.PhysicsConverter
             Write("radius", FieldValue.Of(shape == ColliderShape.Plane ? 0.5f : radius / around));
             Write("height", FieldValue.Of(shape == ColliderShape.Capsule ? (length + collider.RadiusA + collider.RadiusB) / along : 2f));
             Write("insideBounds", FieldValue.Of(collider.Inside && shape != ColliderShape.Plane));
-            if (!copied.Contains("bonesAsSpheres")) ops.Set(component, SpheresOnlyName, FieldValue.Of(collider.SpheresOnly));
+            // Only a collider of this family keeps its own choice. Others test whole bones, also where the source only tests the joints:
+            // a collider thinner than a bone is long would pass between them, and passing through the body is worse than being held off it.
+            if (!copied.Contains("bonesAsSpheres")) ops.Set(component, SpheresOnlyName, FieldValue.Of(collider.SpheresOnly && collider.Mirror?.Family == Mirror.PhysBone));
             WriteGlobal(collider, component, context);
             context.Handled(Feature.ColliderInside, Feature.ColliderSpheresOnly);
             return new[] { component };
