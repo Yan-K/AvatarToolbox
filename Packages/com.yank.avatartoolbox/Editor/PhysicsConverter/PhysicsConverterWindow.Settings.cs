@@ -32,6 +32,7 @@ namespace YanK.PhysicsConverter
             options.PhysBoneInteraction = Read(nameof(options.PhysBoneInteraction), options.PhysBoneInteraction);
             options.AddVrmInstance = Read(nameof(options.AddVrmInstance), options.AddVrmInstance);
             options.MagicaBoneSpring = Read(nameof(options.MagicaBoneSpring), options.MagicaBoneSpring);
+            options.MagicaSearch = Read(nameof(options.MagicaSearch), options.MagicaSearch);
             options.DynamicBoneSteps = (DynamicBoneSteps)Mathf.Clamp(EditorPrefs.GetInt(kPrefix + nameof(options.DynamicBoneSteps), (int)options.DynamicBoneSteps), 0, 1);
             options.DynamicBoneFps = EditorPrefs.GetFloat(kPrefix + nameof(options.DynamicBoneFps), options.DynamicBoneFps);
             options.JiggleStepRate = Mathf.Clamp(EditorPrefs.GetFloat(kPrefix + nameof(options.JiggleStepRate), options.JiggleStepRate), kMinStepRate, kMaxStepRate);
@@ -60,6 +61,9 @@ namespace YanK.PhysicsConverter
                 Option(nameof(options.ExactFit), "Exact Fit",
                     "Simulates long chains to find better values. Slower",
                     options.ExactFit, null),
+                Option(nameof(options.MagicaSearch), "MagicaCloth2 Fine-Tuning",
+                    "Simulates MagicaCloth2 chains to find values that swing like the original. Slower",
+                    options.MagicaSearch, null),
                 Option(nameof(options.AddEndBones), "End Bones",
                     "Adds an object at the end of a chain when the target needs one. Off: the last bone does not move",
                     options.AddEndBones, Replan),
@@ -101,7 +105,7 @@ namespace YanK.PhysicsConverter
         {
             const string name = nameof(ConvertOptions.DynamicBoneSteps);
             string tip = L("ypc" + name + "Tooltip",
-                "How often Dynamic Bone steps. Default: every frame, smooth, swings a little differently at other frame rates. Normal: Dynamic Bone FPS times a second, the same at any frame rate");
+                "How often Dynamic Bone steps. Default: every frame, smooth; at frame rates other than Dynamic Bone FPS it swings a little differently. Normal: Dynamic Bone FPS times a second; when the game runs at another frame rate it swings differently, and at higher ones clearly less");
             var modes = new List<string> { L("ypc" + name + "EveryFrame", "Default (every frame)"), L("ypc" + name + "FixedRate", "Normal (fixed rate)") };
             var field = new DropdownField(modes, (int)value) { tooltip = tip };
             field.RegisterValueChangedCallback(_ =>

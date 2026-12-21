@@ -46,24 +46,6 @@ namespace YanK.PhysicsConverter
                 sheet.Report(IssueLevel.Approximate, "ypcGrabOther", "Grabbing only for some players becomes grabbing for everyone", Feature.CollisionFilter);
             if (filters.Exists(p => p.EndsWith("contentTypes"))) sheet.Context.Report(Lost(Feature.CollisionFilter));
             context.Handled(Feature.CollisionFilter);
-
-            if (global && !HasGlobalColliders(context))
-                context.ReportOnce(new Issue(IssueLevel.Note, "ypcYaspGlobalHands",
-                    "Hands in VRChat are not components. For hands that push the bones in {0}, add Global colliders, for example with Tools > YASP > Setup Wizard", Id));
-        }
-
-        /// <summary>Whether the scene, or the prefab, has colliders already that every chain collides with.</summary>
-        private static bool HasGlobalColliders(PlanContext context)
-        {
-            var root = context.Root.Root;
-            var scene = root.scene;
-            var tops = scene.IsValid() && scene.isLoaded ? scene.GetRootGameObjects() : new[] { root };
-            foreach (var type in context.Types.Find(kCollider))
-                foreach (var top in tops)
-                    foreach (var collider in top.GetComponentsInChildren(type, true))
-                        using (var data = new SerializedObject(collider))
-                            if (data.FindProperty("isGlobal")?.boolValue == true) return true;
-            return false;
         }
 
         protected override void WriteOwn(Sheet sheet)
@@ -79,7 +61,6 @@ namespace YanK.PhysicsConverter
             sheet.Write("movementBase", FieldValue.Of(ObjectRef.Null));
             sheet.Write("wind", new CurveParam { Value = 1f });
             context.Handled(Feature.ResetOnDisable, Feature.Teleport);
-            context.ReportOnce(new Issue(IssueLevel.Note, "ypcYaspTeleport", "{0} brings the bones along when the avatar moves faster than 30 m/s (Detect Teleports)", Id));
 
             if (sheet.IsFamily && sheet.Set.Mirror.Values.TryGetValue("snapToHand", out var snap) && snap.Bool)
             {

@@ -26,6 +26,8 @@ namespace YanK.PhysicsConverter
         public bool AddVrmInstance;
         /// <summary>Uses BoneSpring for roots with two segments at most.</summary>
         public bool MagicaBoneSpring;
+        /// <summary>MagicaCloth2: simulates every long chain to find the values along it that swing most like the original. Slower.</summary>
+        public bool MagicaSearch = true;
         /// <summary>How the Dynamic Bone components that are written take their steps.</summary>
         public DynamicBoneSteps DynamicBoneSteps = DynamicBoneSteps.EveryFrame;
         /// <summary>The frame rate that Dynamic Bone is converted for in its usual update mode, and its steps per second in the fixed one.</summary>

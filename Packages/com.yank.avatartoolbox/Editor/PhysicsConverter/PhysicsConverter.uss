@@ -142,6 +142,12 @@
     white-space: nowrap;
 }
 
+/* Clear: takes back the target, as in the title of Material Converter. */
+.ypc-title > .yk-button {
+    flex-shrink: 0;
+    font-size: 12px;
+}
+
 /* Below the list its height is set to what is in it. */
 .ypc-right__body {
     flex-grow: 0;
@@ -302,7 +308,7 @@
     rotate: 90deg;
 }
 
-/* What every row has, opened from its notice. */
+/* What most rows have, opened from its notice. */
 .ypc-shared {
     flex-shrink: 0;
     padding: 0 10px 6px 10px;
@@ -325,11 +331,29 @@
     -unity-font-style: bold;
 }
 
-.ypc-shared__text {
+.ypc-shared__line {
+    flex-direction: row;
+    align-items: flex-start;
     margin: 0 0 2px 18px;
+}
+
+.ypc-shared__text {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 0;
     padding: 0;
     white-space: normal;
     font-size: 11px;
+}
+
+/* In how many rows, as faint as the count above the list. */
+.ypc-shared__rows {
+    flex-shrink: 0;
+    margin: 0 0 0 8px;
+    padding: 0;
+    font-size: 11px;
+    opacity: 0.6;
 }
 
 /* ── Lists ── */

@@ -11,7 +11,7 @@ namespace YanK.PhysicsConverter
     {
         /// <summary>The marks of a row, in their order. What is only to be known has none, and what can't be converted says why.</summary>
         private static readonly IssueLevel[] s_marks = { IssueLevel.Warning, IssueLevel.Lost, IssueLevel.Approximate };
-        /// <summary>What every row of a page loses or gets only near is said once at the target, and the rows count only their own.</summary>
+        /// <summary>What most rows of a page lose or get only near is said once at the target, and the rows count only the rest.</summary>
         private static readonly IssueLevel[] s_shared = { IssueLevel.Lost, IssueLevel.Approximate };
 
         /// <summary>
@@ -95,9 +95,11 @@ namespace YanK.PhysicsConverter
             private readonly Dictionary<GameObject, List<SourceItem>> _groups = new Dictionary<GameObject, List<SourceItem>>();
             /// <summary>Names that more than one source has.</summary>
             private readonly HashSet<string> _twins = new HashSet<string>();
-            /// <summary>What every row that is converted loses or gets only near, in the order of the first of them.</summary>
-            private readonly List<(IssueLevel level, string text)> _shared = new List<(IssueLevel, string)>();
+            /// <summary>What more than half of the rows that are converted lose or get only near, in the order of the first of them, and in how many.</summary>
+            private readonly List<(IssueLevel level, string text, int rows)> _shared = new List<(IssueLevel, string, int)>();
+            private int _converted;
             private readonly VisualElement _head, _empty, _rows, _notices, _sharedLines;
+            private readonly Button _clear;
             private readonly ScrollView _body;
             private readonly Label _emptyText, _count;
             private readonly Toggle _all;
@@ -129,7 +131,9 @@ namespace YanK.PhysicsConverter
                 });
 
                 // What it becomes: every system, one in a line, and below them what there is to say about the target.
-                var title = YanKUI.Box("ypc-title", YanKUI.Text(L("ypcTargetTooltip", "Convert to"), "ypc-title__text"));
+                // Clicking the picked one again takes it back as well, but nobody sees that.
+                _clear = YanKUI.Button(null, L("ypcClearTarget", "Clear"), () => Pick(null));
+                var title = YanKUI.Box("ypc-title", YanKUI.Text(L("ypcTargetTooltip", "Convert to"), "ypc-title__text"), _clear);
                 _rows = YanKUI.Box("ypc-targets");
                 _notices = YanKUI.Box("ypc-notices");
                 _sharedLines = YanKUI.Box("ypc-shared");
@@ -193,11 +197,11 @@ namespace YanK.PhysicsConverter
             private static string NoteOf(Issue reason) =>
                 reason == null ? null : reason.Key == "ypcNotInstalled" ? ShortOf(reason) : PhysicsConverterText.Of(reason);
 
-            /// <summary>The one that is picked already is taken back, so that nothing on this page is converted.</summary>
-            private void Pick(TargetOption option)
+            /// <summary>The one that is picked already is taken back, so that nothing on this page is converted; null takes back any.</summary>
+            private void Pick(TargetOption? option)
             {
-                if (Target == option.Id) Target = null;
-                else if (option.CanPick) Target = option.Id;
+                if (option == null || Target == option.Value.Id) Target = null;
+                else if (option.Value.CanPick) Target = option.Value.Id;
                 else return;
                 _window.Say(null);
                 _window.Replan();
@@ -214,9 +218,11 @@ namespace YanK.PhysicsConverter
                     if (on) picked = line;
                     _rows.Add(line);
                 }
-                // A target that was picked before may be further down than a short list shows.
-                if (_scrolledTo != Target && picked != null) _body.schedule.Execute(() => _body.ScrollTo(picked)).StartingIn(50);
+                // A target that was picked before may be further down than a short list shows. The rows may be made again before then.
+                if (_scrolledTo != Target && picked != null)
+                    _body.schedule.Execute(() => { if (_body.contentContainer.Contains(picked)) _body.ScrollTo(picked); }).StartingIn(50);
                 _scrolledTo = Target;
+                YanKUI.Show(_clear, Target != null);
                 ShowNotices(Notices());
             }
 
@@ -301,7 +307,7 @@ namespace YanK.PhysicsConverter
                 ShowShared();
             }
 
-            /// <summary>What every row has, counted with the marks of the rows. It opens to the whole texts.</summary>
+            /// <summary>What most rows have, counted with the marks of the rows. It opens to the whole texts.</summary>
             private VisualElement SharedNotice()
             {
                 var notice = YanKUI.Button(null, null, () =>
@@ -312,7 +318,7 @@ namespace YanK.PhysicsConverter
                 notice.AddToClassList("ypc-notice");
                 notice.AddToClassList("ypc-notice--shared");
                 notice.EnableInClassList("ypc-notice--open", _sharedOpen);
-                notice.Add(YanKUI.Text(L("ypcEveryRow", "In every row"), "ypc-notice__text"));
+                notice.Add(YanKUI.Text(L("ypcMostRows", "In most rows"), "ypc-notice__text"));
                 foreach (var level in s_shared)
                 {
                     int count = _shared.Count(s => s.level == level);
@@ -336,23 +342,39 @@ namespace YanK.PhysicsConverter
                         var texts = _shared.Where(s => s.level == level).ToList();
                         if (texts.Count == 0) continue;
                         _sharedLines.Add(YanKUI.Box("ypc-shared__title", new MarkView(IssueLines.MarkOf(level)), YanKUI.Text(PhysicsConverterText.NameOf(level), "ypc-shared__name")));
-                        foreach (var shared in texts) _sharedLines.Add(YanKUI.Text(shared.text, "ypc-shared__text"));
+                        foreach (var shared in texts)
+                            _sharedLines.Add(YanKUI.Box("ypc-shared__line", YanKUI.Text(shared.text, "ypc-shared__text"),
+                                YanKUI.Text(PhysicsConverterText.Format("ypcRowCount", "{0} / {1} rows", shared.rows, _converted), "ypc-shared__rows")));
                     }
                 YanKUI.Show(_sharedLines, _sharedLines.childCount > 0);
             }
 
-            /// <summary>Only with two rows or more: of one row, the row says it all.</summary>
+            /// <summary>
+            /// Only with two rows or more: of one row, the row says it all. In every row is too much to ask, as a chain or two are
+            /// always different.
+            /// </summary>
             private void FindShared()
             {
                 _shared.Clear();
                 var converted = _details.Values.Where(d => d.Target != null).ToList();
+                _converted = converted.Count;
                 if (converted.Count < 2) return;
                 foreach (var level in s_shared)
-                    foreach (string text in converted[0].Issues.Of(level).Select(l => l.Text).Distinct().ToList())
-                        if (converted.TrueForAll(d => d.Issues.Of(level).Any(l => l.Text == text))) _shared.Add((level, text));
+                {
+                    var counts = new Dictionary<string, int>();
+                    var order = new List<string>();
+                    foreach (var details in converted)
+                        foreach (string text in details.Issues.Of(level).Select(l => l.Text).Distinct())
+                        {
+                            if (!counts.TryGetValue(text, out int count)) order.Add(text);
+                            counts[text] = count + 1;
+                        }
+                    foreach (string text in order)
+                        if (2 * counts[text] > converted.Count) _shared.Add((level, text, counts[text]));
+                }
             }
 
-            private bool IsShared(IssueLevel level, string text) => _shared.Contains((level, text));
+            private bool IsShared(IssueLevel level, string text) => _shared.Exists(s => s.level == level && s.text == text);
 
             private static void SelectObjects(UnityEngine.Object[] objects)
             {

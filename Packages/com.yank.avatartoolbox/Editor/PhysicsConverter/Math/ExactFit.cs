@@ -9,8 +9,9 @@ namespace YanK.PhysicsConverter
 {
     /// <summary>
     /// Finds better values than <see cref="ChainFit"/> by simulating every chain in both systems. The formulas make a chain hang
-    /// as it should, but a long one still swings differently when bending adds up in one of the two systems only. When something
-    /// goes wrong the values of the formulas are used. When the user stops it, nothing is converted.
+    /// as it should, but a long one still swings differently when bending adds up in one of the two systems only. Better means
+    /// closer in how it swings and settles after a quick turn and a quick step (<see cref="ExactFitFeel"/>). When something goes
+    /// wrong the values of the formulas are used. When the user stops it, nothing is converted.
     /// </summary>
     public static class ExactFit
     {
@@ -129,7 +130,7 @@ namespace YanK.PhysicsConverter
             var result = new FitResult { Down = start.Down };
             result.Issues.AddRange(start.Issues);
 
-            var sums = new Dictionary<BoneSample, (float length, float strength, float keep, float pull, float falloff)>();
+            var sums = new Dictionary<BoneSample, (float length, float strength, float keep, float pull, float falloff, float inert)>();
             float all = 0f, scale = 0f;
             for (int r = 0; r < runs.Count; r++)
             {
@@ -143,7 +144,8 @@ namespace YanK.PhysicsConverter
                     sums.TryGetValue(bone, out var sum);
                     // A bone that goes all the way back does so in every path, and stays infinite here.
                     float strength = segment.Return < 1f ? segment.Return / (1f - segment.Return) : float.PositiveInfinity;
-                    sums[bone] = (sum.length + length, sum.strength + strength * length, sum.keep + segment.Keep * length, sum.pull + segment.Pull * length, sum.falloff + segment.Falloff * length);
+                    sums[bone] = (sum.length + length, sum.strength + strength * length, sum.keep + segment.Keep * length, sum.pull + segment.Pull * length, sum.falloff + segment.Falloff * length,
+                        sum.inert + segment.Inert * length);
                 }
             }
             scale /= all;
@@ -163,6 +165,7 @@ namespace YanK.PhysicsConverter
                     Pull = pull,
                     Acceleration = 3600f * pull * weight,
                     Falloff = sum.falloff / sum.length,
+                    Inert = sum.inert / sum.length,
                 });
             }
 
@@ -175,12 +178,14 @@ namespace YanK.PhysicsConverter
             return result;
         }
 
+        // The inertia is simulated as the formula found it, and stays.
         private static SegmentForce SegmentOf(PathFit fit, int i, SegmentForce start) => !fit.IsBetter ? start : new SegmentForce
         {
             Return = fit.Return[i],
             Keep = fit.Keep[i],
             Pull = fit.Pull[i],
             Falloff = fit.Falloff[i],
+            Inert = start.Inert,
         };
 
         // Segments too short for a path do nothing. They get the values next to them, so that curves don't jump there.

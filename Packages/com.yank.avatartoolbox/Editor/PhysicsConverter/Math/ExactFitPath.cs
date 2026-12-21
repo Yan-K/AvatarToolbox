@@ -12,7 +12,7 @@ namespace YanK.PhysicsConverter
         public float[] Return, Keep, Pull, Falloff;
         /// <summary>What to multiply the one force of the target with.</summary>
         public float Scale = 1f;
-        /// <summary>In degrees, see <see cref="ChainSim.Compare"/>.</summary>
+        /// <summary>See <see cref="ExactFitFeel"/>.</summary>
         public double StartError;
 
         public bool IsBetter => Return != null;
@@ -21,29 +21,43 @@ namespace YanK.PhysicsConverter
     /// <summary>
     /// Finds the numbers of the target for one path of a chain by simulating both. What is looked for are changes of the numbers
     /// from <see cref="ChainFit"/>, so that the differences between the bones of the source stay: how strongly the first and the
-    /// last segment go back, how much speed is kept, and how strong gravity is.
+    /// last segment go back, how much speed they keep, and how strong gravity is.
     /// </summary>
     internal sealed class ExactFitPath
     {
-        // Nobody sees less than this, in degrees.
-        private const double kGoodEnough = 0.05;
+        // Less than this is as good as the same (see ExactFitFeel), and a change has to be better by this share and by this much.
+        private const double kGoodEnough = 1e-3, kWorthIt = 0.03;
         // ρ of Return 0.0001, 0.95 and 0.98. Where gravity has to act some of the way back must be left for it.
         private const double kLeastStrength = 1e-4, kMostUnderGravity = 19.0, kMostStrength = 49.0;
         // So that a force can still be written as w where nothing pulls back, and where everything does.
         private const double kLeastForWeight = 1e-9, kMostForWeight = 1e6;
         // ImitatedPhysics never keeps more of the speed.
         private const float kMostKeptByImitated = 0.96f;
+        // The simulation knows no limits. Where a segment has none, it may swing on by itself up to this damping ratio, unless the
+        // formula already lets it swing more. Where it has one, a segment that goes back more weakly, keeps more speed or swings
+        // on longer than the formula's hangs against it: measured, a ribbon with 45° then took three times as long to settle.
+        private const double kLeastDampingRatio = 0.7;
+        // The simulation cannot take the turning out of what the root is fixed to, as immobile does in PhysBone. Above this share a
+        // target that gets the source's following in another way would be fitted to a source that turns too much.
+        private const float kMostTurnFollow = 0.01f;
         // A round waits for its slowest try. With more of them on a busy computer there is always one that doesn't get its turn.
         private static readonly ParallelOptions s_threads = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(Environment.ProcessorCount / 2, 6)) };
 
         private readonly ForceRun _source;
         private readonly FitTarget _target;
         private readonly bool _fromImitated, _toImitated, _falls;
+        /// <summary>The simulation would miss what matters most for this path, so the formula's numbers stay.</summary>
+        private readonly bool _blind;
+        private readonly bool[] _limited;
         /// <summary>The numbers to start from.</summary>
         private readonly float[] _strength, _keep, _pull, _falloff;
+        /// <summary>The least damping ratio and the most speed kept in a step, for every segment.</summary>
+        private readonly double[] _leastRatio, _mostSpeed;
         private readonly float _force, _side, _mostKept;
         private readonly Vector3 _down;
-        private readonly float[] _carried;
+        /// <summary>The following of the root's movement that only moves the joints (m_Inert); null = none.</summary>
+        private readonly float[] _sourceCarried, _carried;
+        private ExactFitFeel _wanted;
 
         public ExactFitPath(ForceRun source, bool imitated, FitTarget target, FitResult start)
         {
@@ -61,6 +75,12 @@ namespace YanK.PhysicsConverter
             _keep = new float[count];
             _pull = new float[count];
             _falloff = new float[count];
+            _leastRatio = new double[count];
+            _mostSpeed = new double[count];
+            _limited = new bool[count];
+            // With one segment bending can't add up, and only that is what the formulas miss.
+            _blind = count < 2;
+            var inert = new float[count];
             float all = 0f;
             for (int i = 0; i < count; i++)
             {
@@ -70,29 +90,59 @@ namespace YanK.PhysicsConverter
                 _pull[i] = segment.Pull;
                 // Without gravity it says nothing, but this segment may get some.
                 _falloff[i] = segment.Pull == 0f && i > 0 ? _falloff[i - 1] : segment.Falloff;
+                inert[i] = segment.Inert;
                 all += segment.Pull;
+
+                double speed = (1.0 - segment.Return) * Mathf.Min(segment.Keep, _mostKept), ratio = AnswerFit.DampingRatio(segment.Return, 1.0 - Mathf.Min(segment.Keep, _mostKept));
+                bool limited = source.Bones[i]?.Limit != null;
+                _limited[i] = limited;
+                _leastRatio[i] = limited ? ratio : Math.Min(ratio, kLeastDampingRatio);
+                _mostSpeed[i] = limited ? speed : 1.0;
             }
             _side = all < 0f ? -1f : 1f;
             _falls = target.OneForce ? _force != 0f : Array.Exists(_pull, w => w != 0f);
-            if (target.OneForce && source.Hold != null)
+
+            // Only Dynamic Bone has m_Inert, and the formula finds it. Other targets get the source's following from the adapter,
+            // after this, so it is left out on both sides.
+            if (target.OneForce && target.Inert)
             {
-                // As it will be written to m_Inert.
-                _carried = new float[count];
-                for (int i = 0; i < count; i++) _carried[i] = Mathf.Clamp01(source.Hold[i] / Mathf.Max(1f - source.Keep[i], 1e-4f));
+                _sourceCarried = source.MoveFollow;
+                _blind |= source.TurnFollow != null && Array.Exists(source.TurnFollow, f => f > kMostTurnFollow);
+                // Without the long chain correction the formula leaves it to the adapter, which takes all following of the movement.
+                _carried = Array.Exists(inert, f => f != 0f) ? inert : Followed(source);
             }
+        }
+
+        /// <summary>As the adapter writes m_Inert without a fitted one.</summary>
+        private static float[] Followed(ForceRun source)
+        {
+            int count = source.Length.Length;
+            var carried = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                float hold = source.Hold != null ? Mathf.Clamp01(source.Hold[i] / Mathf.Max(1f - source.Keep[i], 1e-4f)) : 0f;
+                float move = source.MoveFollow != null ? Mathf.Clamp01(source.MoveFollow[i]) : 0f;
+                carried[i] = 1f - (1f - hold) * (1f - move);
+            }
+            return carried;
         }
 
         #region The same task again
 
+        // Changes when what is measured changes, so that nothing found before is taken.
+        private const float kVersion = 2f;
+
         /// <summary>All that the result depends on.</summary>
         public float[] Key()
         {
-            var key = new List<float> { _fromImitated ? 1f : 0f, _target.Accumulates ? 1f : 0f, _target.OneForce ? 1f : 0f, (int)_target.Falloff, (int)_source.Step, (int)_source.Basis, _force };
+            var key = new List<float> { kVersion, _fromImitated ? 1f : 0f, _target.Accumulates ? 1f : 0f, _target.OneForce ? 1f : 0f, _target.Inert ? 1f : 0f, (int)_target.Falloff, (int)_source.Step, (int)_source.Basis, _force };
             void Add(Vector3 v) { key.Add(v.x); key.Add(v.y); key.Add(v.z); }
             Add(_source.Down);
             Add(_down);
             foreach (var rest in _source.Rest) Add(rest);
-            foreach (var numbers in new[] { _source.Length, _source.Return, _source.Keep, _source.Pull, _source.Acceleration, _source.Falloff, _source.Hold, _strength, _keep, _pull, _falloff })
+            var limits = new float[_strength.Length];
+            for (int i = 0; i < limits.Length; i++) limits[i] = _source.Bones?[i]?.Limit != null ? 1f : 0f;
+            foreach (var numbers in new[] { _source.Length, _source.Return, _source.Keep, _source.Pull, _source.Acceleration, _source.Falloff, _source.Hold, _source.TurnFollow, _source.MoveFollow, _strength, _keep, _pull, _falloff, _carried, limits })
             {
                 key.Add(numbers != null ? numbers.Length : -1f);
                 if (numbers != null) key.AddRange(numbers);
@@ -125,6 +175,7 @@ namespace YanK.PhysicsConverter
         {
             public ForceRun Run;
             public ChainSim Sim;
+            public Double3[] Ends;
         }
 
         private Attempt NewAttempt()
@@ -148,33 +199,37 @@ namespace YanK.PhysicsConverter
                     Step = _target.Accumulates && _target.Falloff != FalloffBasis.None ? SourceStep.FixedLength : SourceStep.Force,
                 },
                 Sim = new ChainSim(count),
+                Ends = ExactFitFeel.NewEnds(),
             };
         }
 
         /// <summary>The movement to come close to.</summary>
-        private ChainTrack Wanted()
+        private ExactFitFeel Wanted()
         {
+            if (_wanted != null) return _wanted;
             var sim = new ChainSim(_source.Length.Length);
-            sim.Load(_source, _fromImitated);
-            return sim.Record(ChainMotion.Training);
+            sim.Load(_source, _fromImitated, _sourceCarried);
+            return _wanted = new ExactFitFeel(sim.Record(ExactFitFeel.Motion));
         }
 
         /// <param name="progress">Gets 0–1, and gives back true to stop with an <see cref="OperationCanceledException"/>.</param>
         public PathFit Find(Func<float, bool> progress)
         {
             if (progress(0f)) throw new OperationCanceledException();
+            var fit = new PathFit();
             var wanted = Wanted();
-            var attempts = new Attempt[ExactFitSearch.Tries];
-            for (int i = 0; i < attempts.Length; i++) attempts[i] = NewAttempt();
 
-            // The strength of the first segment and of the last one, speed, gravity as a whole and on every segment.
+            // The strength of the first segment and of the last one, the speed they keep, gravity as a whole and on every segment.
             bool several = _strength.Length > 1, everywhere = _falls && !_target.OneForce;
             var search = new ExactFitSearch(
-                new[] { 0.3, several ? 0.4 : 0.0, 0.12, _falls ? 0.3 : 0.0, everywhere ? 0.1 : 0.0 },
-                new[] { -4.0, -4.0, -1.0, -4.0, 0.0 },
-                new[] { 4.0, 4.0, 1.0, 2.0, 2.0 });
-            var fit = new PathFit { StartError = Measure(attempts[0], search.Best, wanted) };
-            if (fit.StartError < kGoodEnough) return fit;
+                new[] { 0.3, several ? 0.4 : 0.0, 0.12, several ? 0.12 : 0.0, _falls ? 0.3 : 0.0, everywhere ? 0.1 : 0.0 },
+                new[] { -4.0, -4.0, -1.0, -1.0, -4.0, 0.0 },
+                new[] { 4.0, 4.0, 1.0, 1.0, 2.0, 2.0 });
+            var attempts = new Attempt[ExactFitSearch.Tries];
+            attempts[0] = NewAttempt();
+            fit.StartError = Measure(attempts[0], search.Best, wanted);
+            if (fit.StartError < kGoodEnough || _blind) return fit;
+            for (int i = 1; i < attempts.Length; i++) attempts[i] = NewAttempt();
 
             Action<int> measure = i => search.SetError(i, Measure(attempts[i], search.Numbers[i], wanted));
             for (int round = 0; round < ExactFitSearch.Rounds && !search.IsDone; round++)
@@ -185,12 +240,12 @@ namespace YanK.PhysicsConverter
                 search.Learn();
             }
             // Not either when one of them is not a number.
-            if (!(search.BestError < fit.StartError)) return fit;
+            if (!(search.BestError < fit.StartError - Math.Max(kGoodEnough, kWorthIt * fit.StartError))) return fit;
 
             var found = attempts[0].Run;
             Set(found, search.Best);
             (fit.Return, fit.Keep, fit.Pull, fit.Falloff) = (found.Return, found.Keep, found.Pull, _falloff);
-            if (_target.OneForce) fit.Scale = (float)Math.Exp(search.Best[3]);
+            if (_target.OneForce) fit.Scale = (float)Math.Exp(search.Best[4]);
             return fit;
         }
 
@@ -210,32 +265,50 @@ namespace YanK.PhysicsConverter
             }
             attempt.Run.Falloff = falloff;
             attempt.Sim.Load(attempt.Run, _toImitated, _carried);
-            return attempt.Sim.Compare(ChainMotion.Training, Wanted());
+            return Wanted().ErrorOf(attempt.Sim.Record(ExactFitFeel.Motion), attempt.Ends);
         }
 
-        private double Measure(Attempt attempt, double[] changes, ChainTrack wanted)
+        private double Measure(Attempt attempt, double[] changes, ExactFitFeel wanted)
         {
             Set(attempt.Run, changes);
             attempt.Sim.Load(attempt.Run, _toImitated, _carried);
-            return attempt.Sim.Compare(ChainMotion.Training, wanted);
+            return wanted.ErrorOf(attempt.Sim.Record(ExactFitFeel.Motion), attempt.Ends);
         }
 
         private void Set(ForceRun run, double[] changes)
         {
-            double mostStrength = _falls ? kMostUnderGravity : kMostStrength, gravity = Math.Exp(changes[3]);
+            double mostStrength = _falls ? kMostUnderGravity : kMostStrength, gravity = Math.Exp(changes[4]);
             for (int i = 0; i < _strength.Length; i++)
             {
                 double start = _strength[i], along = _strength.Length > 1 ? i / (_strength.Length - 1.0) : 0.0, strength = start;
                 if (!double.IsInfinity(start))
-                    strength = Math.Min(Math.Max(start * Math.Exp(changes[0] + changes[1] * along), Math.Min(start, kLeastStrength)), Math.Max(start, mostStrength));
-                run.Return[i] = double.IsInfinity(start) ? 1f : (float)(strength / (1.0 + strength));
-                run.Keep[i] = (float)Math.Min(Math.Max(_keep[i] + changes[2], 0.0), _mostKept);
+                    strength = Math.Min(Math.Max(start * Math.Exp(changes[0] + changes[1] * along), _limited[i] ? start : Math.Min(start, kLeastStrength)), Math.Max(start, mostStrength));
+                double ret = double.IsInfinity(start) ? 1.0 : strength / (1.0 + strength);
+                run.Return[i] = (float)ret;
+                run.Keep[i] = (float)Steadied(i, ret, Math.Min(Math.Max(_keep[i] + changes[2] + changes[3] * along, 0.0), _mostKept));
 
                 double weight = Math.Max(Math.Min(strength, kMostForWeight), kLeastForWeight) * _source.Length[i];
-                double pull = _target.OneForce ? _force * gravity / weight : _pull[i] * gravity + _side * changes[4];
+                double pull = _target.OneForce ? _force * gravity / weight : _pull[i] * gravity + _side * changes[5];
                 run.Pull[i] = (float)pull;
                 run.Acceleration[i] = (float)(3600.0 * pull * weight);
             }
+        }
+
+        /// <summary>The most of <paramref name="keep"/> with which segment <paramref name="i"/> still has its least damping ratio and keeps no more speed than it may.</summary>
+        private double Steadied(int i, double ret, double keep)
+        {
+            // The start itself is steady, although its numbers went through floats.
+            bool Steady(double k) => (1.0 - ret) * k <= _mostSpeed[i] * (1.0 + 1e-5) + 1e-9 && AnswerFit.DampingRatio(ret, 1.0 - k) >= _leastRatio[i] - 1e-5;
+            if (Steady(keep)) return keep;
+            // Without speed it never swings past rest.
+            double low = 0.0, high = keep;
+            for (int round = 0; round < 30; round++)
+            {
+                double middle = 0.5 * (low + high);
+                if (Steady(middle)) low = middle;
+                else high = middle;
+            }
+            return low;
         }
     }
 }
