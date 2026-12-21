@@ -118,7 +118,7 @@ namespace YanK.PhysicsConverter
 
         private static void WriteForces(Sheet sheet, Group group, bool springs, PlanContext context)
         {
-            sheet.SetCurved("damping", group.Setting.Damping);
+            sheet.Set("damping", FieldOf(group.Bones, b => group.Damping[b], (0f, group.Setting.Damping)));
             sheet.Set(Restoration + "useAngleRestoration", group.Restores);
             // With the value at the root the curve starts at 1.
             sheet.Set(Restoration + "stiffness", group.Restores ? FieldOf(group.Bones, b => group.Stiffness[b], (0f, group.Setting.Stiffness)) : new CurveParam { Value = 0f });
@@ -165,6 +165,7 @@ namespace YanK.PhysicsConverter
         private void WriteInertia(Sheet sheet, ChainSet set, Group group, Transform place, PlanContext context)
         {
             float world = 1f, local = 1f;
+            bool anyLocal = false, anyWorld = false;
             var root = group.Trees[0].From.Root;
             var source = context.Root.Root.transform;
             for (int i = 0; i < set.Inertias.Count; i++)
@@ -177,14 +178,24 @@ namespace YanK.PhysicsConverter
                 if (inertia.Rotation && inertia.Reference == ChainFit.AnchorOf(root))
                 {
                     local *= 1f - share;
+                    anyLocal = true;
                     continue;
                 }
                 world *= 1f - share;
-                if (!inertia.Rotation) context.Report(new Issue(IssueLevel.Approximate, "ypcTurnsToo", "{0} also follows turning, not only movement", Id) { Feature = Feature.Inertia });
+                anyWorld = true;
+                if (!inertia.Rotation && !group.Carried) context.Report(new Issue(IssueLevel.Approximate, "ypcTurnsToo", "{0} also follows turning, not only movement", Id) { Feature = Feature.Inertia });
                 // The root of a chain goes wherever the object above it goes.
                 bool same = inertia.Reference ? inertia.Reference == place || inertia.Reference == root && ChainFit.AnchorOf(root) == place : place == source;
                 if (!same)
                     context.Report(new Issue(IssueLevel.Approximate, "ypcInertiaWorld", "Movement damping follows {0} instead of {1}", place, inertia.Reference ? inertia.Reference : (object)"ypcWorld") { Feature = Feature.InertiaReference });
+            }
+
+            if (!float.IsNaN(group.Inertia))
+            {
+                // It was found together with the rest, from all of them, and the component takes out the movement and the turning
+                // alike. One that goes with the whole avatar stays on its field, where animation does not count.
+                float left = Mathf.Clamp01(1f - group.Inertia);
+                (world, local) = anyWorld && !anyLocal ? (left, 1f) : (1f, left);
             }
 
             sheet.Set(Inertia + "worldInertia", world);
@@ -192,6 +203,12 @@ namespace YanK.PhysicsConverter
             sheet.Set(Inertia + "depthInertia", 0f);
             sheet.Set(Inertia + "movementInertiaSmoothing", 0f);
             foreach (string limit in kSpeedLimits) sheet.Set(Inertia + limit + ".use", false);
+            if (group.Carried)
+            {
+                // No speed of the object is left to the chain: all of its movement is given to it, whatever the inertia.
+                sheet.Set(Inertia + "movementSpeedLimit.use", true);
+                sheet.Set(Inertia + "movementSpeedLimit.value", 0f);
+            }
             sheet.Set(Inertia + "centrifualAcceleration", 0f);
             sheet.Set(Inertia + "anchor", FieldValue.Of(ObjectRef.Null));
             sheet.Set(Inertia + "anchorInertia", 0f);
@@ -296,7 +313,9 @@ namespace YanK.PhysicsConverter
         {
             var bones = groups.SelectMany(g => g.Bones).Select(b => b.bone).ToList();
             if (groups.Exists(g => !g.Setting.Exact)) context.Report(new Issue(IssueLevel.Approximate, "ypcClosest", "{0} cannot reach these values. Uses the closest", Id));
-            if (bones.Max(b => b.Keep) - bones.Min(b => b.Keep) > kNoticed) context.Report(OneValue(Feature.Keep));
+            // A fitted chain has a damping curve.
+            var oneDamping = groups.Where(g => !g.Fitted).SelectMany(g => g.Bones).Select(b => b.bone).ToList();
+            if (oneDamping.Count > 0 && oneDamping.Max(b => b.Keep) - oneDamping.Min(b => b.Keep) > kNoticed) context.Report(OneValue(Feature.Keep));
 
             // These are the same for every system in which bending does not add up.
             foreach (var issue in ChainFit.Fit(SetOf(set, groups.SelectMany(g => g.Chains)), new FitTarget { OneForce = true, Falloff = FalloffBasis.RootRotation }, false, DisplayName).Issues)

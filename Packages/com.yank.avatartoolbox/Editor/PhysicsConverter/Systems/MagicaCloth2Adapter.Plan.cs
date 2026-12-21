@@ -42,6 +42,16 @@ namespace YanK.PhysicsConverter
             public float Length;
             public MagicaMath.Setting Setting;
             public readonly Dictionary<BoneSample, float> Stiffness = new Dictionary<BoneSample, float>();
+            public readonly Dictionary<BoneSample, float> Damping = new Dictionary<BoneSample, float>();
+            /// <summary>
+            /// The share of the root's movement and turning that the whole chain is given, found together with the rest, which the
+            /// inertia fields have to make; NaN = they take the source's inertias as they are.
+            /// </summary>
+            public float Inertia = float.NaN;
+            /// <summary>All of the movement of the component's object is given to the chain by a limit of no speed, and only the turning by <see cref="Inertia"/>.</summary>
+            public bool Carried;
+            /// <summary>Stiffness and damping were fitted for the whole chain.</summary>
+            public bool Fitted;
             /// <summary>Along <see cref="Down"/>, in m/s².</summary>
             public float Gravity;
             public float Falloff;
@@ -67,7 +77,7 @@ namespace YanK.PhysicsConverter
                 return;
             }
 
-            var groups = Divide(set, trees, context.Options.FitLongChains);
+            var groups = Divide(set, trees, context.Options.FitLongChains, SearchOf(context.Options));
             bool springs = context.Options.MagicaBoneSpring && trees.TrueForAll(t => t.Segments <= 2) && Has(context.TypeOf(ClothType.FullName), Data + Spring + "useSpring");
             foreach (var group in groups)
                 if (!AddCloth(set, group, springs, context)) return;
@@ -186,17 +196,20 @@ namespace YanK.PhysicsConverter
 
         #region Groups and forces
 
-        private static List<Group> Divide(ChainSet set, List<Tree> trees, bool fitLongChains)
+        /// <summary>Whether the curves of a chain whose bending adds up are searched for, which takes longer.</summary>
+        private static bool SearchOf(ConvertOptions options) => true;
+
+        private static List<Group> Divide(ChainSet set, List<Tree> trees, bool fitLongChains, bool search)
         {
             // A curve means something else on a shorter chain. Without any, the lengths don't matter.
             bool curves = fitLongChains && set.Accumulates || Varies(trees.SelectMany(t => t.Chain.Bones).Where(b => !b.Anchored).ToList());
             var groups = new List<Group>();
             foreach (var alike in Together(trees, (a, b) => a.Turns == b.Turns && !IsNested(a, b) && (!curves || a.Segments == b.Segments && !Differ(a.Length, b.Length, 0.1f))))
             {
-                var group = Solve(set, alike, fitLongChains);
+                var group = Solve(set, alike, fitLongChains, search);
                 var parts = Together(alike, (a, b) => !Differ(group.Own[a], group.Own[b], kApart));
                 if (parts.Count == 1) groups.Add(group);
-                else groups.AddRange(parts.ConvertAll(part => Solve(set, part, fitLongChains)));
+                else groups.AddRange(parts.ConvertAll(part => Solve(set, part, fitLongChains, search)));
             }
             return groups;
         }
@@ -224,7 +237,7 @@ namespace YanK.PhysicsConverter
 
         private static float StrengthOf(float ret) => Mathf.Min(ret / Mathf.Max(1f - ret, 1e-6f), kMostStrength);
 
-        private static Group Solve(ChainSet set, List<Tree> trees, bool fitLongChains)
+        private static Group Solve(ChainSet set, List<Tree> trees, bool fitLongChains, bool search)
         {
             var group = new Group { Trees = trees, Length = trees.Max(t => t.Length) };
             var bones = group.Bones.ToList();
@@ -234,6 +247,14 @@ namespace YanK.PhysicsConverter
             {
                 group.Setting = MagicaMath.Loose(first.Average(f => f.bone.Keep));
                 foreach (var (bone, _) in bones) group.Stiffness[bone] = 0f;
+            }
+            else if (set.Accumulates && fitLongChains && LongestRun(set, group) is ForceRun run)
+            {
+                // Gravity pulls back as well, and how strong it has to be depends on the rest: first the start without it, then the
+                // whole fit with the gravity that came out.
+                Fit(group, run, null, false);
+                SolveGravity(set, group, fitLongChains);
+                Fit(group, run, group, search);
             }
             else
             {
@@ -247,9 +268,126 @@ namespace YanK.PhysicsConverter
                 float end = set.Accumulates && fitLongChains ? 1f / trees.Max(t => t.Segments) : 1f;
                 foreach (var (bone, t) in bones) group.Stiffness[bone] = Mathf.Min(1f, group.Setting.Stiffness * StrengthOf(bone.Return) / strength * Mathf.Lerp(1f, end, t));
             }
+            if (!group.Fitted)
+                foreach (var (bone, _) in bones) group.Damping[bone] = group.Setting.Damping;
             SolveGravity(set, group, fitLongChains);
+            if (!group.Fitted && set.Accumulates && strongest.Return >= kLeastReturn && FollowsMovementOnly(set, group) && LongestRun(set, group) is ForceRun only)
+            {
+                group.Inertia = MagicaFit.InertiaFor(SegmentsOf(only), Pulls(only, group), Array.ConvertAll(only.Bones, b => group.Stiffness[b]), Array.ConvertAll(only.Bones, b => group.Damping[b]),
+                    group.Setting.Attenuation, true, out bool carried);
+                group.Carried = carried;
+            }
             return group;
         }
+
+        #endregion
+
+        #region Fitting the whole chain
+
+        /// <summary>
+        /// The stiffness and damping of every bone, the attenuation and the inertia, fitted on the longest way from a root to an end:
+        /// the curves run along the longest one, and the others of a component are of about the same length.
+        /// </summary>
+        /// <param name="hung">The group with the gravity it came to, null = none yet.</param>
+        private static void Fit(Group group, ForceRun run, Group hung, bool search)
+        {
+            var fit = MagicaFit.Fit(SegmentsOf(run), hung != null ? Pulls(run, hung) : null, search, group.Trees[0].Chain.Root ? group.Trees[0].Chain.Root.name : null);
+            var along = Along(run, group.Length);
+            foreach (var (bone, t) in group.Bones)
+            {
+                group.Stiffness[bone] = At(along, fit.Stiffness, t);
+                group.Damping[bone] = At(along, fit.Damping, t);
+            }
+            group.Setting = new MagicaMath.Setting(fit.Stiffness[0], fit.Damping[0], fit.Attenuation, true);
+            group.Inertia = fit.Inertia;
+            group.Carried = fit.Carried;
+            group.Fitted = true;
+        }
+
+        /// <summary>
+        /// Some bones follow the movement but not the turning of something other than the parent of the root, which MagicaCloth2
+        /// cannot do: it takes out the turning as well.
+        /// </summary>
+        private static bool FollowsMovementOnly(ChainSet set, Group group)
+        {
+            for (int i = 0; i < set.Inertias.Count; i++)
+            {
+                var inertia = set.Inertias[i];
+                if (inertia.Rotation || !inertia.Position) continue;
+                foreach (var tree in group.Trees)
+                    if (i != ChainFit.HoldOf(set, tree.From) && tree.Chain.Bones.Exists(b => !b.Anchored && i < b.Follow.Length && b.Follow[i] > 0f)) return true;
+            }
+            return false;
+        }
+
+        private static ForceRun LongestRun(ChainSet set, Group group)
+        {
+            ForceRun longest = null;
+            foreach (var run in ChainFit.Runs(SetOf(set, group.Chains)))
+                if (longest == null || run.Length.Sum() > longest.Length.Sum() + 1e-6f || Mathf.Abs(run.Length.Sum() - longest.Length.Sum()) <= 1e-6f && run.Length.Length > longest.Length.Length) longest = run;
+            return longest;
+        }
+
+        /// <summary>The source as <see cref="AnswerFit"/> takes it.</summary>
+        private static AnswerFit.Segment[] SegmentsOf(ForceRun run)
+        {
+            int count = run.Length.Length;
+            var segments = new AnswerFit.Segment[count];
+            // A force added in every step pulls back as well; one that only bends the rest direction does not.
+            bool force = (run.Step & (SourceStep.FixedLength | SourceStep.Unknown)) == 0;
+            var hang = force ? ChainFit.Hang(run, true, Quaternion.identity) : null;
+            for (int i = 0; i < count; i++)
+            {
+                float step = !force ? 0f : run.Acceleration != null ? run.Acceleration[i] / 3600f : run.Pull[i] * Mathf.Max(StrengthOf(run.Return[i]), 1e-9f) * run.Length[i];
+                segments[i] = new AnswerFit.Segment
+                {
+                    Return = run.Return[i],
+                    Keep = run.Keep[i],
+                    Length = run.Length[i],
+                    Hold = run.Hold != null ? run.Hold[i] : 0f,
+                    TurnFollow = run.TurnFollow != null ? run.TurnFollow[i] : 0f,
+                    MoveFollow = run.MoveFollow != null ? run.MoveFollow[i] : 0f,
+                    Gravity = force ? Mathf.Max(step * (1f - run.Falloff[i]) * Vector3.Dot(hang[i], run.Down), 0f) / Mathf.Max(run.Length[i], 1e-6f) : 0f,
+                    Limit = LimitOf(run.Bones[i].Limit),
+                };
+            }
+            return segments;
+        }
+
+        private static float LimitOf(AngleLimit limit) => WidestOf(limit) >= kNoLimit ? 0f : Mathf.Max(WidestOf(limit), 1e-3f);
+
+        /// <summary>How much the gravity of the group pulls every segment back in a step, as it hangs in the first pose.</summary>
+        private static double[] Pulls(ForceRun run, Group group)
+        {
+            var pulls = new double[run.Length.Length];
+            float gravity = Mathf.Min(group.Gravity, MagicaMath.MostGravity) * (1f - Mathf.Clamp01(group.Falloff));
+            if (gravity <= 0f) return pulls;
+            var hang = ChainFit.Hang(run, true, Quaternion.identity);
+            for (int i = 0; i < pulls.Length; i++)
+                pulls[i] = gravity / (MagicaMath.StepRate * MagicaMath.StepRate) * Mathf.Max(Vector3.Dot(hang[i], group.Down), 0f) / Mathf.Max(run.Length[i], 1e-6f);
+            return pulls;
+        }
+
+        /// <summary>Where the end of every segment of the run is on the curves.</summary>
+        private static float[] Along(ForceRun run, float length)
+        {
+            var along = new float[run.Length.Length];
+            float reach = 0f;
+            for (int i = 0; i < along.Length; i++) along[i] = length > 0f ? (reach += run.Length[i]) / length : 0f;
+            return along;
+        }
+
+        private static float At(float[] along, float[] values, float t)
+        {
+            if (t <= along[0]) return values[0];
+            for (int i = 1; i < along.Length; i++)
+                if (t <= along[i]) return Mathf.Lerp(values[i - 1], values[i], (t - along[i - 1]) / Mathf.Max(along[i] - along[i - 1], 1e-6f));
+            return values[values.Length - 1];
+        }
+
+        #endregion
+
+        #region Gravity
 
         /// <summary>How much a bone goes along with what the root is fixed to, by the kind of inertia that is part of how far it stays behind.</summary>
         private static float HoldOf(ChainSet set, Tree tree, BoneSample bone)
@@ -261,17 +399,20 @@ namespace YanK.PhysicsConverter
 
         private static void SolveGravity(ChainSet set, Group group, bool fitLongChains)
         {
-            var solved = new List<(ForceRun run, float[] stiffness, float gravity, float falloff)>();
+            var solved = new List<(ForceRun run, float[] stiffness, float[] damping, float gravity, float falloff)>();
             var owners = group.Trees.SelectMany(tree => tree.Chain.Bones.Select(bone => (tree, bone))).ToDictionary(o => o.bone, o => o.tree);
             var lengths = group.Trees.ToDictionary(t => t, t => 0f);
             foreach (var tree in group.Trees) group.Own[tree] = 0f;
+            // Solved again after the fit.
+            (group.Gravity, group.Falloff, group.Down) = (0f, 0f, Vector3.down);
             float all = 0f;
             foreach (var run in ChainFit.Runs(SetOf(set, group.Chains)))
             {
                 var stiffness = Array.ConvertAll(run.Bones, b => group.Stiffness[b]);
-                int known = solved.FindIndex(s => IsAlike(s.run, s.stiffness, run, stiffness));
-                var (gravity, falloff) = known >= 0 ? (solved[known].gravity, solved[known].falloff) : MagicaMath.Gravity(run, stiffness, group.Setting, fitLongChains);
-                solved.Add((run, stiffness, gravity, falloff));
+                var damping = Array.ConvertAll(run.Bones, b => group.Damping[b]);
+                int known = solved.FindIndex(s => IsAlike(s.run, s.stiffness, s.damping, run, stiffness, damping));
+                var (gravity, falloff) = known >= 0 ? (solved[known].gravity, solved[known].falloff) : MagicaMath.Gravity(run, stiffness, damping, group.Setting, fitLongChains);
+                solved.Add((run, stiffness, damping, gravity, falloff));
 
                 var tree = owners[run.Bones[0]];
                 float length = run.Length.Sum();
@@ -304,11 +445,11 @@ namespace YanK.PhysicsConverter
         }
 
         /// <summary>Near enough to hang the same: around a skirt only the directions differ a little.</summary>
-        private static bool IsAlike(ForceRun a, float[] stiffnessA, ForceRun b, float[] stiffnessB)
+        private static bool IsAlike(ForceRun a, float[] stiffnessA, float[] dampingA, ForceRun b, float[] stiffnessB, float[] dampingB)
         {
             if (a.Length.Length != b.Length.Length) return false;
             for (int i = 0; i < a.Length.Length; i++)
-                if (Differ(a.Length[i], b.Length[i], 0.01f) || Differ(stiffnessA[i], stiffnessB[i], 0.01f) || Differ(a.Pull[i], b.Pull[i], 0.01f) || Differ(a.Falloff[i], b.Falloff[i], 0.01f)
+                if (Differ(a.Length[i], b.Length[i], 0.01f) || Differ(stiffnessA[i], stiffnessB[i], 0.01f) || Differ(dampingA[i], dampingB[i], 0.01f) || Differ(a.Pull[i], b.Pull[i], 0.01f) || Differ(a.Falloff[i], b.Falloff[i], 0.01f)
                     || Mathf.Abs(Shapes.Angle(a.Rest[i], a.Down) - Shapes.Angle(b.Rest[i], b.Down)) > 5f) return false;
             return true;
         }

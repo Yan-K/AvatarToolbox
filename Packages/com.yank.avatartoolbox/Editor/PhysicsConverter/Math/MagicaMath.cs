@@ -46,6 +46,12 @@ namespace YanK.PhysicsConverter
 
         private static readonly double s_mostReturn = ReturnOf(kFieldShare);
 
+        /// <summary>The share of the angle a stiffness field takes back in a step.</summary>
+        internal static double ReturnOfField(double stiffness) => ReturnOf(Math.Min(Math.Max(stiffness, 0.0), 1.0) * kFieldShare);
+
+        /// <summary>The reverse, up to the most a field can do.</summary>
+        internal static double FieldOfReturn(double ret) => ShareFor(Math.Min(ret, s_mostReturn)) / kFieldShare;
+
         private static double ShareFor(double ret)
         {
             double low = 0.0, high = kFieldShare;
@@ -194,17 +200,20 @@ namespace YanK.PhysicsConverter
         /// </summary>
         /// <param name="stiffness">One for each segment; the one in <paramref name="setting"/> only says whether there is any.</param>
         /// <param name="whole">Looks at the end of the chain; otherwise at the first segment as if it were alone.</param>
-        public static (float gravity, float falloff) Gravity(ForceRun run, IReadOnlyList<float> stiffness, Setting setting, bool whole)
+        public static (float gravity, float falloff) Gravity(ForceRun run, IReadOnlyList<float> stiffness, Setting setting, bool whole) => Gravity(run, stiffness, null, setting, whole);
+
+        /// <param name="damping">One for each segment; null = the one in <paramref name="setting"/> for all.</param>
+        public static (float gravity, float falloff) Gravity(ForceRun run, IReadOnlyList<float> stiffness, IReadOnlyList<float> damping, Setting setting, bool whole)
         {
             if (Array.TrueForAll(run.Pull, w => w == 0f)) return (0f, 0f);
             // Bisecting simulates thousands of steps, and the same chain is planned again whenever an option changes.
-            string key = KeyOf(run, stiffness, setting, whole);
+            string key = KeyOf(run, stiffness, damping, setting, whole);
             if (s_weights.TryGetValue(key, out var known)) return known;
             if (s_weights.Count > 4096) s_weights.Clear();
-            return s_weights[key] = GravityAnew(run, stiffness, setting, whole);
+            return s_weights[key] = GravityAnew(run, stiffness, damping, setting, whole);
         }
 
-        private static (float gravity, float falloff) GravityAnew(ForceRun run, IReadOnlyList<float> stiffness, Setting setting, bool whole)
+        private static (float gravity, float falloff) GravityAnew(ForceRun run, IReadOnlyList<float> stiffness, IReadOnlyList<float> damping, Setting setting, bool whole)
         {
             float sign = run.Pull.Sum() < 0f ? -1f : 1f, falloff = run.Basis == FalloffBasis.RootRotation ? run.Falloff[0] : run.Falloff.Max();
             Quaternion still = ChainFit.PoseTurn(run), level = ChainFit.LevelTurn(run);
@@ -217,14 +226,14 @@ namespace YanK.PhysicsConverter
             }
             else if (whole)
             {
-                var damping = new float[run.Length.Length];
-                for (int i = 0; i < damping.Length; i++) damping[i] = setting.Damping;
-                var chain = new MagicaChain(run.Length, stiffness, damping, setting.Attenuation);
+                var each = new float[run.Length.Length];
+                for (int i = 0; i < each.Length; i++) each[i] = damping != null ? damping[i] : setting.Damping;
+                var chain = new MagicaChain(run.Length, stiffness, each, setting.Attenuation);
                 solve = turn => ChainFit.MatchTip(run, true, kSearchGravity, (x, turned) => chain.Hang(Array.ConvertAll(run.Rest, r => turned * r), run.Down * sign, x), turn);
             }
             else
             {
-                var first = new Setting(stiffness[0], setting.Damping, setting.Attenuation, setting.Exact);
+                var first = new Setting(stiffness[0], damping != null ? damping[0] : setting.Damping, setting.Attenuation, setting.Exact);
                 solve = turn =>
                 {
                     var hang = ChainFit.Hang(run, true, turn)[0];
@@ -239,12 +248,17 @@ namespace YanK.PhysicsConverter
             return (gravity * sign, share);
         }
 
-        private static string KeyOf(ForceRun run, IReadOnlyList<float> stiffness, Setting setting, bool whole)
+        private static string KeyOf(ForceRun run, IReadOnlyList<float> stiffness, IReadOnlyList<float> damping, Setting setting, bool whole)
         {
             var key = new StringBuilder();
             void Put(float value) => key.Append(Math.Round(value, 5).ToString(CultureInfo.InvariantCulture)).Append(';');
             key.Append((int)run.Basis).Append(run.Accumulates ? 'a' : '-').Append(whole ? 'w' : '-');
-            Put(setting.Damping);
+            if (damping == null) Put(setting.Damping);
+            else
+            {
+                key.Append('d');
+                foreach (float d in damping) Put(d);
+            }
             Put(setting.Attenuation);
             for (int i = 0; i < run.Length.Length; i++)
             {

@@ -27,7 +27,7 @@ namespace YanK.PhysicsConverter
                     "clothType", "rootBones", "connectionMode", "rootRotation", "rotationalInterpolation", "gravity", "gravityDirection.x", "gravityDirection.y", "gravityDirection.z", "gravityFalloff",
                     Restoration + "useAngleRestoration", Restoration + "velocityAttenuation", Restoration + "gravityFalloff",
                     Inertia + "worldInertia", Inertia + "localInertia", Inertia + "depthInertia", Inertia + "movementInertiaSmoothing", Inertia + "centrifualAcceleration",
-                    Inertia + "anchor", Inertia + "anchorInertia", Inertia + "teleportMode",
+                    Inertia + "anchor", Inertia + "anchorInertia", Inertia + "teleportMode", Inertia + "movementSpeedLimit.value",
                     "tetherConstraint.distanceCompression", "triangleBendingConstraint.stiffness", Limit + "useAngleLimit", Limit + "stiffness",
                     "motionConstraint.useMaxDistance", "motionConstraint.useBackstop", Collision + "mode", Collision + "colliderList", Collision + "friction", Collision + "collisionBones",
                     "selfCollisionConstraint.selfMode", "selfCollisionConstraint.syncMode", "wind.influence", "wind.movingWind",
