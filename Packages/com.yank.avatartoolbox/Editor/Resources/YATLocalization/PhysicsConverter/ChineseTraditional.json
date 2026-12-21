@@ -99,7 +99,6 @@
     "ypcSoftLimit": "{0} 的角度限制是軟性的，可能會暫時超過",
     "ypcLimitCone": "{0} 只有圓形的限制。使用不超過最大角度的圓形限制",
     "ypcTurnsToo": "{0} 不只跟隨移動，也會跟隨轉動",
-    "ypcMixedSpheres": "只有部分碰撞體將骨骼視為球體。{0} 只有一個共用的設定",
     "ypcPartialTurn": "骨骼原本只轉動一部分。轉換後會完全轉動",
     "ypcPartialPose": "骨骼原本只部分跟隨動畫。轉換後會完全跟隨",
     "ypcInertiaBaked": "{0} 沒有「{1}」的設定。改用較硬的骨骼",

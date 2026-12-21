@@ -99,7 +99,6 @@
     "ypcSoftLimit": "Angle limits are soft in {0} and can be passed for a moment",
     "ypcLimitCone": "{0} only has round limits. Uses one that is no wider than the widest angle",
     "ypcTurnsToo": "{0} also follows turning, not only movement",
-    "ypcMixedSpheres": "Only some colliders treat bones as spheres. {0} has one setting for all",
     "ypcPartialTurn": "The bones turned only part of the way before. They will turn fully",
     "ypcPartialPose": "The bones followed the animation only part of the way before. They will follow it fully",
     "ypcInertiaBaked": "{0} has no setting for {1}. Uses stiffer bones instead",
