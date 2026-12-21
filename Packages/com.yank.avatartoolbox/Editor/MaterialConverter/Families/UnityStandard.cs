@@ -215,6 +215,18 @@ namespace YanK.MaterialConverter
             return Variant(variant).Load();
         }
 
+        // Filamented's main shaders have Standard's keys, so their own keywords would come along on the fast path.
+        static readonly string[] s_filamented = { "_LIGHTMAPSPECULAR", "_NORMALMAP_SHADOW", "_BAKERY_SH", "_BAKERY_RNM", "_BAKERY_MONOSH", "_BAKERY_VERTEXLM", "_LTCGI", "_VRCLV" };
+
+        public override bool WriteNative(NativeBag native, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)
+        {
+            // Filamented's Transparent draws a premultiplied texture, which Standard's would multiply once more: through the model, which divides it.
+            if (native.keywords.Contains("_ALPHAPREMULTIPLY_ON") && FilamentedShaders.IsOwn(native)) return false;
+            if (!base.WriteNative(native, target, variant, options, result)) return false;
+            foreach (string k in s_filamented) target.SetKeyword(k, false);
+            return true;
+        }
+
         public override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)
         {
             var from = UnityWriter.ModeOf(model);

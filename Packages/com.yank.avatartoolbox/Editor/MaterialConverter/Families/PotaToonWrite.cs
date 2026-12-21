@@ -67,7 +67,7 @@ namespace YanK.MaterialConverter
             Rest();
             // The component the conversion adds itself is no reminder.
             if (_options.Toggle(ConverterSettings.PotaRemindersToggle))
-                _result.report.AddRange(PotaToonScene.Reminders(_kind, _outlineLost).Where(e => e.code != "potaCharacter" || !_options.Toggle(ConverterSettings.PotaComponentToggle)));
+                _result.report.AddRange(PotaToonScene.Reminders(_kind, _outlineLost, Blends).Where(e => e.code != "potaCharacter" || !_options.Toggle(ConverterSettings.PotaComponentToggle)));
             _result.finish = Finish;
         }
 

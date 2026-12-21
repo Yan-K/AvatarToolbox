@@ -452,16 +452,22 @@ namespace YanK.MaterialConverter
         /// <summary>Full check, takes the one with the highest confidence. Never returns null: familyId null = nobody knows it, the generic family reads it.</summary>
         public static DetectResult Detect(IMaterialAccess source) => Best(f => f.Detect(source));
 
-        static DetectResult Best(Func<ShaderFamily, DetectResult> ask)
+        static DetectResult Best(Func<ShaderFamily, DetectResult> ask) => Best(All, ask);
+
+        /// <summary>The highest confidence. At equal confidence a GUID match beats any other, then a family of this tool beats one from another assembly (a test's), then the first in order.</summary>
+        internal static DetectResult Best(IEnumerable<ShaderFamily> families, Func<ShaderFamily, DetectResult> ask)
         {
             DetectResult best = null;
-            foreach (var f in All)
+            int bestRank = -1;
+            foreach (var f in families)
             {
                 var d = ask(f);
-                if (d == null || best != null && d.confidence <= best.confidence) continue;
+                if (d == null) continue;
+                int rank = (d.evidence == "guid" ? 2 : 0) + (f.GetType().Assembly == typeof(ShaderFamily).Assembly ? 1 : 0);
+                if (best != null && (d.confidence < best.confidence || d.confidence == best.confidence && rank <= bestRank)) continue;
                 d.familyId = f.Id;
                 d.support = f.State == FamilyState.Planned ? SourceSupport.Planned : SourceSupport.Supported;
-                best = d;
+                best = d; bestRank = rank;
             }
             return best ?? new DetectResult { support = SourceSupport.Unknown, confidence = 0f };
         }

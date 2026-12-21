@@ -378,6 +378,7 @@ namespace YanK.MaterialConverter
                 // Before the import, or URP or HDRP takes it for an old file and changes it.
                 UnityUrp.StampVersion(original);
                 UnityHdrp.StampVersion(original);
+                MochieState.StampVersion(original);
                 MaterialState.Save(original);
                 // Steps from before belong to the old shader.
                 Undo.ClearUndo(original);

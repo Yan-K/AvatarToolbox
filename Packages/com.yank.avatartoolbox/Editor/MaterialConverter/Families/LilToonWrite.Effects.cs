@@ -472,7 +472,8 @@ namespace YanK.MaterialConverter
             Refraction();
             if (!(m.pbr is PbrBlock p)) return;
             t.SetColor("_GemEnvColor", p.tint * p.environment, 1f); Kept(F.PbrEnvironment, nameof(PbrBlock.tint), "_GemEnvColor");
-            Scaled("_Smoothness", new At("_SmoothnessTex", LilSlot.MainSt, F.PbrSmoothness, nameof(PbrBlock.smoothness)), p.smoothness);
+            // The gem pass samples it on the main UV without its own tiling.
+            Scaled("_Smoothness", new At("_SmoothnessTex", LilSlot.Main, F.PbrSmoothness, nameof(PbrBlock.smoothness)), p.smoothness);
             Number("_Reflectance", p.workflow == PbrWorkflow.Specular ? Mathf.Min(1f, p.specular.Max) : p.reflectance, F.PbrReflectance, nameof(PbrBlock.reflectance));
             Extras(p);
         }

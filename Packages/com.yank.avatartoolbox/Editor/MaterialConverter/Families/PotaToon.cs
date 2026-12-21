@@ -304,7 +304,8 @@ namespace YanK.MaterialConverter
         const string FeatureType = "PotaToon.PotaToonFeature", VolumeType = "PotaToon.PotaToon", CharacterType = "PotaToon.PotaToonCharacter, PotaToon.Runtime";
 
         /// <summary>Things to set up, as Requirement entries; only those that apply to this material.</summary>
-        public static IEnumerable<ReportEntry> Reminders(PotaKind kind, bool outlineLost)
+        /// <param name="transparent">The material blends: on the bench such a material drew nothing under the character component.</param>
+        public static IEnumerable<ReportEntry> Reminders(PotaKind kind, bool outlineLost, bool transparent = false)
         {
             if (ActivePipeline.Current != PipelineMask.Urp) yield return Need("potaNeedsUrp");
             else
@@ -315,6 +316,7 @@ namespace YanK.MaterialConverter
             if ((kind == PotaKind.Toon || kind == PotaKind.Simple) && !HasCharacter()) yield return Need("potaCharacter");
             if (QualitySettings.activeColorSpace == ColorSpace.Gamma) yield return Need("potaGamma");
             if (outlineLost) yield return Need("outlineOit", ModelField.Outline);
+            if (transparent) yield return Need("potaTransparentCharacter", ModelField.SurfaceTransparent);
             if (kind == PotaKind.Fur && NoFur(EditorUserBuildSettings.activeBuildTarget)) yield return Need("potaFurPlatform", ModelField.Fur);
         }
 

@@ -55,6 +55,7 @@ namespace YanK.MaterialConverter
             var segment = YanKUI.Segment(_copyButton, _replaceButton);
             segment.AddToClassList("yk-segment--wide");
             segment.AddToClassList("ymc-mode");
+            segment.RegisterCallback<GeometryChangedEvent>(_ => WholeHalves(segment));
             _says = YanKUI.Text(null, "ymc-says");
 
             _saveTo = new DropdownField();
@@ -77,6 +78,20 @@ namespace YanK.MaterialConverter
 
             return _how = YanKUI.Box("ymc-how", segment, _says, _copyRows, _replaceRows);
         }
+
+        /// <summary>Copy gets a width of whole pixels, Replace the rest. UITK cuts a background with rounded corners into quarters; at a width between two pixels
+        /// their diagonals leave hairline gaps, the dotted wedge right of "Copy" in a narrow window (shots b2–b4, 8-320 and 8-narrow).</summary>
+        void WholeHalves(VisualElement segment)
+        {
+            float width = segment.contentRect.width, pixels = EditorGUIUtility.pixelsPerPoint;
+            if (!(width > 0f) || !(pixels > 0f)) return;
+            // Replace overlaps Copy by a pixel (yk-segment). When the switch itself is not whole, less than a pixel stays empty at its end.
+            float copy = Mathf.Floor((width + 1f) / 2f * pixels) / pixels, replace = Mathf.Floor((width + 1f - copy) * pixels) / pixels;
+            if (Same(_copyButton, copy) && Same(_replaceButton, replace)) return;
+            foreach (var (button, basis) in new[] { (_copyButton, copy), (_replaceButton, replace) }) { button.style.flexGrow = 0f; button.style.flexBasis = basis; }
+        }
+
+        static bool Same(VisualElement e, float basis) => e.style.flexBasis.keyword == StyleKeyword.Undefined && Mathf.Abs(e.style.flexBasis.value.value - basis) < 0.001f;
 
         VisualElement BuildGo()
         {

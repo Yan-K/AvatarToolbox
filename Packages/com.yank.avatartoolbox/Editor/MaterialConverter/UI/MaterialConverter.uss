@@ -530,13 +530,6 @@
     -unity-font-style: bold;
 }
 
-/* Square: the dotted wedge right of "Copy" in a narrow window (shots 8-320, 8-narrow) runs from the middle of the joint to the middle of the top and the bottom edge,
-   the diagonals of the quarters into which UITK cuts a background whose corners are rounded (3 px outside, 0 at the joint). At a width between two pixels they leave hairline gaps.
-   Without rounding the background is one plain rectangle. */
-.yk-segment--wide.ymc-mode > .yk-button {
-    border-radius: 0;
-}
-
 .ymc-says {
     margin: 0;
     padding: 6px 0 3px 0;
