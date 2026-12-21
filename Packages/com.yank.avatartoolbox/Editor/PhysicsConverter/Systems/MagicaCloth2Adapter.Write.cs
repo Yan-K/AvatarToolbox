@@ -232,24 +232,15 @@ namespace YanK.PhysicsConverter
         private void WriteCollision(Sheet sheet, ChainSet set, Group group, bool springs, Dictionary<BoneSample, ObjectRef> ends, PlanContext context)
         {
             var made = new List<ObjectRef>();
-            var used = new List<ColliderSpec>();
             if (context.Options.ConvertColliders)
-                foreach (var collider in set.Colliders)
-                {
-                    var own = context.Colliders(collider);
-                    if (own.Count == 0) continue;
-                    made.AddRange(own);
-                    used.Add(collider);
-                }
+                foreach (var collider in set.Colliders) made.AddRange(context.Colliders(collider));
 
             bool collides = made.Count > 0 && group.Bones.Any(b => b.bone.Radius > 0f);
             // Then there is nothing to mark on single bones either.
             if (!collides) group.Trees.ForEach(tree => tree.Chain.Bones.ForEach(b => b.Radius = 0f));
-            bool spheres = set.BonesAsSpheres || used.TrueForAll(c => c.SpheresOnly);
-            if (collides && !spheres && used.Exists(c => c.SpheresOnly))
-                context.Report(new Issue(IssueLevel.Approximate, "ypcMixedSpheres", "Only some colliders treat bones as spheres. {0} has one setting for all", Id));
-
-            sheet.SetEnum(Collision + "mode", !collides ? 0 : spheres ? 1 : 2);
+            // Edge, also for sources that only test the joints: a collider thinner than a bone is long then cannot pass between them,
+            // and passing through the body is worse than being held off it.
+            sheet.SetEnum(Collision + "mode", collides ? 2 : 0);
             if (collides)
             {
                 // In the world, whatever the scale. A capsule can start at the root, so that counts as well.
