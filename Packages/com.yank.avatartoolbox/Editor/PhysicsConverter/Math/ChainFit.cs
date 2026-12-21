@@ -443,10 +443,12 @@ namespace YanK.PhysicsConverter
         private static void Answer(ForceRun run, FitTarget target, float[] source, float[] made, Fitted fit)
         {
             var segments = new AnswerFit.Segment[run.Length.Length];
+            // Where the source pulls to a point, gravity it cannot outweigh was taken out of Return; it has the pull that holds it.
+            bool toPoint = (run.Step & SourceStep.FixedLength) != 0;
             for (int i = 0; i < segments.Length; i++)
                 segments[i] = new AnswerFit.Segment
                 {
-                    Return = run.Return[i],
+                    Return = toPoint ? ToFixedLength(run.Return[i], run.Pull[i], run.Falloff[i]) : run.Return[i],
                     Keep = run.Keep[i],
                     Length = run.Length[i],
                     Hold = run.Hold != null ? run.Hold[i] : 0f,

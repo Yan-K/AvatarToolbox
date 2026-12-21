@@ -26,7 +26,9 @@ namespace YanK.PhysicsConverter
         public bool AddVrmInstance;
         /// <summary>Uses BoneSpring for roots with two segments at most.</summary>
         public bool MagicaBoneSpring;
-        /// <summary>The frame rate that Dynamic Bone is converted for in its usual update mode.</summary>
+        /// <summary>How the Dynamic Bone components that are written take their steps.</summary>
+        public DynamicBoneSteps DynamicBoneSteps = DynamicBoneSteps.EveryFrame;
+        /// <summary>The frame rate that Dynamic Bone is converted for in its usual update mode, and its steps per second in the fixed one.</summary>
         public float DynamicBoneFps = 60f;
         /// <summary>Physics steps per second of the project that will use a JigglePhysics result, 30–240.</summary>
         public float JiggleStepRate = 50f;

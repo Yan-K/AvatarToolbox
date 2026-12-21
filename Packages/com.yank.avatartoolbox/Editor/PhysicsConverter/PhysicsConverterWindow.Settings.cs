@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -31,6 +32,7 @@ namespace YanK.PhysicsConverter
             options.PhysBoneInteraction = Read(nameof(options.PhysBoneInteraction), options.PhysBoneInteraction);
             options.AddVrmInstance = Read(nameof(options.AddVrmInstance), options.AddVrmInstance);
             options.MagicaBoneSpring = Read(nameof(options.MagicaBoneSpring), options.MagicaBoneSpring);
+            options.DynamicBoneSteps = (DynamicBoneSteps)Mathf.Clamp(EditorPrefs.GetInt(kPrefix + nameof(options.DynamicBoneSteps), (int)options.DynamicBoneSteps), 0, 1);
             options.DynamicBoneFps = EditorPrefs.GetFloat(kPrefix + nameof(options.DynamicBoneFps), options.DynamicBoneFps);
             options.JiggleStepRate = Mathf.Clamp(EditorPrefs.GetFloat(kPrefix + nameof(options.JiggleStepRate), options.JiggleStepRate), kMinStepRate, kMaxStepRate);
             return options;
@@ -77,6 +79,7 @@ namespace YanK.PhysicsConverter
                     options.MagicaBoneSpring, Replan))));
 
             page.Add(YanKUI.Block(
+                StepsChoice(options.DynamicBoneSteps),
                 Number(nameof(options.DynamicBoneFps), "Dynamic Bone FPS",
                     "The frame rate the Dynamic Bone values are made for",
                     options.DynamicBoneFps, usual.DynamicBoneFps),
@@ -92,6 +95,27 @@ namespace YanK.PhysicsConverter
                 EditorPrefs.SetBool(kPrefix + name, on);
                 changed?.Invoke();
             }, L("ypc" + name + "Tooltip", tip));
+
+        /// <summary>The update mode of the Dynamic Bone components that are written, in the order of <see cref="DynamicBoneSteps"/>.</summary>
+        private VisualElement StepsChoice(DynamicBoneSteps value)
+        {
+            const string name = nameof(ConvertOptions.DynamicBoneSteps);
+            string tip = L("ypc" + name + "Tooltip",
+                "How often Dynamic Bone steps. Default: every frame, smooth, swings a little differently at other frame rates. Normal: Dynamic Bone FPS times a second, the same at any frame rate");
+            var modes = new List<string> { L("ypc" + name + "EveryFrame", "Default (every frame)"), L("ypc" + name + "FixedRate", "Normal (fixed rate)") };
+            var field = new DropdownField(modes, (int)value) { tooltip = tip };
+            field.RegisterValueChangedCallback(_ =>
+            {
+                if (field.index == EditorPrefs.GetInt(kPrefix + name, (int)DynamicBoneSteps.EveryFrame)) return;
+                EditorPrefs.SetInt(kPrefix + name, field.index);
+                Replan();
+            });
+            var row = YanKUI.Row(L("ypc" + name, "Dynamic Bone Update Mode"), field);
+            // Lined up with the numbers below it.
+            row.AddToClassList("ypc-number");
+            row.Q<Label>(className: "yk-row__label").tooltip = tip;
+            return row;
+        }
 
         private YanKSlider Number(string name, string text, string tip, float value, float usual)
         {

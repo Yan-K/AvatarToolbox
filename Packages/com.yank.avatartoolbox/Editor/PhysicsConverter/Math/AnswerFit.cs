@@ -49,6 +49,12 @@ namespace YanK.PhysicsConverter
         // moves it has stopped and is thrown against the limit on the other side; the small swings do not show that. There it
         // keeps no more than kMostSpeed times as much as the source's.
         private const double kMostSpeed = 2.0, kNarrowLimit = 30.0;
+        // The small swings alone let a segment after the first go loose, with little elasticity and little damping: on a quick
+        // turn, between its limit and its freeze axis, it swings far and the other way than the source. From the second segment
+        // on, the fitted one keeps at least kTailReturn of the source's elasticity, swings on by itself no more than
+        // kTailRatio allows (none where the source's limit is narrow), and keeps at least as much elasticity as the target's
+        // force pulls back, up to the source's: a force that pulls down does not turn a chain back after a turn about the up axis.
+        private const double kTailReturn = 0.5, kTailRatio = 0.85, kNarrowTailRatio = 1.0;
         // Where the answer hardly depends on a number (a segment that nearly does not pull back), the source's own wins.
         private const double kNear = 1e-4;
         // Dynamic Bone cannot take out the turning. Where the source does most of that, swinging too far on a turn matters
@@ -184,8 +190,14 @@ namespace YanK.PhysicsConverter
                 {
                     Near = kNear * size, Own = (ret, damping), Gravity = Clamp01(segment.TargetGravity),
                 };
-                double least = Math.Min(LeastDampingRatio, Ratio(Math.Min(ret + Math.Max(segment.Gravity, 0f), 1.0), Speed(ret, damping)));
-                if (ret < 1.0) (ret, damping) = Search(error, least, segment.Limit > 0f && segment.Limit < kNarrowLimit ? kMostSpeed * Speed(ret, damping) : 1.0, ret, damping);
+                bool narrow = segment.Limit > 0f && segment.Limit < kNarrowLimit;
+                double least = Math.Min(LeastDampingRatio, Ratio(Math.Min(ret + Math.Max(segment.Gravity, 0f), 1.0), Speed(ret, damping))), lowest = 0.0;
+                if (i > 0)
+                {
+                    least = Math.Max(least, narrow ? kNarrowTailRatio : kTailRatio);
+                    lowest = Math.Max(kTailReturn * ret, Math.Min(ret, error.Gravity));
+                }
+                if (ret < 1.0) (ret, damping) = Search(error, least, narrow ? kMostSpeed * Speed(ret, damping) : 1.0, lowest, ret, damping);
 
                 var inverse = Inverse(error.Pull(ret), Speed(ret, damping));
                 error.Of(ret, damping, inverse, out double share);
@@ -210,14 +222,15 @@ namespace YanK.PhysicsConverter
             return -shrink / Math.Sqrt(shrink * shrink + angle * angle);
         }
 
-        // The least error over the coarse grid and the source's own numbers, then over two finer grids around the best.
-        private static (double ret, double damping) Search(Error error, double least, double most, double ret, double damping)
+        // The least error over the coarse grid and the source's own numbers, then over two finer grids around the best. Only
+        // numbers with at least the damping ratio least, at most the kept speed most and at least the elasticity leastReturn count.
+        private static (double ret, double damping) Search(Error error, double least, double most, double leastReturn, double ret, double damping)
         {
             (double value, double ret, double damping) best = (double.MaxValue, ret, damping);
             void Try(double r, double d, Complex[] inverse)
             {
                 double pull = error.Pull(r), speed = Speed(r, d);
-                if (Ratio(pull, speed) < least || speed > most + 1e-9) return;
+                if (r < leastReturn - 1e-12 || Ratio(pull, speed) < least || speed > most + 1e-9) return;
                 double value = error.Of(r, d, inverse != null && error.Gravity == 0.0 ? inverse : Inverse(pull, speed), out _);
                 if (value < best.value) best = (value, r, d);
             }

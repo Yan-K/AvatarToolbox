@@ -165,8 +165,7 @@ namespace YanK.PhysicsConverter
 
         #region Forces
 
-        /// <summary>Every frame until the options offer the choice.</summary>
-        private static DynamicBoneSteps StepsOf(ConvertOptions options) => DynamicBoneSteps.EveryFrame;
+        private static DynamicBoneSteps StepsOf(ConvertOptions options) => options.DynamicBoneSteps;
 
         /// <summary>
         /// The steps per second that the fields are for, and what they are multiplied with in a step. Without a choice of mode
