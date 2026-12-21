@@ -37,6 +37,11 @@ namespace YanK.PhysicsConverter
             /// the fit would miss more of what is looked for (<see cref="Formula"/>).
             /// </summary>
             public bool FromFormula;
+            /// <summary>
+            /// The start, because what the search found was not nearer the source once gravity is found again for it
+            /// (<see cref="Hanging"/>).
+            /// </summary>
+            public bool FromStart;
             /// <summary>How many settings were tried, and how long it took the first time.</summary>
             public int Tries;
             public double Milliseconds;
@@ -45,7 +50,7 @@ namespace YanK.PhysicsConverter
             {
                 string Of(float[] values) => string.Join(" ", values.Select(v => v.ToString("R", CultureInfo.InvariantCulture)));
                 return string.Format(CultureInfo.InvariantCulture, "stiffness {0} damping {1} attenuation {2:R} inertia {3:R} carried {4} error {5:R} limit {6:R}{7}", Of(Stiffness), Of(Damping), Attenuation, Inertia, Carried, Error, LimitScale,
-                    FromFormula ? " formula" : "");
+                    FromFormula ? " formula" : FromStart ? " start" : "");
             }
 
             public Result Copy()
@@ -74,6 +79,32 @@ namespace YanK.PhysicsConverter
             internal bool Round => Math.Abs(AlongLow + AlongHigh) < 1e-3 && Math.Abs(AcrossLow + AcrossHigh) < 1e-3 && Math.Abs(AlongHigh - AcrossHigh) < 1e-3;
 
             public override string ToString() => string.Format(CultureInfo.InvariantCulture, "{0:R} {1:R} {2:R} {3:R} {4:R}", AlongLow, AlongHigh, AcrossLow, AcrossHigh, Widest);
+        }
+
+        /// <summary>
+        /// The target's gravity as it was found for some fields: as strong as it takes for the chain to hang as far as the source's.
+        /// Other fields let the same gravity bend the chain more or less, and gravity is found again for the fields that are chosen,
+        /// so it pulls back as much weaker or stronger. A fit that took it as it is would make up for looser fields with a pull that
+        /// is then gone, and end with a chain that does not come back to where it hangs.
+        /// </summary>
+        public sealed class Hanging
+        {
+            /// <summary>The fields it was found for, one for each segment.</summary>
+            public float[] Stiffness, Damping;
+            public float Attenuation;
+            /// <summary>For every segment, how far that gravity moves its end to the side in a step at 90 Hz.</summary>
+            public double[] Push;
+            /// <summary>
+            /// How many times as strong the component lets gravity get; below 1 = it is held weaker already, and the gravity a fit is
+            /// given is that much of it.
+            /// </summary>
+            public double Most = double.PositiveInfinity;
+
+            public override string ToString()
+            {
+                string Of<T>(IEnumerable<T> values) => string.Join(" ", values.Select(v => Convert.ToDouble(v).ToString("R", CultureInfo.InvariantCulture)));
+                return string.Format(CultureInfo.InvariantCulture, "{0} | {1} | {2:R} | {3} | {4:R}", Of(Stiffness), Of(Damping), Attenuation, Of(Push), Most);
+            }
         }
 
         /// <summary>More than a quick move turns a segment from its parent.</summary>
@@ -128,6 +159,11 @@ namespace YanK.PhysicsConverter
         // about kModelSlack, so it has to stay that far inside them.
         private const double kMostSettle = 1.5, kLeastPeak = 0.6, kLeastLongPeak = 0.4, kMostSwingBack = 0.15, kModelSlack = 0.1, kSwingBackWeight = 4.0;
         private const int kShortChain = 5;
+        // A chain that the most gravity of the component cannot bend as far as the source counts as much as a swing that much
+        // too small.
+        private const double kHangWeight = 0.5;
+        // Nearer than the start by less than this share is not nearer.
+        private const double kNoNearer = 1e-3;
         // As the formula had them: a segment with less way back than this has none, and so strong a one is as strong as any.
         private const float kLeastReturn = 1e-4f, kMostStrength = 50f;
 
@@ -137,10 +173,15 @@ namespace YanK.PhysicsConverter
         /// <param name="name">For <see cref="Log"/>.</param>
         /// <param name="rooms">What the source's angle limit leaves every segment. Null = none.</param>
         /// <param name="rawMotion">The source keeps the movement it would have made without its limit (PhysBone Simplified).</param>
-        public static Result Fit(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, bool search, string name = null, IReadOnlyList<Room> rooms = null, bool rawMotion = false)
+        /// <param name="hanging">
+        /// How <paramref name="gravity"/> was found. It is found again for the fields that come out, so what the search finds is
+        /// kept only where it is still nearer the source than the start with that gravity. Null = it stays as it is.
+        /// </param>
+        public static Result Fit(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, bool search, string name = null, IReadOnlyList<Room> rooms = null, bool rawMotion = false,
+            Hanging hanging = null)
         {
             if (rooms != null && rooms.All(r => r.IsFree)) rooms = null;
-            string key = KeyOf(source, gravity, search, rooms, rawMotion);
+            string key = KeyOf(source, gravity, search, rooms, rawMotion, hanging);
             lock (s_kept)
                 if (s_kept.TryGetValue(key, out var known)) return known.Copy();
 
@@ -153,23 +194,26 @@ namespace YanK.PhysicsConverter
                 // otherwise, such as the bones between the root and the component.
                 var free = source.Select(s => new AnswerFit.Segment { Return = s.Return, Keep = s.Keep, Length = s.Length, Hold = s.Hold }).ToArray();
                 var alone = new Problem(free, gravity, false);
-                result = Solve(alone, search);
-                if (search) result = Insure(alone, result, alone, Formula(free));
+                var (start, found) = Solve(alone, search);
+                result = Rehung(found, start, new Problem(free, gravity, false, null, false, hanging));
+                // The start is what the component gets without searching, and so stays as it is.
+                if (search && !result.FromStart) result = Insure(alone, result, alone, Formula(free));
                 result.Inertia = 1f;
             }
             else
             {
                 var chosen = problem;
-                result = Solve(problem, search);
+                var (start, found) = Solve(problem, search);
                 // What follows the movement more than the turning: the component can give it all of the movement and only some of
                 // the turning instead.
                 if (source.Any(s => s.MoveFollow > s.TurnFollow + kNoticed))
                 {
                     var carriedProblem = new Problem(source, gravity, true, rooms, rawMotion);
-                    var carried = Solve(carriedProblem, search);
-                    if (carried.Error < result.Error) (result, chosen) = (carried, carriedProblem);
+                    var (carriedStart, carried) = Solve(carriedProblem, search);
+                    if (carried.Error < found.Error) (found, start, chosen) = (carried, carriedStart, carriedProblem);
                 }
-                if (search && !problem.Still) result = Insure(chosen, result, problem, Formula(source));
+                result = Rehung(found, start, new Problem(source, gravity, chosen.Carried, rooms, rawMotion, hanging));
+                if (search && !problem.Still && !result.FromStart) result = Insure(chosen, result, problem, Formula(source));
             }
             result.Milliseconds = clock.Elapsed.TotalMilliseconds;
             lock (s_kept)
@@ -182,12 +226,32 @@ namespace YanK.PhysicsConverter
             return result.Copy();
         }
 
-        private static Result Solve(Problem problem, bool search)
+        /// <returns>The start, and what the search found from it (the start itself without searching).</returns>
+        private static (Result start, Result found) Solve(Problem problem, bool search)
         {
-            var result = problem.Start();
-            if (search && !problem.Still) result = problem.Search(result);
-            result.Carried = problem.Carried;
-            return result;
+            var start = problem.Start();
+            start.Carried = problem.Carried;
+            if (!search || problem.Still) return (start, start);
+            var found = problem.Search(start);
+            found.Carried = problem.Carried;
+            return (start, found);
+        }
+
+        /// <summary>
+        /// What the search found, unless it is no nearer the source than the start once gravity is found again for the fields,
+        /// as the adapter does after the fit. The search takes the gravity it is given as it is, and where that pulls back as
+        /// much as the fields, it can loosen them until gravity does all of it; with those fields so little gravity hangs the
+        /// chain as far that nothing is left to bring it back.
+        /// </summary>
+        /// <param name="rehung">The same problem with the gravity found again for every setting.</param>
+        private static Result Rehung(Result found, Result start, Problem rehung)
+        {
+            if (!found.Searched || !rehung.Rehangs) return found;
+            double nearer = rehung.ErrorOf(found.Stiffness, found.Damping, found.Attenuation, found.Inertia, found.LimitScale);
+            if (nearer <= rehung.ErrorOf(start.Stiffness, start.Damping, start.Attenuation, start.Inertia, start.LimitScale) * (1.0 - kNoNearer)) return found;
+            var kept = start.Copy();
+            (kept.Searched, kept.Tries, kept.FromStart) = (true, found.Tries, true);
+            return kept;
         }
 
         /// <summary>
@@ -314,12 +378,21 @@ namespace YanK.PhysicsConverter
         }
 
         /// <param name="rooms">Against the source as its limit keeps it, all ways together; null = no limit. The target has its round limit.</param>
-        public static Comparison Compare(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, Result fit, IReadOnlyList<Room> rooms = null, bool rawMotion = false) =>
-            new Problem(source, gravity, fit.Carried, rooms, rawMotion).Compare(fit);
+        public static Comparison Compare(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, Result fit, IReadOnlyList<Room> rooms = null, bool rawMotion = false,
+            Hanging hanging = null) =>
+            new Problem(source, gravity, fit.Carried, rooms, rawMotion, hanging).Compare(fit);
 
         /// <summary>For looking at a fit: the peak, the seconds until settled and the swing back after a quick turn and a quick step, of the source and of the target.</summary>
-        internal static string Describe(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, Result fit, IReadOnlyList<Room> rooms = null, bool rawMotion = false) =>
-            new Problem(source, gravity, fit.Carried, rooms, rawMotion).Describe(fit);
+        internal static string Describe(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, Result fit, IReadOnlyList<Room> rooms = null, bool rawMotion = false,
+            Hanging hanging = null) =>
+            new Problem(source, gravity, fit.Carried, rooms, rawMotion, hanging).Describe(fit);
+
+        /// <summary>
+        /// The share of the gravity that <paramref name="hanging"/> was found with that a fit's fields need to hang as far, and the
+        /// share of that the component lets it have.
+        /// </summary>
+        public static (double needed, double used) GravityFor(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, Result fit, Hanging hanging) =>
+            new Problem(source, gravity, fit.Carried, null, false, hanging).GravityFor(fit);
 
         /// <summary>One chain to fit: the source's answer and how it settles, and the target to try settings on.</summary>
         private sealed class Problem
@@ -342,13 +415,19 @@ namespace YanK.PhysicsConverter
             private readonly Feel _turnWays, _stepWays;
             private readonly double _least;
             private readonly double[] _cone, _limit;
+            // Where gravity is found again for the fields: how far it moves every segment in a step, how far the chain hangs with
+            // the fields it was found for, how much stronger it may get, and the gravity as tried.
+            private readonly double[] _push, _pulled;
+            private readonly double _hung, _most;
 
             /// <summary>The source does not swing at all.</summary>
             public bool Still => _size < 1e-18;
             /// <summary>The target is given all of the root's movement, see <see cref="Result.Carried"/>.</summary>
             public bool Carried { get; }
+            /// <summary>Gravity is found again for every setting, see <see cref="Hanging"/>.</summary>
+            public bool Rehangs => _push != null;
 
-            public Problem(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, bool carried, IReadOnlyList<Room> rooms = null, bool rawMotion = false)
+            public Problem(IReadOnlyList<AnswerFit.Segment> source, IReadOnlyList<double> gravity, bool carried, IReadOnlyList<Room> rooms = null, bool rawMotion = false, Hanging hanging = null)
             {
                 _source = source;
                 Carried = carried;
@@ -356,12 +435,24 @@ namespace YanK.PhysicsConverter
                 _length = new double[_count];
                 _depth = new double[_count];
                 _gravity = new double[_count];
+                _pulled = new double[_count];
                 double whole = 0.0, reach = 0.0;
                 for (int i = 0; i < _count; i++) whole += _length[i] = Math.Max(source[i].Length, 1e-6f);
                 for (int i = 0; i < _count; i++)
                 {
                     _depth[i] = (reach += _length[i]) / whole;
-                    _gravity[i] = gravity != null ? gravity[i] : 0.0;
+                    _pulled[i] = _gravity[i] = gravity != null ? gravity[i] : 0.0;
+                }
+                _chain = new MagicaFitChain(_length);
+                if (hanging?.Push != null && gravity != null && _gravity.Any(g => g > 0.0) && hanging.Push.Any(p => p > 0.0) && hanging.Most > 0.0)
+                {
+                    _push = hanging.Push.ToArray();
+                    _most = hanging.Most;
+                    _hung = _chain.Sag(hanging.Stiffness.Select(s => (double)s).ToArray(), hanging.Damping.Select(d => (double)d).ToArray(), hanging.Attenuation, _push);
+                    if (!(_hung > 0.0 && _hung < double.PositiveInfinity)) _push = null;
+                    // What it was given is what the component takes of what was found.
+                    else if (_most < 1.0)
+                        for (int i = 0; i < _count; i++) _gravity[i] /= _most;
                 }
 
                 AnswerFit.SourceAnswer(source, out _turn, out _step);
@@ -375,7 +466,6 @@ namespace YanK.PhysicsConverter
                 _turnFeel = Feel.Of(turnTip, kSourceRate);
                 _stepFeel = Feel.Of(stepTip, kSourceRate);
 
-                _chain = new MagicaFitChain(_length);
                 int steps = (int)(kLooked * MagicaFitChain.StepRate);
                 _place90 = new double[steps];
                 _turn90 = new double[steps];
@@ -609,6 +699,38 @@ namespace YanK.PhysicsConverter
                 return Clamp01((kWideCone - _cone[segment] * scale) / (kWideCone - kNarrowCone));
             }
 
+            /// <summary>
+            /// Puts the gravity for the fields in <see cref="_stiffness"/> and <see cref="_damping"/> into <see cref="_pulled"/>: the
+            /// share of the one it was found with that hangs the chain as far, as much of it as the component takes.
+            /// </summary>
+            /// <returns>The share needed, and the share used.</returns>
+            private (double needed, double used) Rehang(double attenuation)
+            {
+                if (_push == null) return (1.0, 1.0);
+                double sag = _chain.Sag(_stiffness, _damping, attenuation, _push);
+                double needed = sag < double.PositiveInfinity ? _hung / sag : 0.0, used = Math.Min(needed, _most);
+                for (int i = 0; i < _count; i++) _pulled[i] = _gravity[i] * used;
+                return (needed, used);
+            }
+
+            /// <summary>How much it counts that the gravity can't get strong enough to hang the chain as far as the source.</summary>
+            private static double Unhung((double needed, double used) share)
+            {
+                if (share.used >= share.needed || share.needed <= 0.0) return 0.0;
+                double held = Math.Log(share.used / share.needed);
+                return kHangWeight * held * held;
+            }
+
+            public (double needed, double used) GravityFor(Result fit)
+            {
+                for (int i = 0; i < _count; i++)
+                {
+                    _stiffness[i] = fit.Stiffness[i];
+                    _damping[i] = fit.Damping[i];
+                }
+                return Rehang(fit.Attenuation);
+            }
+
             /// <summary>How far the answer of the target with these fields is from the source's, and how differently it swings after a quick move.</summary>
             /// <param name="scale">The target's round limit as a share of the widest angle of the source's.</param>
             public double ErrorOf(IReadOnlyList<float> stiffness, IReadOnlyList<float> damping, double attenuation, double inertia, double scale = 1.0)
@@ -618,7 +740,8 @@ namespace YanK.PhysicsConverter
                     _stiffness[i] = stiffness[i];
                     _damping[i] = damping[i];
                 }
-                _chain.Load(_stiffness, _damping, attenuation, inertia, _gravity, Carried ? 1.0 : double.NaN);
+                double unhung = Unhung(Rehang(attenuation));
+                _chain.Load(_stiffness, _damping, attenuation, inertia, _pulled, Carried ? 1.0 : double.NaN);
                 _chain.Answer(AnswerFit.Hz, _turnTried, _stepTried);
                 double answer = 0.0;
                 if (!_limited)
@@ -626,7 +749,7 @@ namespace YanK.PhysicsConverter
                     for (int i = 0; i < _count; i++)
                         for (int k = 0; k < AnswerFit.Hz.Length; k++)
                             answer += AnswerFit.Weight[k] * (Norm(_turnTried[i][k] - _turn[i][k]) + kStepWeight * Norm(_stepTried[i][k] - _step[i][k]));
-                    return answer / _size + FeelOff(true) + FeelOff(false);
+                    return answer / _size + FeelOff(true) + FeelOff(false) + unhung;
                 }
 
                 // Against the source as it swings along and across its limit: the target swings the same all around.
@@ -636,7 +759,7 @@ namespace YanK.PhysicsConverter
                                                          + kAcross * (Norm(_turnTried[i][k] - _turnAcross[i][k]) + kStepWeight * Norm(_stepTried[i][k] - _stepAcross[i][k])));
                 for (int i = 0; i < _count; i++) _limit[i] = _cone[i] >= Math.PI ? Math.PI : Math.Max(_cone[i] * scale, kLeastCone);
                 Feel turned = KickLimited(true), stepped = KickLimited(false);
-                return answer / _size + Off(_turnWays, turned, _least) + Off(_stepWays, stepped, _least);
+                return answer / _size + Off(_turnWays, turned, _least) + Off(_stepWays, stepped, _least) + unhung;
             }
 
             private Feel KickLimited(bool turning)
@@ -658,8 +781,10 @@ namespace YanK.PhysicsConverter
                     _stiffness[i] = fit.Stiffness[i];
                     _damping[i] = fit.Damping[i];
                 }
-                _chain.Load(_stiffness, _damping, fit.Attenuation, fit.Inertia, _gravity, Carried ? 1.0 : double.NaN);
+                var (needed, used) = Rehang(fit.Attenuation);
+                _chain.Load(_stiffness, _damping, fit.Attenuation, fit.Inertia, _pulled, Carried ? 1.0 : double.NaN);
                 var text = new StringBuilder();
+                if (_push != null) text.Append(string.Format(CultureInfo.InvariantCulture, "gravity ×{0:F3} (needs ×{1:F3}) | ", used, needed));
                 text.Append("source ").Append(_turnFeel).Append(" / ").Append(_stepFeel);
                 if (_ways != null)
                 {
@@ -682,7 +807,8 @@ namespace YanK.PhysicsConverter
                     _stiffness[i] = fit.Stiffness[i];
                     _damping[i] = fit.Damping[i];
                 }
-                _chain.Load(_stiffness, _damping, fit.Attenuation, fit.Inertia, _gravity, Carried ? 1.0 : double.NaN);
+                Rehang(fit.Attenuation);
+                _chain.Load(_stiffness, _damping, fit.Attenuation, fit.Inertia, _pulled, Carried ? 1.0 : double.NaN);
                 Feel turn, step, turnFeel = _limited ? _turnWays : _turnFeel, stepFeel = _limited ? _stepWays : _stepFeel;
                 if (_limited)
                 {
@@ -856,7 +982,7 @@ namespace YanK.PhysicsConverter
         private static double Norm(Complex value) => value.Real * value.Real + value.Imaginary * value.Imaginary;
         private static double Clamp01(double value) => value > 0.0 ? value < 1.0 ? value : 1.0 : 0.0;
 
-        private static string KeyOf(IReadOnlyList<AnswerFit.Segment> chain, IReadOnlyList<double> gravity, bool search, IReadOnlyList<Room> rooms, bool rawMotion)
+        private static string KeyOf(IReadOnlyList<AnswerFit.Segment> chain, IReadOnlyList<double> gravity, bool search, IReadOnlyList<Room> rooms, bool rawMotion, Hanging hanging)
         {
             var key = new StringBuilder(search ? "s" : "-");
             if (rooms != null)
@@ -865,6 +991,7 @@ namespace YanK.PhysicsConverter
                 foreach (var room in rooms) key.Append(' ').Append(room);
                 key.Append(" |");
             }
+            if (hanging?.Push != null) key.Append(" hung ").Append(hanging).Append(" |");
             for (int i = 0; i < chain.Count; i++)
             {
                 var s = chain[i];

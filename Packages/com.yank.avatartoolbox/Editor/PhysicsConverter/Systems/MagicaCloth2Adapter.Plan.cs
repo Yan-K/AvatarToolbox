@@ -17,6 +17,8 @@ namespace YanK.PhysicsConverter
         // Differences in shares and values that are worth a word.
         private const float kNoticed = 0.05f, kApart = 0.25f;
         private const float kNoLimit = 180f;
+        // Gravity is found again after each loosening, and only looked for up to a limit, so one loosening can fall short.
+        private const int kMostLoosening = 4;
 
         /// <summary>A root with everything that moves with it.</summary>
         private sealed class Tree
@@ -52,6 +54,8 @@ namespace YanK.PhysicsConverter
             public bool Carried;
             /// <summary>Stiffness and damping were fitted for the whole chain.</summary>
             public bool Fitted;
+            /// <summary>The fit is what the search found, not the start.</summary>
+            public bool Searched;
             /// <summary>The round limits as a share of the widest angle of the source's, found with the rest.</summary>
             public float LimitScale = 1f;
             /// <summary>Along <see cref="Down"/>, in m/s².</summary>
@@ -273,6 +277,7 @@ namespace YanK.PhysicsConverter
             if (!group.Fitted)
                 foreach (var (bone, _) in bones) group.Damping[bone] = group.Setting.Damping;
             SolveGravity(set, group, fitLongChains);
+            if (group.Fitted && !group.Searched) Loosen(set, group, fitLongChains);
             if (!group.Fitted && set.Accumulates && strongest.Return >= kLeastReturn && FollowsMovementOnly(set, group) && LongestRun(set, group) is ForceRun only)
             {
                 group.Inertia = MagicaFit.InertiaFor(SegmentsOf(only), Pulls(only, group), Array.ConvertAll(only.Bones, b => group.Stiffness[b]), Array.ConvertAll(only.Bones, b => group.Damping[b]),
@@ -294,7 +299,7 @@ namespace YanK.PhysicsConverter
         private static void Fit(Group group, ForceRun run, Group hung, bool search)
         {
             var fit = MagicaFit.Fit(SegmentsOf(run), hung != null ? Pulls(run, hung) : null, search, group.Trees[0].Chain.Root ? group.Trees[0].Chain.Root.name : null,
-                RoomsOf(run, group), (run.Step & SourceStep.RawMotion) != 0);
+                RoomsOf(run, group), (run.Step & SourceStep.RawMotion) != 0, hung != null ? HangingOf(run, hung) : null);
             var along = Along(run, group.Length);
             foreach (var (bone, t) in group.Bones)
             {
@@ -306,6 +311,7 @@ namespace YanK.PhysicsConverter
             group.Carried = fit.Carried;
             group.LimitScale = fit.LimitScale;
             group.Fitted = true;
+            group.Searched = fit.Searched && !fit.FromStart;
         }
 
         /// <summary>What the source's limits leave every segment of the run, see <see cref="MagicaFit.Room"/>.</summary>
@@ -409,6 +415,42 @@ namespace YanK.PhysicsConverter
             for (int i = 0; i < pulls.Length; i++)
                 pulls[i] = gravity / (MagicaMath.StepRate * MagicaMath.StepRate) * Mathf.Max(Vector3.Dot(hang[i], group.Down), 0f) / Mathf.Max(run.Length[i], 1e-6f);
             return pulls;
+        }
+
+        /// <summary>The fields the gravity of the group was found for and how far it moves every segment to the side in a step, as it hangs in the first pose.</summary>
+        private static MagicaFit.Hanging HangingOf(ForceRun run, Group group)
+        {
+            float gravity = group.Gravity * (1f - Mathf.Clamp01(group.Falloff));
+            if (gravity <= 0f) return null;
+            var hang = ChainFit.Hang(run, true, Quaternion.identity);
+            var push = new double[run.Length.Length];
+            for (int i = 0; i < push.Length; i++) push[i] = gravity / (MagicaMath.StepRate * MagicaMath.StepRate) * Vector3.Cross(hang[i], group.Down).magnitude;
+            return new MagicaFit.Hanging
+            {
+                Stiffness = Array.ConvertAll(run.Bones, b => group.Stiffness[b]),
+                Damping = Array.ConvertAll(run.Bones, b => group.Damping[b]),
+                Attenuation = group.Setting.Attenuation,
+                Push = push,
+                Most = MagicaMath.MostGravity / group.Gravity,
+            };
+        }
+
+        /// <summary>
+        /// A chain that would need more gravity than the component takes to hang as far as the source is made looser instead: the
+        /// stiffness of every segment takes back as much less as the gravity is too strong, which lets the gravity there is bend it
+        /// about that much further, until it is enough. Not after the search, which weighs how it swings against how far it hangs
+        /// and is measured by how it swings; looser fields settle more slowly.
+        /// </summary>
+        private static void Loosen(ChainSet set, Group group, bool fitLongChains)
+        {
+            for (int i = 0; i < kMostLoosening && group.Restores && group.Gravity > MagicaMath.MostGravity * (1f + kNoticed); i++)
+            {
+                double share = MagicaMath.MostGravity / group.Gravity;
+                float Looser(float stiffness) => (float)MagicaMath.FieldOfReturn(MagicaMath.ReturnOfField(stiffness) * share);
+                foreach (var bone in group.Stiffness.Keys.ToList()) group.Stiffness[bone] = Looser(group.Stiffness[bone]);
+                group.Setting = new MagicaMath.Setting(Looser(group.Setting.Stiffness), group.Setting.Damping, group.Setting.Attenuation, group.Setting.Exact);
+                SolveGravity(set, group, fitLongChains);
+            }
         }
 
         /// <summary>Where the end of every segment of the run is on the curves.</summary>

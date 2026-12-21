@@ -32,6 +32,10 @@ namespace YanK.PhysicsConverter
         private readonly double[] _y, _v, _p, _next, _base, _out, _stateOut;
         private readonly Complex[,] _m;
         private readonly Complex[] _rhs;
+        // Only while the sag is worked out: what a steady force moves every joint to the side in a step.
+        private IReadOnlyList<double> _push;
+        private readonly double[,] _still;
+        private readonly double[] _zero;
 
         public int Count => _count;
 
@@ -64,6 +68,8 @@ namespace YanK.PhysicsConverter
             _stateOut = new double[_size];
             _m = new Complex[_size, _size + 2];
             _rhs = new Complex[_size];
+            _still = new double[_size, _size + 1];
+            _zero = new double[_size];
         }
 
         public double Length => _reach[_count];
@@ -111,7 +117,8 @@ namespace YanK.PhysicsConverter
             for (int j = 1; j <= n; j++)
             {
                 _p[j] = state[j - 1] + _movement * moved + _inertia * turned * _reach[j];
-                _next[j] = _p[j] + state[n + j - 1] * (1.0 - _lost[j - 1]) * kStep;
+                // A force adds speed, so it is not in the base.
+                _next[j] = _p[j] + state[n + j - 1] * (1.0 - _lost[j - 1]) * kStep + (_push != null ? _push[j - 1] : 0.0);
                 _base[j] = _p[j];
             }
             _next[0] = place;
@@ -178,6 +185,49 @@ namespace YanK.PhysicsConverter
             Complex sum = Complex.Zero;
             for (int c = 0; c < _size; c++) sum += _shown[joint, c] * _m[c, _size + input];
             return z * sum + _shownNow[input][joint] + z * _shownBefore[input][joint];
+        }
+
+        /// <summary>
+        /// How far the end turns away from rest, in radians, under a steady force that moves every joint to the side by
+        /// <paramref name="push"/> in a step, with only these fields to hold it: how far gravity bends the chain for how strong it is.
+        /// Infinite where nothing holds it. Leaves the chain loaded without gravity.
+        /// </summary>
+        public double Sag(IReadOnlyList<double> stiffness, IReadOnlyList<double> damping, double attenuation, IReadOnlyList<double> push)
+        {
+            Load(stiffness, damping, attenuation, 0.0, null);
+            _push = push;
+            Step(_zero, 0.0, 0.0, 0.0, 0.0, _stateOut, _out);
+            _push = null;
+            // It hangs where a step takes back all that the force adds: (1 − A)·x = what one step from rest adds.
+            int size = _size;
+            for (int r = 0; r < size; r++)
+            {
+                for (int c = 0; c < size; c++) _still[r, c] = (r == c ? 1.0 : 0.0) - _a[r, c];
+                _still[r, size] = _stateOut[r];
+            }
+            for (int c = 0; c < size; c++)
+            {
+                int pivot = c;
+                for (int r = c + 1; r < size; r++)
+                    if (Math.Abs(_still[r, c]) > Math.Abs(_still[pivot, c])) pivot = r;
+                if (Math.Abs(_still[pivot, c]) < 1e-15) return double.PositiveInfinity;
+                if (pivot != c)
+                    for (int k = c; k <= size; k++) (_still[c, k], _still[pivot, k]) = (_still[pivot, k], _still[c, k]);
+                for (int r = c + 1; r < size; r++)
+                {
+                    double factor = _still[r, c] / _still[c, c];
+                    if (factor == 0.0) continue;
+                    for (int k = c; k <= size; k++) _still[r, k] -= factor * _still[c, k];
+                }
+            }
+            for (int r = size - 1; r >= 0; r--)
+            {
+                double sum = _still[r, size];
+                for (int k = r + 1; k < size; k++) sum -= _still[r, k] * _still[k, size];
+                _still[r, size] = sum / _still[r, r];
+            }
+            double tip = Math.Abs(_still[_count - 1, size]) / _reach[_count];
+            return double.IsNaN(tip) ? double.PositiveInfinity : tip;
         }
 
         /// <summary>Gaussian elimination with partial pivoting; the solutions replace the last columns.</summary>
