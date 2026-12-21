@@ -29,6 +29,7 @@ namespace YanK.PhysicsConverter
             "UniVRM10.VRM10SpringBoneCollider", "UniVRM10.VRM10SpringBoneColliderGroup", "VRM.VRMSpringBoneColliderGroup",
             "MagicaCloth2.MagicaSphereCollider", "MagicaCloth2.MagicaCapsuleCollider", "MagicaCloth2.MagicaPlaneCollider",
             "ImitatedPhysicsCollider",
+            "YanK.Yasp.YaspCollider",
         };
 
         /// <summary>

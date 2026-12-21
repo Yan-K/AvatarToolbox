@@ -172,6 +172,9 @@ namespace YanK.PhysicsConverter
 
         protected override bool AddsInteraction(SystemId source, ConvertOptions options) => options.PhysBoneInteraction && source != SystemId.ImitatedPhysics;
 
+        // YASP moves by the same rules.
+        protected override ICollection<string> CopiedGroups(ChainSet set) => set.System == YaspAdapter.Yasp ? new[] { ForceGroup } : null;
+
         protected override bool CanAdd(SourceItem item, Chain chain, PlanContext context)
         {
             int bones = chain.Bones.Count(b => b.Bone);
