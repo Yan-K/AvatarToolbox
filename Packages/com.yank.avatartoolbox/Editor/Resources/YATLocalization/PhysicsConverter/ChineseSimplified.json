@@ -53,7 +53,6 @@
     "ypcSourceLists": "源列表的长度不一致",
     "ypcZeroScale": "{0} 的缩放为 0，无法转换它的偏移",
     "ypcNegativeScale": "负的缩放偏移无法转换为 {0}",
-    "ypcPlayModeOnly": "{0} 只在播放模式中生效",
     "ypcScaleAnimated": "{0} 的缩放有动画，偏移也会随之缩放",
     "ypcAnimatedBone": "{0} 有动画。动画可能会覆盖结果",
     "ypcMirrored": "{0} 的缩放为负值。结果可能会左右相反",

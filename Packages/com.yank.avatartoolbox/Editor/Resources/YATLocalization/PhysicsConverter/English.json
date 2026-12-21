@@ -53,7 +53,6 @@
     "ypcSourceLists": "The source lists have different lengths",
     "ypcZeroScale": "{0} has a scale of 0, so its offset cannot be converted",
     "ypcNegativeScale": "A negative scale offset cannot be converted to {0}",
-    "ypcPlayModeOnly": "{0} works in Play Mode only",
     "ypcScaleAnimated": "The scale of {0} is animated, which also scales the offset",
     "ypcAnimatedBone": "{0} is animated. The animation can replace the result",
     "ypcMirrored": "{0} has a negative scale. The result may be mirrored",

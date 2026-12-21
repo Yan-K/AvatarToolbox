@@ -53,7 +53,6 @@
     "ypcSourceLists": "來源清單的長度不一致",
     "ypcZeroScale": "{0} 的縮放是 0，無法轉換它的偏移",
     "ypcNegativeScale": "負的縮放偏移無法轉換成 {0}",
-    "ypcPlayModeOnly": "{0} 只在播放模式中作用",
     "ypcScaleAnimated": "{0} 的縮放有動畫，偏移也會跟著縮放",
     "ypcAnimatedBone": "{0} 有動畫。動畫可能會蓋過結果",
     "ypcMirrored": "{0} 的縮放是負值。結果可能會左右相反",
