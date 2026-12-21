@@ -65,8 +65,9 @@ namespace YanK.PhysicsConverter
                 }
             }
             if (!added) return;
-            Undo.CollapseUndoOperations(group);
+            // Named before collapsing: on 2022.3, naming it after leaves an empty step on top, and the first Undo takes only that.
             Undo.SetCurrentGroupName(SceneTarget.UndoName);
+            Undo.CollapseUndoOperations(group);
             Undo.IncrementCurrentGroup();
         }
 
