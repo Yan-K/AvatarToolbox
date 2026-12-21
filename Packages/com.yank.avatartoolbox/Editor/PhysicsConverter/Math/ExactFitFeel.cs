@@ -105,6 +105,19 @@ namespace YanK.PhysicsConverter
 
         public static Double3[] NewEnds() => new Double3[kSteps];
 
+        /// <summary>
+        /// The least share of the source's swing that the chain swings after the quick turn and after the quick step, of those where
+        /// the source swings at all. Infinity where it hardly swings after either.
+        /// </summary>
+        public double LeastSwing(ChainTrack track, Double3[] ends)
+        {
+            Ends(track, ends);
+            double least = double.PositiveInfinity;
+            if (_turn.Peak >= kSmall) least = Math.Min(least, SwingOf(ends, 0, kTurnEnd, kTurnFrom).Peak / _turn.Peak);
+            if (_step.Peak >= kSmall) least = Math.Min(least, SwingOf(ends, kTurnEnd, kStepEnd, kStepFrom).Peak / _step.Peak);
+            return least;
+        }
+
         /// <param name="other">Of the source in the other part. Where the source hardly swings here but does there, the chain has to stay as still.</param>
         private static double Compare(Swing swing, Swing source, Swing other)
         {

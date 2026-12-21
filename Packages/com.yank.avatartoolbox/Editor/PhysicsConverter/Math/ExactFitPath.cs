@@ -40,6 +40,17 @@ namespace YanK.PhysicsConverter
         // The simulation cannot take the turning out of what the root is fixed to, as immobile does in PhysBone. Above this share a
         // target that gets the source's following in another way would be fitted to a source that turns too much.
         private const float kMostTurnFollow = 0.01f;
+        // Dynamic Bone has one gravity for all segments, and the search changes it with the strengths. Where the source's gravity has
+        // falloff, the formula has the chain rest as the component does, but the simulated source rests elsewhere, and the swing
+        // pulls towards it: a long hair hung 4° higher upright and 10° lying than with the formula. So there the formula's rest is
+        // kept, upright and turned across gravity, within this many degrees, and each squared degree more costs this much.
+        // Not where a segment has a limit: the source rests against it, which neither of the two knows.
+        private const double kRestFree = 0.5, kRestWeight = 1.0;
+        // Below this cosine between the chain and down, upright already shows how it hangs across gravity (60°).
+        private const float kAcross = 0.5f;
+        // Turning the root across gravity in 0.5 s and waiting 3 s, as lying down does. It has to start in the pose of the editor,
+        // where falloff takes off its share.
+        private const int kTurnAcross = 30, kAcrossSteps = 210;
         // A round waits for its slowest try. With more of them on a busy computer there is always one that doesn't get its turn.
         private static readonly ParallelOptions s_threads = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(Environment.ProcessorCount / 2, 6)) };
 
@@ -58,6 +69,12 @@ namespace YanK.PhysicsConverter
         /// <summary>The following of the root's movement that only moves the joints (m_Inert); null = none.</summary>
         private readonly float[] _sourceCarried, _carried;
         private ExactFitFeel _wanted;
+        /// <summary>Where it rests is kept; see <see cref="kRestFree"/>.</summary>
+        private readonly bool _holdsRest;
+        /// <summary>The formula at rest: upright, and turned across gravity (null where upright is enough).</summary>
+        private ChainTrack _restUpright, _restAcross;
+        /// <summary>The turn that lays the chain across gravity; null where it already lies so.</summary>
+        private ChainMotion _across;
 
         public ExactFitPath(ForceRun source, bool imitated, FitTarget target, FitResult start)
         {
@@ -101,6 +118,7 @@ namespace YanK.PhysicsConverter
             }
             _side = all < 0f ? -1f : 1f;
             _falls = target.OneForce ? _force != 0f : Array.Exists(_pull, w => w != 0f);
+            _holdsRest = target.OneForce && _falls && source.Falloff != null && Array.Exists(source.Falloff, f => f > 0f) && !Array.Exists(_limited, l => l);
 
             // Only Dynamic Bone has m_Inert, and the formula finds it. Other targets get the source's following from the adapter,
             // after this, so it is left out on both sides.
@@ -130,7 +148,7 @@ namespace YanK.PhysicsConverter
         #region The same task again
 
         // Changes when what is measured changes, so that nothing found before is taken.
-        private const float kVersion = 2f;
+        private const float kVersion = 3f;
 
         /// <summary>All that the result depends on.</summary>
         public float[] Key()
@@ -209,7 +227,71 @@ namespace YanK.PhysicsConverter
             if (_wanted != null) return _wanted;
             var sim = new ChainSim(_source.Length.Length);
             sim.Load(_source, _fromImitated, _sourceCarried);
-            return _wanted = new ExactFitFeel(sim.Record(ExactFitFeel.Motion));
+            var track = sim.Record(ExactFitFeel.Motion);
+            if (_holdsRest)
+            {
+                _across = AcrossOf(track.Tips[0]);
+                var start = NewAttempt();
+                Set(start.Run, new double[6]);
+                start.Sim.Load(start.Run, _toImitated, _carried);
+                _restUpright = start.Sim.Record(ExactFitFeel.Motion);
+                if (_across != null) _restAcross = start.Sim.Record(_across);
+            }
+            return _wanted = new ExactFitFeel(track);
+        }
+
+        /// <summary>The root turning so that a chain pointing <paramref name="tip"/> lies across gravity. Null where it does already.</summary>
+        private ChainMotion AcrossOf(Double3 tip)
+        {
+            var along = (Vector3)tip;
+            var down = _source.Down.normalized;
+            if (Mathf.Abs(Vector3.Dot(along, down)) <= kAcross) return null;
+            var level = Vector3.ProjectOnPlane(along, down);
+            if (level.sqrMagnitude < 1e-8f) level = Vector3.ProjectOnPlane(Mathf.Abs(down.x) < 0.9f ? Vector3.right : Vector3.forward, down);
+            var turn = Quaternion.FromToRotation(along, level.normalized);
+            var places = new Vector3[kAcrossSteps];
+            var turns = new Quaternion[kAcrossSteps];
+            for (int i = 0; i < kAcrossSteps; i++)
+            {
+                float share = Mathf.Clamp01(i / (float)kTurnAcross);
+                turns[i] = Quaternion.Slerp(Quaternion.identity, turn, share * share * (3f - 2f * share));
+            }
+            return new ChainMotion(places, turns);
+        }
+
+        /// <summary>In degrees, the root of the mean square of how far the ends and, half as much, the segments are from the formula's at rest.</summary>
+        private double RestOf(ChainTrack upright, ChainSim sim)
+        {
+            double sum = Apart(upright, _restUpright, 0);
+            int poses = 1;
+            if (_across != null)
+            {
+                sum += Apart(sim.Record(_across), _restAcross, kAcrossSteps - 1);
+                poses++;
+            }
+            return Math.Sqrt(sum / poses) * (180.0 / Math.PI);
+        }
+
+        private static double Apart(ChainTrack a, ChainTrack b, int step)
+        {
+            int at = step * a.Segments;
+            double segments = 0.0;
+            for (int i = 0; i < a.Segments; i++) segments += SquaredAngle(a.Directions[at + i], b.Directions[at + i]);
+            return SquaredAngle(a.Tips[step], b.Tips[step]) + 0.5 * segments / a.Segments;
+        }
+
+        private static double SquaredAngle(Double3 a, Double3 b)
+        {
+            double angle = Math.Acos(Math.Min(Math.Max(Double3.Dot(a, b), -1.0), 1.0));
+            return angle * angle;
+        }
+
+        /// <summary>What resting elsewhere than the formula costs. Needs <see cref="Wanted"/>.</summary>
+        private double RestCost(ChainTrack track, ChainSim sim)
+        {
+            if (!_holdsRest) return 0.0;
+            double more = Math.Max(RestOf(track, sim) - kRestFree, 0.0);
+            return kRestWeight * more * more;
         }
 
         /// <param name="progress">Gets 0–1, and gives back true to stop with an <see cref="OperationCanceledException"/>.</param>
@@ -265,14 +347,16 @@ namespace YanK.PhysicsConverter
             }
             attempt.Run.Falloff = falloff;
             attempt.Sim.Load(attempt.Run, _toImitated, _carried);
-            return Wanted().ErrorOf(attempt.Sim.Record(ExactFitFeel.Motion), attempt.Ends);
+            var track = attempt.Sim.Record(ExactFitFeel.Motion);
+            return Wanted().ErrorOf(track, attempt.Ends) + RestCost(track, attempt.Sim);
         }
 
         private double Measure(Attempt attempt, double[] changes, ExactFitFeel wanted)
         {
             Set(attempt.Run, changes);
             attempt.Sim.Load(attempt.Run, _toImitated, _carried);
-            return wanted.ErrorOf(attempt.Sim.Record(ExactFitFeel.Motion), attempt.Ends);
+            var track = attempt.Sim.Record(ExactFitFeel.Motion);
+            return wanted.ErrorOf(track, attempt.Ends) + RestCost(track, attempt.Sim);
         }
 
         private void Set(ForceRun run, double[] changes)

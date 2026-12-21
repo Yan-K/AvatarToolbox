@@ -17,6 +17,15 @@ namespace YanK.PhysicsConverter
         private const float kMostStrength = 50f;
         private const float kMostCarried = 0.9f;
         private const float kAll = 0.999f, kNothing = 1e-3f;
+        // How much of the stronger forces is used, as a power of them, the most first. Where the source follows only the movement,
+        // they also take away the swing it still has after a turn: with all of them a chain that goes along with all of the
+        // movement hardly moves (JigglePhysics without air drag to VRM, 6° where the source swings 44°).
+        private static readonly float[] s_shares = { 1f, 0.75f, 0.5f, 0.25f, 0f };
+        // As in ExactFitPath: the simulation can't take out the turning.
+        private const float kMostTurnFollow = 0.01f;
+        // The least share of the source's swing that is not too little. Measured: at 0.4 that chain still swung only 11°, at 0.6
+        // another swung far past its source (145° where it swings 80°).
+        private const double kLeastSwing = 0.5;
 
         private readonly ChainSet _set;
         private readonly SystemId _target;
@@ -30,6 +39,8 @@ namespace YanK.PhysicsConverter
         private readonly Dictionary<BoneSample, float> _carried = new Dictionary<BoneSample, float>();
         private readonly HashSet<Feature> _left = new HashSet<Feature>();
         private readonly bool _compensates;
+        /// <summary>The power of the stronger forces that is used, see <see cref="s_shares"/>.</summary>
+        private readonly float _share = 1f;
         private float _needed, _used;
 
         /// <param name="heads">The first bone of every spring, with the chain it is from.</param>
@@ -46,7 +57,9 @@ namespace YanK.PhysicsConverter
             var fitTarget = new FitTarget { Accumulates = true, Falloff = FalloffBasis.None };
             _fit = ChainFit.Fit(set, fitTarget, context.Options.FitLongChains, targetName);
             if (context.Options.ExactFit && !set.Accumulates) _fit = ExactFit.Apply(set, fitTarget, _fit);
-            _compensates = context.Options.ApproximateImmobile && _left.Count > 0 && IsWorthIt();
+            bool compensates = context.Options.ApproximateImmobile && _left.Count > 0 && IsWorthIt();
+            if (compensates && context.Options.ExactFit) _share = ShareOf();
+            _compensates = compensates && _share > 0f;
         }
 
         private static float FollowOf(BoneSample bone, int inertia) => inertia < bone.Follow.Length ? bone.Follow[inertia] : 0f;
@@ -165,6 +178,86 @@ namespace YanK.PhysicsConverter
             return keep < 0.5f - rounding || carried >= 0.9f - rounding || carried >= 0.5f - rounding && ChainFit.Runs(_set).Max(r => r.Length.Length) <= 5;
         }
 
+        /// <summary>
+        /// The most of <see cref="s_shares"/> with which the chain still swings at least half as far as the source after a quick
+        /// turn and after a quick step, both simulated (<see cref="ExactFitFeel"/>). Less would let it lag further behind the
+        /// movement, which is what the stronger forces are for. All of them where the simulation can't show what the source does:
+        /// what it follows takes out the turning as well, or VRM gets some of it from a center.
+        /// </summary>
+        private float ShareOf()
+        {
+            if (_centers.Count > 0 || (_set.Step & SourceStep.Unknown) != 0) return 1f;
+            var runs = ChainFit.Runs(_set);
+            if (runs.Count == 0 || runs.Exists(r => r.TurnFollow != null && Array.Exists(r.TurnFollow, f => f > kMostTurnFollow))) return 1f;
+            try
+            {
+                bool imitated = _set.System == SystemId.ImitatedPhysics;
+                var feels = runs.ConvertAll(run =>
+                {
+                    var sim = new ChainSim(run.Length.Length);
+                    sim.Load(run, imitated, run.MoveFollow);
+                    return new ExactFitFeel(sim.Record(ExactFitFeel.Motion));
+                });
+                var ends = ExactFitFeel.NewEnds();
+                foreach (float share in s_shares)
+                {
+                    // The paths together, by their length; those where the source hardly swings say nothing.
+                    double swing = 0.0, length = 0.0;
+                    for (int r = 0; r < runs.Count; r++)
+                    {
+                        var sim = new ChainSim(runs[r].Length.Length);
+                        sim.Load(TargetOf(runs[r], share));
+                        double least = feels[r].LeastSwing(sim.Record(ExactFitFeel.Motion), ends);
+                        if (double.IsInfinity(least)) continue;
+                        float along = runs[r].Length.Sum();
+                        swing += least * along;
+                        length += along;
+                    }
+                    if (length <= 0.0 || swing >= kLeastSwing * length) return share;
+                }
+                return 0f;
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                return 1f;
+            }
+        }
+
+        /// <summary>One path as VRM moves it with <paramref name="share"/> of the stronger forces, see <see cref="ForceOf"/>.</summary>
+        private ForceRun TargetOf(ForceRun source, float share)
+        {
+            int count = source.Length.Length;
+            var run = new ForceRun
+            {
+                Length = source.Length,
+                Rest = source.Rest,
+                Return = new float[count],
+                Keep = new float[count],
+                Pull = new float[count],
+                Acceleration = new float[count],
+                Falloff = new float[count],
+                Basis = FalloffBasis.None,
+                Down = _fit.Down,
+                Accumulates = true,
+                Step = SourceStep.Force,
+            };
+            for (int i = 0; i < count; i++)
+            {
+                var segment = _fit.Segments[source.Bones[i]];
+                float strength = Mathf.Min(segment.Return / Mathf.Max(1f - segment.Return, 1e-4f), kMostStrength) / WeakerBy(source.Bones[i], share);
+                run.Return[i] = strength / (1f + strength);
+                run.Keep[i] = Mathf.Clamp01(segment.Keep);
+                run.Pull[i] = segment.Pull;
+                run.Acceleration[i] = segment.Return > 1e-6f ? 3600f * segment.Pull * strength * source.Length[i] : segment.Acceleration;
+            }
+            return run;
+        }
+
+        /// <summary>What the forces of a segment are divided by.</summary>
+        private float WeakerBy(BoneSample bone, float share) =>
+            _carried.TryGetValue(bone, out float carried) ? Mathf.Pow(1f - Mathf.Min(carried, kMostCarried), share) : 1f;
+
         #endregion
 
         /// <summary>
@@ -182,7 +275,7 @@ namespace YanK.PhysicsConverter
             var segment = _fit.Segments[tip];
             float needed = segment.Return / Mathf.Max(1f - segment.Return, 1e-4f), strength = Mathf.Min(needed, kMostStrength);
             float scale = 60f * length;
-            if (_compensates) scale /= 1f - Mathf.Min(_carried[tip], kMostCarried);
+            if (_compensates) scale /= WeakerBy(tip, _share);
             if ((needed - strength) * scale > _needed - _used) (_needed, _used) = (needed * scale, strength * scale);
             return new SpringForce
             {
