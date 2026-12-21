@@ -283,7 +283,7 @@ namespace YanK.PhysicsConverter
                 widened |= limit.Shape != LimitShape.Cone && axes[i] == 0;
                 centered &= Shapes.Angle(limit.Frame * Vector3.up, DirectionOf(tree.ParentOf(i), bones[i])) <= 1f;
             }
-            if (widened) context.Report(new Issue(IssueLevel.Approximate, "ypcLimitCone", "{0} only has round limits. Uses the widest angle", Id));
+            if (widened) context.Report(new Issue(IssueLevel.Approximate, "ypcLimitCone", "{0} only has round limits. Uses one that is no wider than the widest angle", Id));
             tree.FreezeAxis = axes.Skip(1).GroupBy(a => a).OrderByDescending(same => same.Count()).First().Key;
             if (axes.Skip(1).Any(a => a != tree.FreezeAxis)) context.Report(new Issue(IssueLevel.Approximate, "ypcLimitMixed", "Bones have different kinds of limits. {0} has one setting", Id));
             // The middle of a limit is always the bone at rest here.
@@ -398,7 +398,8 @@ namespace YanK.PhysicsConverter
             ops.SetEnabled(component, set.Enabled && above.TrueForAll(o => o.activeSelf));
             if (place != set.Host.transform)
             {
-                context.Report(On(place.gameObject, new Issue(IssueLevel.Note, "ypcMovedTo", "Added to {0}. Turning {1} off no longer stops it", place.gameObject, set.Host)));
+                if (context.Animations.TurnsOnOrOff(above))
+                    context.Report(On(place.gameObject, new Issue(IssueLevel.Note, "ypcMovedTo", "Added to {0}. Turning {1} off no longer stops it", place.gameObject, set.Host)));
                 foreach (var o in above)
                     context.Breaks(new BrokenBinding { Object = o, Type = typeof(GameObject), Property = "m_IsActive", Reason = BindingReason.HostNoLongerMatters, MovedTo = component.AsGameObject });
             }

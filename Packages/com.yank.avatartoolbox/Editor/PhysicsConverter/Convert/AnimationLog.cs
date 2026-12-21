@@ -152,6 +152,9 @@ namespace YanK.PhysicsConverter
 
         public bool Has(GameObject target, Type type, string propertyPrefix = null) => Find(target, type, propertyPrefix).Any();
 
+        /// <summary>Whether a clip turns any of these objects on or off.</summary>
+        public bool TurnsOnOrOff(IEnumerable<GameObject> objects) => objects.Any(o => Has(o, typeof(GameObject), "m_IsActive"));
+
         public IReadOnlyList<AnimationHit> Match(BrokenBinding binding, SourceItem item) =>
             Find(binding.Object, binding.Type, binding.Property).Select(curve => new AnimationHit
             {

@@ -199,7 +199,7 @@ namespace YanK.PhysicsConverter
         #region Groups and forces
 
         /// <summary>Whether the curves of a chain whose bending adds up are searched for, which takes longer.</summary>
-        private static bool SearchOf(ConvertOptions options) => true;
+        private static bool SearchOf(ConvertOptions options) => options.ExactFit;
 
         private static List<Group> Divide(ChainSet set, List<Tree> trees, bool fitLongChains, bool search)
         {

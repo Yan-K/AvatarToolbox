@@ -14,8 +14,8 @@ namespace YanK.PhysicsConverter
         public bool ConvertColliders = true;
         /// <summary>Makes up for the way bending adds up along long chains in some systems only.</summary>
         public bool FitLongChains = true;
-        /// <summary>Simulates every chain to find the best values, which takes longer.</summary>
-        public bool ExactFit;
+        /// <summary>Simulates chains to and from Dynamic Bone, and to MagicaCloth2, to find values that swing more like the original. Slower.</summary>
+        public bool ExactFit = true;
         /// <summary>Allows adding an object at the end of a chain.</summary>
         public bool AddEndBones = true;
         /// <summary>Uses other parameters for inertia that the target doesn't have.</summary>
@@ -26,8 +26,6 @@ namespace YanK.PhysicsConverter
         public bool AddVrmInstance;
         /// <summary>Uses BoneSpring for roots with two segments at most.</summary>
         public bool MagicaBoneSpring;
-        /// <summary>MagicaCloth2: simulates every long chain to find the values along it that swing most like the original. Slower.</summary>
-        public bool MagicaSearch = true;
         /// <summary>How the Dynamic Bone components that are written take their steps.</summary>
         public DynamicBoneSteps DynamicBoneSteps = DynamicBoneSteps.EveryFrame;
         /// <summary>The frame rate that Dynamic Bone is converted for in its usual update mode, and its steps per second in the fixed one.</summary>

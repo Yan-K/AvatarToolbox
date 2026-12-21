@@ -76,7 +76,8 @@ namespace YanK.PhysicsConverter
             var above = ObjectsAbove(set.Host, place);
             ops.SetEnabled(component, set.Enabled && above.TrueForAll(o => o.activeSelf));
             if (place == set.Host.transform) return true;
-            context.Report(On(place.gameObject, new Issue(IssueLevel.Note, "ypcMovedTo", "Added to {0}. Turning {1} off no longer stops it", place.gameObject, set.Host)));
+            if (context.Animations.TurnsOnOrOff(above))
+                context.Report(On(place.gameObject, new Issue(IssueLevel.Note, "ypcMovedTo", "Added to {0}. Turning {1} off no longer stops it", place.gameObject, set.Host)));
             foreach (var o in above)
                 context.Breaks(new BrokenBinding { Object = o, Type = typeof(GameObject), Property = "m_IsActive", Reason = BindingReason.HostNoLongerMatters, MovedTo = component.AsGameObject });
             return true;
@@ -361,7 +362,7 @@ namespace YanK.PhysicsConverter
                 }
             if (!any) return;
             if (hard) context.Report(new Issue(IssueLevel.Approximate, "ypcSoftLimit", "Angle limits are soft in {0} and can be passed for a moment", Id));
-            if (!round) context.Report(new Issue(IssueLevel.Approximate, "ypcLimitCone", "{0} only has round limits. Uses the widest angle", Id));
+            if (!round) context.Report(new Issue(IssueLevel.Approximate, "ypcLimitCone", "{0} only has round limits. Uses one that is no wider than the widest angle", Id));
             if (animated) context.Report(new Issue(IssueLevel.Approximate, "ypcLimitParent", "Angle limits are measured from {0} instead of {1}", "ypcFromParent", "ypcFromAnimation"));
         }
 

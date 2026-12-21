@@ -509,10 +509,7 @@ namespace YanK.PhysicsConverter
             var drafts = Draft.WithNeeds(converted);
 
             foreach (var draft in converted)
-            {
                 foreach (var issue in draft.Source.Model.Used.Leftover(draft.Item.Target, draft.Handled, draft.Told)) draft.Tell(issue);
-                if (session.Plan.IsAsset && IsNested(draft.Source.Component, session.WholeFile())) draft.Tell(new Issue(IssueLevel.Note, "ypcNested", "Changes a nested prefab from the outer prefab"));
-            }
             foreach (var draft in drafts) DescribeOperations(draft);
             DescribeRetirement(session);
             foreach (var draft in converted)
@@ -552,12 +549,6 @@ namespace YanK.PhysicsConverter
                 case CallMethod o: return o.Component;
                 default: return ObjectRef.Null;
             }
-        }
-
-        private static bool IsNested(Component component, Transform file)
-        {
-            var nearest = PrefabUtility.GetNearestPrefabInstanceRoot(component);
-            return nearest && nearest.transform != file;
         }
 
         private void DescribeOperations(Draft draft)

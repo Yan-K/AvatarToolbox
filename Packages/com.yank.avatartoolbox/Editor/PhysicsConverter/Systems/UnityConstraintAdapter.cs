@@ -150,7 +150,8 @@ namespace YanK.PhysicsConverter
 
             if (model.Target.gameObject != model.Host)
             {
-                context.Report(new Issue(IssueLevel.Note, "ypcMovedTo", "Added to {0}. Turning {1} off no longer stops it", model.Target, model.Host).About(model.Target));
+                if (context.Animations.TurnsOnOrOff(above))
+                    context.Report(new Issue(IssueLevel.Note, "ypcMovedTo", "Added to {0}. Turning {1} off no longer stops it", model.Target, model.Host).About(model.Target));
                 foreach (var o in above)
                     context.Breaks(new BrokenBinding { Object = o, Type = typeof(GameObject), Property = kObjectActive, Reason = BindingReason.HostNoLongerMatters, MovedTo = component.AsGameObject });
             }

@@ -316,7 +316,7 @@ namespace YanK.PhysicsConverter
         {
             var segments = rigs.SelectMany(r => r.Segments).ToList();
             foreach (var shape in segments.Where(b => b.Limit != null && b.Limit.Shape != LimitShape.Cone).Select(b => b.Limit.Shape).Distinct())
-                context.Report(new Issue(IssueLevel.Approximate, "ypcLimitCone", "{0} only has round limits. Uses the widest angle", Id) { Feature = shape == LimitShape.Hinge ? Feature.LimitHinge : Feature.LimitPolar });
+                context.Report(new Issue(IssueLevel.Approximate, "ypcLimitCone", "{0} only has round limits. Uses one that is no wider than the widest angle", Id) { Feature = shape == LimitShape.Hinge ? Feature.LimitHinge : Feature.LimitPolar });
 
             var limited = segments.FindAll(b => DegreesOf(b) < 180f);
             float soften = limited.Count > 0 ? 2f * (1f - limited.Average(b => b.Limit.Hardness)) : 0f;

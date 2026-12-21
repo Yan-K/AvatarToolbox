@@ -221,9 +221,7 @@ namespace YanK.PhysicsConverter
                 return context.Ops.AddComponent(context.Ops.AddObject(ObjectRef.To(above), ChainWalk.EndName, bone.LocalOffset, Quaternion.identity, Vector3.one, HelperKind.EndBone), type);
             // An object can have only one. No spring uses it, or the bone would be in two.
             var loose = bone.Bone.GetComponent(type);
-            if (!loose) return context.Ops.AddComponent(ObjectRef.To(bone.Bone.gameObject), type);
-            context.Report(SpringBones.About(new Issue(IssueLevel.Note, "ypcReusesJoint", "Uses the joint that is already on {0}", bone.Bone), loose));
-            return ObjectRef.To(loose);
+            return loose ? ObjectRef.To(loose) : context.Ops.AddComponent(ObjectRef.To(bone.Bone.gameObject), type);
         }
 
         /// <summary>The springs go on the instance, so the object of the original has no say any more.</summary>

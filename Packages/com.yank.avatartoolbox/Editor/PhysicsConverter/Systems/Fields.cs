@@ -225,8 +225,8 @@ namespace YanK.PhysicsConverter
         {
             if (_done) return;
             _done = true;
-            if (_defaults == null) _report(new Issue(IssueLevel.Note, "ypcNoDefaults", "Could not check {0} for unknown settings", _typeName));
-            else
+            // Without defaults there is no telling which fields are in use.
+            if (_defaults != null)
             {
                 var property = _object.GetIterator();
                 for (bool more = property.Next(true); more; more = property.Next(false))

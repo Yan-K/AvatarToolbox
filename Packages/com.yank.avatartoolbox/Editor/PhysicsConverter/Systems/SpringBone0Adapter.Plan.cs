@@ -272,8 +272,11 @@ namespace YanK.PhysicsConverter
                 : context.Shared((Id, kHolder, root), shared => shared.Ops.AddObject(ObjectRef.To(root), kHolder, Vector3.zero, Quaternion.identity, Vector3.one, HelperKind.Holder));
             if (existing == set.Host.transform) return true;
 
-            var moved = new Issue(IssueLevel.Note, "ypcMovedTo", "Added to {0}. Turning {1} off no longer stops it", existing ? (object)existing.gameObject : kHolder, set.Host);
-            context.Report(existing ? SpringBones.About(moved, existing.gameObject) : moved);
+            if (context.Animations.TurnsOnOrOff(above))
+            {
+                var moved = new Issue(IssueLevel.Note, "ypcMovedTo", "Added to {0}. Turning {1} off no longer stops it", existing ? (object)existing.gameObject : kHolder, set.Host);
+                context.Report(existing ? SpringBones.About(moved, existing.gameObject) : moved);
+            }
             SpringBones.ReportHostSwitches(above, place, context);
             return true;
         }

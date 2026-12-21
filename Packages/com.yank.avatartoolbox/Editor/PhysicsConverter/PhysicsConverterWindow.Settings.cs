@@ -32,7 +32,6 @@ namespace YanK.PhysicsConverter
             options.PhysBoneInteraction = Read(nameof(options.PhysBoneInteraction), options.PhysBoneInteraction);
             options.AddVrmInstance = Read(nameof(options.AddVrmInstance), options.AddVrmInstance);
             options.MagicaBoneSpring = Read(nameof(options.MagicaBoneSpring), options.MagicaBoneSpring);
-            options.MagicaSearch = Read(nameof(options.MagicaSearch), options.MagicaSearch);
             options.DynamicBoneSteps = (DynamicBoneSteps)Mathf.Clamp(EditorPrefs.GetInt(kPrefix + nameof(options.DynamicBoneSteps), (int)options.DynamicBoneSteps), 0, 1);
             options.DynamicBoneFps = EditorPrefs.GetFloat(kPrefix + nameof(options.DynamicBoneFps), options.DynamicBoneFps);
             options.JiggleStepRate = Mathf.Clamp(EditorPrefs.GetFloat(kPrefix + nameof(options.JiggleStepRate), options.JiggleStepRate), kMinStepRate, kMaxStepRate);
@@ -59,11 +58,8 @@ namespace YanK.PhysicsConverter
                     "Changes the values along a chain so that it hangs and swings like before. Off: every bone gets the same conversion",
                     options.FitLongChains, Replan),
                 Option(nameof(options.ExactFit), "Exact Fit",
-                    "Simulates long chains to find better values. Slower",
+                    "To and from Dynamic Bone, and to MagicaCloth2: simulates the chains to find values that swing closer to the original. Slower: up to about 20 seconds more for an avatar",
                     options.ExactFit, null),
-                Option(nameof(options.MagicaSearch), "MagicaCloth2 Fine-Tuning",
-                    "Simulates MagicaCloth2 chains to find values that swing like the original. Slower",
-                    options.MagicaSearch, null),
                 Option(nameof(options.AddEndBones), "End Bones",
                     "Adds an object at the end of a chain when the target needs one. Off: the last bone does not move",
                     options.AddEndBones, Replan),
