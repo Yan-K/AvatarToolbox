@@ -11,7 +11,7 @@ namespace YanK.MaterialConverter
         public override void Read(IMaterialAccess source, DetectResult detected, ReadResult result)
         {
             var model = result.model;
-            var from = source.ShaderName != null ? ShaderProfile.Of(source.Material.shader) : ShaderProfile.Of(model.native);
+            var from = source.ShaderName != null ? ShaderProfile.Of(source.Material.shader) : ShaderProfile.Of(model.native, source.ShaderGuid, source.ShaderFileId);
             if (model.native != null && model.native.familyData == null) model.native.familyData = from;
             new Reader(source, result, from).Run();
         }
@@ -253,18 +253,18 @@ namespace YanK.MaterialConverter
             {
                 var map = Map(p[Slot.HeightMap], TexRole.Data, ModelField.Height, nameof(HeightBlock.map));
                 if (map == null) return;
-                m.height = new HeightBlock { map = ScalarInput.From(map, 1), amplitude = Number(p[Slot.Height], 0.02f) };
+                m.height = new HeightBlock { map = ScalarInput.From(map, p.ChannelOf(Slot.HeightMap)), amplitude = Number(p[Slot.Height], 0.02f) };
                 if (p[Slot.Height] != null) Note(ModelField.Height, nameof(HeightBlock.amplitude), p[Slot.Height]);
             }
 
             void Alpha()
             {
                 if (m.surface.mode == SurfaceMode.Opaque && m.surface.cutoff == null) return;
-                // Which channel it is, the name does not tell; most take R.
                 var map = p[Slot.AlphaMask] == null ? null : s.GetTexture(p[Slot.AlphaMask], TexRole.Data, UvBase.Main, false);
                 if (map == null || map.IsMissing) return;
-                Note(ModelField.AlphaMask, nameof(AlphaBlock.mask), p[Slot.AlphaMask], FieldConfidence.Likely);
-                m.alpha = new AlphaBlock { mask = ScalarInput.From(map, 0), combine = AlphaCombine.Multiply };
+                // Which channel it is, the name does not tell, only the user; most take R.
+                Note(ModelField.AlphaMask, nameof(AlphaBlock.mask), p[Slot.AlphaMask], p.Said(MapField.Transparency) ? FieldConfidence.Sure : FieldConfidence.Likely);
+                m.alpha = new AlphaBlock { mask = ScalarInput.From(map, p.ChannelOf(Slot.AlphaMask)), combine = AlphaCombine.Multiply };
             }
         }
     }

@@ -141,7 +141,7 @@ namespace YanK.MaterialConverter
             _tabs = new YanKTabs((null, T("ymcConvert")), (null, T("ymcHistory")), (null, T("ymcSettings")));
             _tabs.Picked += page => ShowPage((Page)page);
             root.Add(_tabs);
-            root.Add(Pages(_convertPage = BuildConvert(), _historyPage = BuildHistory(), _settingsPage = BuildSettings()));
+            root.Add(Pages(_convertPage = BuildConvert(), BuildAsk(), _historyPage = BuildHistory(), _settingsPage = BuildSettings()));
             root.RegisterCallback<GeometryChangedEvent>(e => SetWidth(e.newRect.width));
             root.RegisterCallback<KeyDownEvent>(OnKey, TrickleDown.TrickleDown);
             YanKUI.OnDrop(root, () => !IsBusy && Dragged().Any(), () => AddSources(Dragged()));
@@ -196,7 +196,9 @@ namespace YanK.MaterialConverter
         {
             _page = page;
             _tabs.Set((int)page);
-            YanKUI.Show(_convertPage, page == Page.Convert);
+            // The wizard takes the whole Convert page while it is open.
+            YanKUI.Show(_convertPage, page == Page.Convert && _pages == null);
+            YanKUI.Show(_askView, page == Page.Convert && _pages != null);
             YanKUI.Show(_historyPage, page == Page.History);
             YanKUI.Show(_settingsPage, page == Page.Settings);
             if (page == Page.Settings) RefreshSettings();

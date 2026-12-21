@@ -6,7 +6,12 @@ namespace YanK.MaterialConverter
     /// <summary>Every text of the tool, in English. The language files only need the same keys.</summary>
     internal static class Texts
     {
-        public static string T(string key) => YanKLocalization.L(key, s_english.TryGetValue(key, out string english) ? english : key);
+        /// <summary>In English the table here is the text; a language file can be older than it.</summary>
+        public static string T(string key)
+        {
+            string english = s_english.TryGetValue(key, out string text) ? text : null;
+            return english != null && YanKLocalization.CurrentLanguage == "English" ? english : YanKLocalization.L(key, english ?? key);
+        }
 
         public static string T(string key, params object[] args) => string.Format(T(key), args);
 
@@ -143,6 +148,7 @@ namespace YanK.MaterialConverter
             ["ymcUndo"] = "Undo",
             ["ymcUndoAssign"] = "Assign Converted Materials",
             ["ymcNoBackup"] = "Could not make a backup",
+            ["ymcNoBackupKept"] = "No backup was kept, so this can't be restored.",
             ["ymcTreeFailed"] = "Material variants are replaced together, and {0} could not be.",
             ["ymcNotPutBack"] = "{0} files could not be put back. History has their backup.",
             ["ymcNotPutBackOne"] = "{0} file could not be put back. History has its backup.",
@@ -210,6 +216,31 @@ namespace YanK.MaterialConverter
             ["ymcWarnAnimations"] = "Warn About Animations",
             ["ymcNotifyImports"] = "Tell Me When Imported Materials Are Broken",
             ["ymcAdvanced"] = "Advanced",
+
+            // ── Shaders nobody knows yet ──
+            ["ymcAskSays"] = "This shader is not known yet. Its textures were matched automatically. Change any that are wrong.",
+            ["ymcAskTarget"] = "The materials will get this shader. Choose where each texture goes.",
+            ["ymcAskMaterials"] = "{0} materials: {1}",
+            ["ymcAskMaterialsOne"] = "{0} material: {1}",
+            ["ymcMapColor"] = "Color",
+            ["ymcMapNormal"] = "Normal Map",
+            ["ymcMapMetallic"] = "Metallic",
+            ["ymcMapSmoothness"] = "Smoothness",
+            ["ymcMapOcclusion"] = "Occlusion",
+            ["ymcMapHeight"] = "Height",
+            ["ymcMapTransparency"] = "Transparency",
+            ["ymcMapEmission"] = "Emission",
+            ["ymcNone"] = "None",
+            ["ymcNotSure"] = "Not sure",
+            ["ymcWhiteIsRough"] = "White Is Rough",
+            ["ymcRemember"] = "Remember for This Shader",
+            ["ymcSkipThese"] = "Skip These {0} Materials",
+            ["ymcSkipTheseOne"] = "Skip This Material",
+            ["ymcNext"] = "Next",
+            ["ymcSaveMapping"] = "Save",
+            ["ymcRemembered"] = "Remembered Shaders",
+            ["ymcEdit"] = "Edit",
+            ["ymcForget"] = "Forget",
             ["ymcRenderMode"] = "Render Mode",
             ["ymcModeSame"] = "Same as Source",
             ["ymcModeOpaque"] = "Opaque",
@@ -230,9 +261,6 @@ namespace YanK.MaterialConverter
             ["ymcCode_savedAsCopy"] = "Can't be replaced, so it is saved as a copy",
             ["ymcCode_variantSplit"] = "No longer a variant: its shader is not the one of its parent",
             ["ymcCode_locksDropped"] = "Locked properties are unlocked",
-            ["ymcCode_changedOnSave"] = "The shader's own editor code changes it after saving",
-            ["ymcCode_notLocked"] = "Not locked, as its variants would lose their own values",
-            ["ymcCode_lockFailed"] = "Could not be locked",
             ["ymcCode_prefabReadOnly"] = "The prefab {0} is read-only and keeps the original",
             ["ymcCode_shadowKept"] = "A Fake Shadow slot stays, as a part of the mesh uses it",
             ["ymcCode_unsupported"] = "The converter does not know this feature",

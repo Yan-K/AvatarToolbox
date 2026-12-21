@@ -81,7 +81,7 @@ namespace YanK.MaterialConverter
         VisualElement BuildGo()
         {
             _warn = YanKUI.Text(null, "ymc-warn");
-            _go = YanKUI.Primary(null, T("ymcConvert"), () => BeforeConvert(() => Convert(Entries.Where(e => e.Ticked))));
+            _go = YanKUI.Primary(null, T("ymcConvert"), PressConvert);
             _go.AddToClassList("ymc-go__button");
             _progress = new ProgressLine();
             _cancel = YanKUI.Button(null, T("ymcCancel"), CancelWork);
@@ -246,6 +246,7 @@ namespace YanK.MaterialConverter
             YanKUI.Show(_warn, warning != null);
             YanKUI.Show(_go, !IsBusy);
             YanKUI.Show(_busyLine, IsBusy);
+            _cancel.SetEnabled(_job?.Run?.Stage != ConversionStage.Saving);
             if (_finder != null) _progress.Set(_finder.Total == 0 ? 0f : (float)_finder.Done / _finder.Total, T("ymcOf", _finder.Done, _finder.Total));
             else if (_job != null) ShowProgress();
         }

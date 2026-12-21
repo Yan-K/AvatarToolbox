@@ -327,10 +327,13 @@ namespace YanK.MaterialConverter
                 if (name == null || !lit) { w.Lost(ModelField.Height); return; }
                 if (name == "_ParallaxMap" && amount == "_Parallax") { w.Height(); return; }
                 if (amount != null) { t.SetFloat(amount, h.amplitude); w.Kept(ModelField.Height, nameof(HeightBlock.amplitude), amount); }
-                if (Reads(map, map.SingleChannel, out float k) && k == 1f && Direct(map.tex)) { t.SetTexture(name, map.tex); w.Kept(ModelField.Height, nameof(HeightBlock.map), name); return; }
+                // A height map is gray: R, G and B are the same one. Only the alpha is another.
+                int channel = to.ChannelOf(Slot.HeightMap), from = map.SingleChannel;
+                bool same = from == channel || from >= 0 && from < 3 && channel < 3;
+                if (Reads(map, from, out float k) && k == 1f && same && Direct(map.tex)) { t.SetTexture(name, map.tex); w.Kept(ModelField.Height, nameof(HeightBlock.map), name); return; }
                 if (!OnUv0(map)) { w.Lost(ModelField.Height, code: "uvSet"); return; }
                 if (!o.CanBake(BakeKinds.Masks)) { Off(BakeKinds.Masks, ModelField.Height, nameof(HeightBlock.map)); return; }
-                Bake(BakeJobs.Pack(map, map, map, null, uv, uvMatrix), name, BakeKinds.Masks, ModelField.Height, ColorWriteMask.All, null);
+                Bake(BakeJobs.Pack(map, map, map, channel == 3 ? map : null, uv, uvMatrix), name, BakeKinds.Masks, ModelField.Height, ColorWriteMask.All, null);
             }
 
             // ── Emission ──

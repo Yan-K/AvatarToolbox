@@ -178,35 +178,74 @@ namespace YanK.MaterialConverter
         }
     }
 
-    /// <summary>Writes every result over its original, which keeps its guid, so everything that uses it stays as it is. Before the first file changes all of them are in the backup.
-    /// Material variants of one tree are all replaced or not at all: the parent takes its variants along to the new shader.</summary>
-    internal sealed class ReplaceOutput : IConversionOutput, IDisposable
+    /// <summary>Writes every result over its original, which keeps its guid, so everything that uses it stays as it is. Before the first file changes all of them are in the backup; then all are written in one asset editing and imported together.
+    /// Material variants of one tree are all replaced or not at all: the parent takes its variants along to the new shader. What the user chose for the files that can't be replaced, for read-only files and for the backup is taken from the settings.</summary>
+    internal sealed class ReplaceOutput : IBatchOutput, IDisposable
     {
-        sealed class Part { public ConversionItem item; public FileChange file; public Tree tree; public bool done, stuck; }
+        sealed class Part { public ConversionItem item; public FileChange file; public Tree tree; public Before before; public bool touched, done, stuck; }
         sealed class Tree { public readonly List<Part> parts = new List<Part>(); public Exception error; }
-        sealed class Model { public FileChange file; public bool done; public readonly List<(ConversionItem item, AssetImporter.SourceAssetIdentifier inside)> items = new List<(ConversionItem, AssetImporter.SourceAssetIdentifier)>(); }
+        sealed class Model { public FileChange file; public Before before; public bool done; public Exception error; public readonly List<(ConversionItem item, AssetImporter.SourceAssetIdentifier inside)> items = new List<(ConversionItem, AssetImporter.SourceAssetIdentifier)>(); }
+
+        /// <summary>A file as it was, kept in memory when there is no backup: what goes wrong in the middle of a run is still put back.</summary>
+        sealed class Before
+        {
+            public byte[] own, meta;
+            public static Before Of(FileChange file)
+            {
+                string on = FileUtil.GetPhysicalPath(file.path);
+                return new Before { own = file.metaOnly ? null : File.ReadAllBytes(on), meta = File.ReadAllBytes(on + ".meta") };
+            }
+        }
 
         readonly IReadOnlyList<ConversionItem> _items;
         readonly ReplaceScope _scope;
         readonly CopyOutput _copies;
         readonly string _target;
         readonly DateTime _start;
+        readonly bool _backup;
         readonly List<Tree> _trees = new List<Tree>();
         readonly Dictionary<ConversionItem, Part> _parts = new Dictionary<ConversionItem, Part>();
         readonly Dictionary<ConversionItem, Model> _models = new Dictionary<ConversionItem, Model>();
         readonly Dictionary<ConversionItem, MaterialNote> _notes = new Dictionary<ConversionItem, MaterialNote>();
-        bool _started, _closed, _held;
-        Exception _fault;
+        bool _begun, _ended, _closed, _held;
 
-        /// <param name="items">All of the run, in its order: parents before their variants.</param>
+        /// <param name="items">All of the run, in its order: parents before their variants. Those the settings leave alone get their <see cref="ConversionItem.skip"/> here.</param>
         /// <param name="copies">For what can't be replaced.</param>
         /// <param name="target">The name of the shader, for the history.</param>
-        public ReplaceOutput(IReadOnlyList<ConversionItem> items, ReplaceScope scope, CopyOutput copies, string target, DateTime start)
+        /// <param name="settings">Null = those of the user.</param>
+        public ReplaceOutput(IReadOnlyList<ConversionItem> items, ReplaceScope scope, CopyOutput copies, string target, DateTime start, ConverterSettings settings = null)
         {
             _items = items; _scope = scope; _copies = copies; _target = target; _start = start;
+            settings ??= new ConverterSettings();
+            _backup = settings.Backup.Value;
+            var files = new HashSet<string>(scope.files);
+            if (settings.CannotReplace.Value == (int)CannotReplaceChoice.Skip)
+                foreach (var item in items) if (item.skip == SkipReason.None && !(Key(item, out string guid, out long id) && id == MaterialRef.kMain && files.Contains(guid))) item.skip = SkipReason.InModelOrPackage;
+            var locked = scope.Paths.Where(p => FileLock.IsReadOnly(p.path, p.metaOnly)).ToList();
+            if (locked.Count == 0) return;
+            if (settings.ReadOnlyFiles.Value == (int)ReadOnlyChoice.Skip) LeaveLocked(new HashSet<string>(locked.Select(p => AssetDatabase.AssetPathToGUID(p.path))));
+            // With version control the window checks them out, which also tells the others.
+            else if (!UnityEditor.VersionControl.Provider.isActive)
+                try { FileLock.Unlock(locked); }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Debug.LogException(e); }
         }
 
-        /// <summary>The backup. Null as long as nothing was replaced, and after <see cref="Close"/> if nothing was.</summary>
+        static bool Key(ConversionItem item, out string guid, out long id)
+        {
+            guid = null; id = 0;
+            return item.source != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(item.source, out guid, out id);
+        }
+
+        /// <summary>A locked file keeps its whole tree of variants as it is, and a locked model all of its materials.</summary>
+        void LeaveLocked(HashSet<string> locked)
+        {
+            var left = new HashSet<string>();
+            foreach (var tree in _scope.files.GroupBy(g => _scope.TreeOf(g) is int n && n > 0 ? (object)n : g)) if (tree.Any(locked.Contains)) left.UnionWith(tree);
+            foreach (var item in _items)
+                if (item.skip == SkipReason.None && Key(item, out string guid, out long id) && (left.Contains(guid) || locked.Contains(guid) && _scope.inModels.Contains((guid, id)))) item.skip = SkipReason.ReadOnlyFile;
+        }
+
+        /// <summary>The backup. Null as long as nothing was replaced, and after <see cref="Close"/> if nothing was. Without a backup it is made in Close, and says so.</summary>
         public HistoryRecord Record { get; private set; }
         /// <summary>Some that were saved are as they were again, so textures made for them may have no user.</summary>
         public bool TookBack { get; private set; }
@@ -220,41 +259,21 @@ namespace YanK.MaterialConverter
         /// <summary>At least one tick before the first file is written.</summary>
         public void Hold() { _held = true; SelectionHold.Begin(); }
 
-        public Material Save(ConversionItem item)
-        {
-            Hold();
-            if (!_started)
-            {
-                _started = true;
-                try { KeepAll(); }
-                catch (Exception e) { _fault = new IOException(T("ymcNoBackup", e.Message), e); }
-            }
-            if (_fault != null) throw _fault;
-            _notes[item] = MaterialNote.Of(item, _target);
-            if (_parts.TryGetValue(item, out var part))
-            {
-                if (part.tree.error != null) throw part.tree.error;
-                try { Overwrite(part); part.done = true; return item.source; }
-                catch
-                {
-                    part.tree.error = Together(item.source.name);
-                    PutBack(part.tree, ConversionState.Failed);
-                    throw;
-                }
-            }
-            var inside = _models.TryGetValue(item, out var model) ? new AssetImporter.SourceAssetIdentifier(item.source) : default;
-            var copy = _copies.Save(item);
-            if (model != null) model.items.Add((item, inside)); else Note(item, "savedAsCopy");
-            return copy;
-        }
-
         // ── Before the first file changes ──
 
-        void KeepAll()
+        /// <summary>All backups, before any file is written. One that can't be made leaves its tree as it is; the others go on (ui.md §6).</summary>
+        public void Begin(IReadOnlyList<ConversionItem> items)
         {
-            Record = BackupStore.Begin(HistoryKind.Replaced, _target, null, _start);
+            if (_begun) return;
+            _begun = true;
+            Hold();
+            _copies.Begin(items);
+            Exception noRecord = null;
+            if (_backup)
+                try { Record = BackupStore.Begin(HistoryKind.Replaced, _target, null, _start); }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { noRecord = new IOException(T("ymcNoBackup"), e); }
             var byFile = new Dictionary<(string, long), ConversionItem>();
-            foreach (var item in _items) if (item.source != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(item.source, out string guid, out long id)) byFile[(guid, id)] = item;
+            foreach (var item in _items) if (Key(item, out string guid, out long id)) byFile[(guid, id)] = item;
 
             foreach (var group in _scope.files.GroupBy(g => _scope.TreeOf(g) is int n && n > 0 ? (object)n : g))
             {
@@ -268,39 +287,71 @@ namespace YanK.MaterialConverter
                     tree.parts.Add(_parts[item] = new Part { item = item, tree = tree, file = new FileChange { guid = guid, path = path, tree = _scope.TreeOf(guid), readOnly = FileLock.WasUnlocked(guid) } });
                 }
                 if (tree.error != null) continue;
-                try { foreach (var part in tree.parts) Keep(part.item.source, part.file); }
-                catch (Exception e) { tree.error = new IOException(T("ymcNoBackup", e.Message), e); }
+                var locked = tree.parts.FirstOrDefault(p => FileLock.IsReadOnly(p.file.path));
+                tree.error = noRecord ?? (locked == null ? null : new UnauthorizedAccessException($"{locked.file.path} is read-only."));
+                if (tree.error != null) continue;
+                try { foreach (var part in tree.parts) part.before = Keep(part.item.source, part.file); }
+                catch (Exception e) { tree.error = new IOException(T("ymcNoBackup"), e); }
             }
             foreach (var group in _scope.inModels.GroupBy(m => m.guid))
             {
                 var model = new Model { file = new FileChange { guid = group.Key, path = AssetDatabase.GUIDToAssetPath(group.Key), metaOnly = true, readOnly = FileLock.WasUnlocked(group.Key) } };
                 // Without a backup the model stays as it is, and these become copies.
-                try { Keep(null, model.file); }
+                if (noRecord != null) continue;
+                try
+                {
+                    if (FileLock.IsReadOnly(model.file.path, true)) throw new UnauthorizedAccessException($"{model.file.path}.meta is read-only.");
+                    model.before = Keep(null, model.file);
+                }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Debug.LogWarning(e.Message); continue; }
                 foreach (var inside in group) if (byFile.TryGetValue(inside, out var item)) _models[item] = model;
             }
-            BackupStore.Save(Record);
+            if (Record != null) BackupStore.Save(Record);
         }
 
-        void Keep(Material source, FileChange file)
+        /// <summary>The file as it is now: into the backup, which is read back and compared, or only into memory when the user keeps none.</summary>
+        Before Keep(Material source, FileChange file)
         {
-            if (FileLock.IsReadOnly(file.path, file.metaOnly)) throw new UnauthorizedAccessException($"{file.path} is read-only.");
             // What the user has changed and not saved yet is part of the original.
             if (source != null) AssetDatabase.SaveAssetIfDirty(source);
+            if (!_backup) { file.existed = true; return Before.Of(file); }
             BackupStore.Keep(Record, file);
             Record.files.Add(file);
             string locked = source == null ? null : BackupStore.LockedFolder(source);
-            if (locked == null || Record.shaders.Any(s => s.path == locked)) return;
+            if (locked == null || Record.shaders.Any(s => s.path == locked)) return null;
             // Once nobody uses it any more ThryEditor may clean it up.
             var folder = new FolderChange { guid = AssetDatabase.AssetPathToGUID(locked), path = locked };
             BackupStore.Keep(Record, folder);
             Record.shaders.Add(folder);
+            return null;
         }
 
         static InvalidOperationException Together(string name) => new InvalidOperationException(T("ymcTreeFailed", name));
         internal static void Note(ConversionItem item, string code, params string[] args) => item.report?.rows.Add(new ReportRow { kind = ReportKind.Warning, code = code, args = args });
 
-        // ── One file ──
+        // ── One file, inside the asset editing of the run ──
+
+        public Material Save(ConversionItem item)
+        {
+            if (!_begun) Begin(_items.Where(i => i.state == ConversionState.Ready).ToList());
+            Hold();
+            _notes[item] = MaterialNote.Of(item, _target);
+            if (_parts.TryGetValue(item, out var part))
+            {
+                if (part.tree.error != null) throw part.tree.error;
+                try { Overwrite(part); part.done = true; return item.source; }
+                catch
+                {
+                    // Put back once everything is imported.
+                    part.tree.error = Together(item.source.name);
+                    throw;
+                }
+            }
+            var inside = _models.TryGetValue(item, out var model) ? new AssetImporter.SourceAssetIdentifier(item.source) : default;
+            var copy = _copies.Save(item);
+            if (model != null) model.items.Add((item, inside)); else Note(item, "savedAsCopy");
+            return copy;
+        }
 
         void Overwrite(Part part)
         {
@@ -313,11 +364,12 @@ namespace YanK.MaterialConverter
             }
             if (original.isVariant)
             {
-                // Parents come first, so this one is converted, saved and imported by now.
+                // Parents come first, so this one has its new values in memory by now.
                 if (parent != null && part.tree.parts.Any(p => p.done && p.item.source == parent)) variant = VariantOf(parent, fresh);
                 if (variant == null) Note(part.item, "variantSplit");
             }
             var made = variant != null ? variant : fresh;
+            part.touched = true;
             try
             {
                 var flags = original.hideFlags;
@@ -326,11 +378,6 @@ namespace YanK.MaterialConverter
                 // Before the import, or URP takes it for an old file and changes it.
                 UnityUrp.StampVersion(original);
                 MaterialState.Save(original);
-                // Only after its parent was imported does a variant see the new shader.
-                MaterialState.Import(BackupStore.PathOf(part.file));
-                if (original == null) throw new IOException($"{part.file.path} could not be imported.");
-                if (!MaterialState.Insist(original, made, out bool changed)) Note(part.item, "changedOnSave");
-                if (changed) MaterialState.Save(original);
                 // Steps from before belong to the old shader.
                 Undo.ClearUndo(original);
             }
@@ -346,7 +393,7 @@ namespace YanK.MaterialConverter
             made.parent = parent;
             var wanted = new LiveMaterialAccess(full, false).CaptureNative(null);
             var to = new LiveMaterialAccess(made, true);
-            var has = new LiveMaterialAccess(parent, false).CaptureNative(null).props.ToDictionary(p => p.name);
+            var has = ByName(new LiveMaterialAccess(parent, false).CaptureNative(null).props);
             foreach (var prop in wanted.props) if (!has.TryGetValue(prop.name, out var own) || !Same(prop, own)) to.SetNative(prop);
 
             SavedMaterial above = new SavedMaterial(parent), below = new SavedMaterial(full);
@@ -360,10 +407,18 @@ namespace YanK.MaterialConverter
             // −1 would mean the one of the parent.
             if (made.renderQueue != full.renderQueue) made.renderQueue = full.renderQueue;
 
-            var result = new LiveMaterialAccess(made, false).CaptureNative(null).props.ToDictionary(p => p.name);
+            var result = ByName(new LiveMaterialAccess(made, false).CaptureNative(null).props);
             if (made.renderQueue == full.renderQueue && wanted.props.All(p => result.TryGetValue(p.name, out var own) && Same(p, own))) { made.hideFlags = HideFlags.None; return made; }
             Object.DestroyImmediate(made);
             return null;
+        }
+
+        /// <summary>A shader can declare a property twice (Poiyomi has _RimBlur two times); a material has one value for it.</summary>
+        static Dictionary<string, NativeProp> ByName(IEnumerable<NativeProp> props)
+        {
+            var all = new Dictionary<string, NativeProp>();
+            foreach (var prop in props) if (!all.ContainsKey(prop.name)) all.Add(prop.name, prop);
+            return all;
         }
 
         static bool Same(NativeProp a, NativeProp b)
@@ -373,16 +428,34 @@ namespace YanK.MaterialConverter
             return true;
         }
 
-        // ── Back, and the end ──
+        // ── After the import ──
+
+        /// <summary>Puts back the trees where one part failed, and gives models their new materials, all of them in one import. The files that were written are not read again (FB §1.5 P8).</summary>
+        public void End()
+        {
+            if (_ended) return;
+            _ended = true;
+            _copies.End();
+            foreach (var tree in _trees.Where(t => t.parts.Any(p => p.touched)))
+            {
+                var left = tree.parts.FirstOrDefault(p => !p.done);
+                if (left == null) continue;
+                // Without an error only when the run stopped in the middle.
+                tree.error ??= Together(left.item.source.name);
+                PutBack(tree, tree.parts.Any(p => p.item.state == ConversionState.Failed) ? ConversionState.Failed : ConversionState.Cancelled);
+            }
+            RemapAll();
+        }
 
         /// <summary>A whole tree as it was. What can't be put back stays in the history, with its backup.</summary>
         void PutBack(Tree tree, ConversionState state)
         {
             TookBack = true;
-            foreach (var part in tree.parts)
-                try { BackupStore.PutBack(Record, part.file, BackupStore.PathOf(part.file)); }
-                catch (Exception e) { part.stuck = true; Debug.LogException(new IOException($"{part.file.path} could not be put back. Its backup is in {Record.folder}.", e), part.item.source); }
-            foreach (var part in tree.parts.Where(p => !p.stuck))
+            var touched = tree.parts.Where(p => p.touched).ToList();
+            foreach (var part in touched)
+                try { Restore(part.file, part.before, BackupStore.PathOf(part.file)); }
+                catch (Exception e) { part.stuck = true; Debug.LogException(new IOException(Record != null ? $"{part.file.path} could not be put back. Its backup is in {Record.folder}." : $"{part.file.path} could not be put back.", e), part.item.source); }
+            foreach (var part in touched.Where(p => !p.stuck))
                 try
                 {
                     if (part.item.source != null) EditorUtility.ClearDirty(part.item.source);
@@ -393,67 +466,93 @@ namespace YanK.MaterialConverter
             foreach (var part in tree.parts.Where(p => p.done)) { part.done = false; Fail(part.item, state, tree.error); }
         }
 
+        void Restore(FileChange file, Before before, string path)
+        {
+            if (before != null) BackupStore.Write(path, before.own, before.meta);
+            else BackupStore.PutBack(Record, file, path);
+        }
+
         static void Fail(ConversionItem item, ConversionState state, Exception error) { item.state = state; item.error = state == ConversionState.Failed ? error : null; item.result = null; }
 
-        /// <summary>After the last material, or where the user stopped. Trees that are only done in part go back, models get their new materials.</summary>
+        /// <summary>Models are imported once, together, each with all its new materials. What was inside them is gone afterwards.</summary>
+        void RemapAll()
+        {
+            var models = _models.Values.Distinct().ToList();
+            foreach (var model in models) model.items.RemoveAll(i => i.item.state != ConversionState.Saved || i.item.result == null);
+            models.RemoveAll(m => m.items.Count == 0);
+            if (models.Count == 0) return;
+            AssetDatabase.StartAssetEditing();
+            try
+            {
+                foreach (var model in models)
+                    try
+                    {
+                        string path = BackupStore.PathOf(model.file);
+                        var importer = AssetImporter.GetAtPath(path);
+                        foreach (var (item, inside) in model.items) importer.AddRemap(inside, item.result);
+                        EditorUtility.SetDirty(importer);
+                        AssetDatabase.WriteImportSettingsIfDirty(path);
+                        AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+                    }
+                    catch (Exception e) { model.error = e; }
+            }
+            finally { AssetDatabase.StopAssetEditing(); }
+            foreach (var model in models) Took(model);
+        }
+
+        void Took(Model model)
+        {
+            string path = BackupStore.PathOf(model.file);
+            if (model.error == null)
+            {
+                var map = AssetImporter.GetAtPath(path)?.GetExternalObjectMap();
+                if (map != null && model.items.All(i => map.TryGetValue(i.inside, out var now) && now == i.item.result)) { model.done = true; return; }
+                model.error = new IOException($"{path} did not take the new materials.");
+            }
+            Debug.LogException(model.error);
+            TookBack = true;
+            try { Restore(model.file, model.before, path); MaterialState.Import(path); }
+            // It stays in the history then.
+            catch (Exception again) { model.done = true; Debug.LogException(again); return; }
+            foreach (var (item, _) in model.items)
+            {
+                AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(item.result));
+                Fail(item, ConversionState.Failed, model.error);
+            }
+        }
+
+        // ── The end ──
+
+        /// <summary>After the last material, or where the user stopped. Backups of files that were not changed go; without a backup the record only says what was done.</summary>
         public void Close()
         {
             if (_closed) return;
             _closed = true;
-            if (Record == null) return;
-            foreach (var tree in _trees.Where(t => t.parts.Any(p => p.done) && t.parts.Any(p => !p.done)))
-            {
-                var failed = tree.parts.FirstOrDefault(p => p.item.state == ConversionState.Failed);
-                if (failed != null) tree.error ??= Together(failed.item.source.name);
-                PutBack(tree, failed != null ? ConversionState.Failed : ConversionState.Cancelled);
-            }
-            foreach (var model in _models.Values.Distinct().Where(m => m.items.Count > 0)) Remap(model);
-
+            if (_begun) End();
             var changed = new HashSet<FileChange>(_parts.Values.Where(p => p.done || p.stuck).Select(p => p.file).Concat(_models.Values.Where(m => m.done).Select(m => m.file)));
+            if (!_backup)
+            {
+                if (changed.Count == 0) return;
+                try { Record = BackupStore.Begin(HistoryKind.Replaced, _target, null, _start); }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Debug.LogWarning(e.Message); return; }
+                Record.noBackup = true;
+                Record.files.AddRange(changed);
+                return;
+            }
+            if (Record == null) return;
             BackupStore.Drop(Record, Record.files.Where(f => !changed.Contains(f)).ToList());
             if (Record.files.Count > 0) return;
             try { BackupStore.Delete(Record); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Debug.LogWarning(e.Message); }
             Record = null;
         }
 
-        /// <summary>A model is imported once, with all its new materials. What was inside it is gone afterwards.</summary>
-        void Remap(Model model)
-        {
-            string path = BackupStore.PathOf(model.file);
-            try
-            {
-                var importer = AssetImporter.GetAtPath(path);
-                foreach (var (item, inside) in model.items) importer.AddRemap(inside, item.result);
-                EditorUtility.SetDirty(importer);
-                AssetDatabase.WriteImportSettingsIfDirty(path);
-                MaterialState.Import(path);
-                var map = AssetImporter.GetAtPath(path).GetExternalObjectMap();
-                if (model.items.Any(i => !map.TryGetValue(i.inside, out var now) || now != i.item.result)) throw new IOException($"{path} did not take the new materials.");
-                model.done = true;
-            }
-            catch (Exception e)
-            {
-                Debug.LogException(e);
-                TookBack = true;
-                try { BackupStore.PutBack(Record, model.file, path); MaterialState.Import(path); }
-                // It stays in the history then.
-                catch (Exception again) { model.done = true; Debug.LogException(again); return; }
-                foreach (var (item, _) in model.items)
-                {
-                    AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(item.result));
-                    Fail(item, ConversionState.Failed, e);
-                }
-            }
-        }
-
-        /// <summary>Gives the selection back, and looks afterwards whether anything was changed by that.</summary>
+        /// <summary>Gives the selection back.</summary>
         public void Dispose()
         {
             Close();
             if (!_held) return;
             _held = false;
-            var guids = _parts.Values.Where(p => p.done).Select(p => p.file.guid).ToList();
-            SelectionHold.End(() => MaterialState.MatchFiles(guids));
+            SelectionHold.End();
         }
     }
 }

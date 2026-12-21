@@ -89,17 +89,12 @@ namespace YanK.MaterialConverter
     /// <summary>Makes sure that a material in memory is what it was meant to be. Comparing files is not enough: Unity validates some materials when they are first read after an import, and editor code of shaders changes them, both only in memory. The next save would then write it into the file (v1 §4.2, §12.3).</summary>
     internal static class MaterialState
     {
-        /// <summary>Saves this one material. Throws when the file does not have it afterwards.</summary>
+        /// <summary>Saves this one material. Throws when Unity did not take it. The file is not read again: that would cost as much as the saving itself.</summary>
         public static void Save(Material asset)
         {
             EditorUtility.SetDirty(asset);
             AssetDatabase.SaveAssetIfDirty(asset);
-            string path = AssetDatabase.GetAssetPath(asset);
-            if (EditorUtility.IsDirty(asset)) throw new IOException($"{path} could not be saved.");
-            // The file of a variant may name an older shader, as that of its parent counts.
-            if (asset.isVariant || MaterialHealth.IsMissing(asset.shader) || !AssetDatabase.TryGetGUIDAndLocalFileIdentifier(asset.shader, out string guid, out long id)) return;
-            var file = MaterialFile.Read(asset);
-            if (file == null || file.shader.guid != guid || file.shader.fileId != id) throw new IOException($"{path} could not be saved.");
+            if (EditorUtility.IsDirty(asset)) throw new IOException($"{AssetDatabase.GetAssetPath(asset)} could not be saved.");
         }
 
         public static void Import(string path) => AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
@@ -225,32 +220,5 @@ namespace YanK.MaterialConverter
             var now = File.GetAttributes(file);
             File.SetAttributes(file, readOnly ? now | FileAttributes.ReadOnly : now & ~FileAttributes.ReadOnly);
         }
-    }
-
-    /// <summary>Locks saved Poiyomi materials. ThryEditor changes them in memory only and saves later, together with everything else that is unsaved, so each is saved here at once.</summary>
-    internal static class LockStep
-    {
-        /// <param name="inTree">Parts of a tree of variants stay unlocked: a locked parent has its values in the shader, and those of its variants would no longer count.</param>
-        public static void Lock(IReadOnlyList<ConversionItem> items, Func<ConversionItem, bool> inTree)
-        {
-            var alone = new List<ConversionItem>();
-            foreach (var item in items.Where(i => i.state == ConversionState.Saved && i.result != null)) if (inTree(item)) ReplaceOutput.Note(item, "notLocked"); else alone.Add(item);
-            if (alone.Count == 0) return;
-            PoiyomiLock.Lock(alone.Select(i => i.result));
-            foreach (var item in alone)
-            {
-                try
-                {
-                    if (IsLocked(item.result)) { MaterialState.Save(item.result); continue; }
-                }
-                catch (Exception e) { Debug.LogException(e, item.result); }
-                // It may have stopped in the middle: back to what was saved.
-                EditorUtility.ClearDirty(item.result);
-                MaterialState.MatchFile(AssetDatabase.GetAssetPath(item.result));
-                ReplaceOutput.Note(item, "lockFailed");
-            }
-        }
-
-        public static bool IsLocked(Material material) => material.shader != null && material.shader.name.StartsWith("Hidden/Locked/", StringComparison.Ordinal) && material.GetTag("OriginalShader", false, string.Empty).Length > 0;
     }
 }

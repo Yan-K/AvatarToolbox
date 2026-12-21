@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using UnityEditor;
@@ -196,11 +197,14 @@ namespace YanK.MaterialConverter.Bake
         {
             string on = FileUtil.GetPhysicalPath(Folder);
             if (!Directory.Exists(on)) return;
-            foreach (string file in Directory.GetFiles(on))
+            var ours = Directory.GetFiles(on).Select(Path.GetFileName).Where(name => s_made.IsMatch(name)).Select(name => Folder + "/" + name).ToArray();
+            var unknown = new List<string>();
+            // All in one go: one by one, each would be a refresh of its own.
+            if (ours.Length > 0) AssetDatabase.DeleteAssets(ours, unknown);
+            foreach (string path in unknown)
             {
-                string name = Path.GetFileName(file);
-                if (!s_made.IsMatch(name) || AssetDatabase.DeleteAsset(Folder + "/" + name)) continue;
                 // Unity has not seen it yet.
+                string file = FileUtil.GetPhysicalPath(path);
                 try { File.Delete(file); File.Delete(file + ".meta"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             }
             if (Directory.GetFileSystemEntries(on).Length == 0) AssetDatabase.DeleteAsset(Folder);
@@ -241,6 +245,7 @@ namespace YanK.MaterialConverter.Bake
         readonly bool _original;
         readonly Dictionary<(Texture, int, bool, TextureWrapMode, TextureWrapMode, bool, bool), Source> _loaded = new Dictionary<(Texture, int, bool, TextureWrapMode, TextureWrapMode, bool, bool), Source>();
         readonly Dictionary<(Texture, int, bool, TextureWrapMode, TextureWrapMode, bool, bool), int> _waiting = new Dictionary<(Texture, int, bool, TextureWrapMode, TextureWrapMode, bool, bool), int>();
+        readonly Dictionary<string, string> _wholes = new Dictionary<string, string>();   // path of a source → its copy in BakeTemp, imported whole
         bool _usedTemp;
 
         /// <param name="original">False = the imported textures as they are, for the preview.</param>
@@ -292,33 +297,40 @@ namespace YanK.MaterialConverter.Bake
             source.copy = null; source.own = null; source.texture = null;
         }
 
+        /// <summary>Whether the texture has to be read from its file, as the imported one has less than the file. Only for the originals of Texture2D.</summary>
+        bool NeedsFile(TexIn t, bool normal, out string path, out TextureImporter importer, out bool isNormalMap, out int width, out int height)
+        {
+            var asset = t.Tex;
+            path = AssetDatabase.GetAssetPath(asset);
+            importer = _original && t.Slice < 0 && asset is Texture2D ? AssetImporter.GetAtPath(path) as TextureImporter : null;
+            isNormalMap = (AssetImporter.GetAtPath(path) as TextureImporter)?.textureType == TextureImporterType.NormalMap;
+            width = height = 0;
+            // A normal map that something else reads: the shader gets the channels the way Unity stores them, the file has them in other places.
+            if (importer == null || importer.textureShape != TextureImporterShape.Texture2D || !normal && isNormalMap) return false;
+            importer.GetSourceTextureWidthAndHeight(out width, out height);
+            return asset.width < width || asset.height < height || GraphicsFormatUtility.IsCompressedFormat(asset.graphicsFormat) || ((Texture2D)asset).streamingMipmaps && QualitySettings.streamingMipmapsActive
+                || !ImportedAs.HasRoomForAlpha(asset.graphicsFormat) && ImportedAs.HasAlpha(asset);
+        }
+
         void Load(Source source, TexIn t, bool normal, bool keepsAlpha)
         {
             var asset = t.Tex;
-            string path = AssetDatabase.GetAssetPath(asset);
-            var importer = _original && t.Slice < 0 && asset is Texture2D ? AssetImporter.GetAtPath(path) as TextureImporter : null;
-            bool isNormalMap = (AssetImporter.GetAtPath(path) as TextureImporter)?.textureType == TextureImporterType.NormalMap, fromFile = false;
+            bool needsFile = NeedsFile(t, normal, out string path, out var importer, out bool isNormalMap, out int width, out int height), fromFile = false;
             if (importer != null) source.lacks = ImportedAs.Lacks(importer);
             Texture found = asset;
-            // A normal map that something else reads: the shader gets the channels the way Unity stores them, the file has them in other places.
-            if (importer != null && importer.textureShape == TextureImporterShape.Texture2D && (normal || !isNormalMap))
+            if (needsFile)
             {
-                importer.GetSourceTextureWidthAndHeight(out int width, out int height);
-                if (asset.width < width || asset.height < height || GraphicsFormatUtility.IsCompressedFormat(asset.graphicsFormat) || ((Texture2D)asset).streamingMipmaps && QualitySettings.streamingMipmapsActive
-                    || !ImportedAs.HasRoomForAlpha(asset.graphicsFormat) && ImportedAs.HasAlpha(asset))
+                Texture2D whole = null;
+                if (CanDecode(path, importer, keepsAlpha))
                 {
-                    Texture2D whole = null;
-                    if (CanDecode(path, importer, keepsAlpha))
-                    {
-                        whole = Decode(path, importer);
-                        // Turned by its EXIF data, or something else the importer does and LoadImage does not.
-                        if (whole != null && (whole.width != width || whole.height != height)) { Object.DestroyImmediate(whole); whole = null; }
-                        source.own = whole;
-                        fromFile = whole != null;
-                    }
-                    if (whole == null) whole = ImportWhole(path, width, height);
-                    if (whole != null) found = whole; else source.imported = true;
+                    whole = Decode(path, importer);
+                    // Turned by its EXIF data, or something else the importer does and LoadImage does not.
+                    if (whole != null && (whole.width != width || whole.height != height)) { Object.DestroyImmediate(whole); whole = null; }
+                    source.own = whole;
+                    fromFile = whole != null;
                 }
+                if (whole == null) whole = _wholes.TryGetValue(path, out string copy) ? Whole(copy, width, height) : ImportWhole(path, width, height);
+                if (whole != null) found = whole; else source.imported = true;
             }
             if (normal)
             {
@@ -402,19 +414,73 @@ namespace YanK.MaterialConverter.Bake
 
         // ── Everything else: a copy imported in full size. The import settings of the user's texture are never touched ──
 
-        Texture2D ImportWhole(string path, int width, int height)
+        /// <summary>Copies of all the files the jobs will need whole and can't decode directly, imported together: one import instead of one for each (FB §1.5 P7). They are loaded only when a job needs them.</summary>
+        public void Prepare(IEnumerable<BakeJob> jobs)
+        {
+            if (!_original) return;
+            var paths = new HashSet<string>();
+            foreach (var job in jobs)
+                foreach (var input in BakeInput.All(job))
+                    if (input.tex.Tex != null && NeedsFile(input.tex, input.normal, out string path, out var importer, out _, out _, out _) && !_wholes.ContainsKey(path) && !CanDecode(path, importer, job.KeepsOpacity)) paths.Add(path);
+            if (paths.Count == 0) return;
+            var made = new List<(string path, string copy, bool patched)>();
+            foreach (string path in paths)
+                try { made.Add((path, Copy(path, out bool patched), patched)); }
+                // Then it is tried once more when it is needed, on its own.
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Debug.LogWarning(e.Message); }
+            if (made.Count == 0) return;
+            AssetDatabase.StartAssetEditing();
+            try { foreach (var m in made) AssetDatabase.ImportAsset(m.copy, ImportAssetOptions.ForceUpdate); }
+            finally { AssetDatabase.StopAssetEditing(); }
+            // A .meta of Unity 5 could not be changed as text: its settings are set through the importer, once more for all of them together.
+            var again = new List<TextureImporter>();
+            foreach (var (path, copy, patched) in made)
+            {
+                _wholes[path] = copy;
+                if (patched || !(AssetImporter.GetAtPath(copy) is TextureImporter ti)) continue;
+                MakeWhole(ti, path);
+                again.Add(ti);
+            }
+            if (again.Count == 0) return;
+            AssetDatabase.StartAssetEditing();
+            try { foreach (var ti in again) ti.SaveAndReimport(); }
+            finally { AssetDatabase.StopAssetEditing(); }
+        }
+
+        /// <summary>The file in BakeTemp, with a .meta that imports it whole when it could be written; not imported yet.</summary>
+        string Copy(string path, out bool patched)
         {
             _usedTemp = true;
             string copy = BakeTemp.NewPath(Path.GetExtension(path)), file = FileUtil.GetPhysicalPath(path);
-            bool patched = TryPatchMeta(File.ReadAllText(file + ".meta"), Guid.NewGuid().ToString("N"), out string meta);
+            patched = TryPatchMeta(File.ReadAllText(file + ".meta"), Guid.NewGuid().ToString("N"), out string meta);
             if (patched) File.WriteAllText(copy + ".meta", meta);
             File.Copy(file, copy);
             File.SetAttributes(copy, FileAttributes.Normal);
-            AssetDatabase.ImportAsset(copy, ImportAssetOptions.ForceSynchronousImport);
+            return copy;
+        }
 
+        static void MakeWhole(TextureImporter ti, string original)
+        {
+            EditorUtility.CopySerialized(AssetImporter.GetAtPath(original), ti);
+            ti.maxTextureSize = 16384; ti.textureCompression = TextureImporterCompression.Uncompressed; ti.crunchedCompression = false; ti.streamingMipmaps = false;
+            foreach (string platform in ImportInfo.Platforms) ti.ClearPlatformTextureSettings(platform);
+        }
+
+        /// <summary>One that was not prepared: copied and imported on its own.</summary>
+        Texture2D ImportWhole(string path, int width, int height)
+        {
+            string copy = Copy(path, out bool patched);
+            AssetDatabase.ImportAsset(copy, ImportAssetOptions.ForceSynchronousImport);
+            _wholes[path] = copy;
+            if (!patched && AssetImporter.GetAtPath(copy) is TextureImporter ti) { MakeWhole(ti, path); ti.SaveAndReimport(); }
+            return Whole(copy, width, height);
+        }
+
+        /// <summary>The imported copy, when it is whole. Otherwise its importer is told once more, as the patched .meta may not have said everything to this version of Unity.</summary>
+        static Texture2D Whole(string copy, int width, int height)
+        {
             var t = AssetDatabase.LoadAssetAtPath<Texture2D>(copy);
-            if (patched && IsWhole(t, width, height) || !(AssetImporter.GetAtPath(copy) is TextureImporter ti)) return t;
-            if (!patched) EditorUtility.CopySerialized(AssetImporter.GetAtPath(path), ti);
+            if (IsWhole(t, width, height) || !(AssetImporter.GetAtPath(copy) is TextureImporter ti)) return t;
             ti.maxTextureSize = 16384; ti.textureCompression = TextureImporterCompression.Uncompressed; ti.crunchedCompression = false; ti.streamingMipmaps = false;
             foreach (string platform in ImportInfo.Platforms) ti.ClearPlatformTextureSettings(platform);
             ti.SaveAndReimport();

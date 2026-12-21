@@ -52,22 +52,34 @@ namespace YanK.MaterialConverter
     /// <summary>Where finished materials go: a copy, or over the original.</summary>
     internal interface IConversionOutput
     {
-        /// <summary>Writes <see cref="ConversionItem.result"/> to the project and returns the asset: the same object, or another one that took its values over. Throws when it can't, and then leaves nothing behind.</summary>
+        /// <summary>Writes <see cref="ConversionItem.result"/> to the project and returns the asset: the same object, or another one that took its values over. Throws when it can't, and then leaves nothing behind.
+        /// The run calls it for all materials inside one asset editing, so nothing is imported before the last one is written.</summary>
         Material Save(ConversionItem item);
     }
 
-    /// <summary>The conversion, in steps small enough for a window to draw between them. Until the first file is saved the project does not change; cancelled before that, nothing has happened.</summary>
+    /// <summary>An output that wants to know the whole batch: <see cref="Begin"/> before the first file, <see cref="End"/> once all of them are imported. Both outside asset editing.</summary>
+    internal interface IBatchOutput : IConversionOutput
+    {
+        /// <summary>The materials that are about to be saved. One that must not be saved is set to Failed or Skipped here, and then Save is not called for it.</summary>
+        void Begin(IReadOnlyList<ConversionItem> items);
+        /// <summary>A material whose file turns out wrong now goes back to Failed, with its result null.</summary>
+        void End();
+    }
+
+    /// <summary>The conversion, in steps small enough for a window to draw between them; saving is one step, with all files in one import. Until it begins the project does not change; cancelled before that, nothing has happened.</summary>
     internal sealed class ConversionRun : IDisposable
     {
+        const float kPreparing = .35f;
+
         readonly ConversionTarget _target;
         readonly WriteOptions _options;
         readonly IBakePlan _plan;
         readonly IConversionOutput _output;
         readonly int _maxTextureSize;
         readonly HashSet<BakeRequest> _solids = new HashSet<BakeRequest>();
-        int _next;
+        int _next, _saving;
         bool _cancel, _computed;
-        float _textures;
+        float _textures, _textureShare;
 
         /// <param name="plan">Null = no texture can be made; every request gets a handle with an error.</param>
         /// <param name="output">Null = save nothing (preview, estimate): materials stay in <see cref="ConversionItem.result"/>, in memory, until this is disposed.</param>
@@ -84,22 +96,26 @@ namespace YanK.MaterialConverter
 
         public IReadOnlyList<ConversionItem> Items { get; }
         public ConversionStage Stage { get; private set; }
-        /// <summary>Materials looked at in Preparing and Saving.</summary>
+        /// <summary>Materials looked at in Preparing, and saved in Saving.</summary>
         public int Done => _next;
         public int Total => Items.Count;
-        /// <summary>0–1 over all of the work, never goes back, 1 only when there is nothing left to wait for. The only number the window shows: as materials, <see cref="Shown"/> of <see cref="Total"/>.</summary>
-        public float Progress => Stage == ConversionStage.Done ? 1f : Total == 0 ? 0f : Stage == ConversionStage.Preparing ? .3f * _next / Total : Stage == ConversionStage.Textures ? .3f + .4f * TextureProgress : .7f + .3f * _next / Total;
+        /// <summary>0–1 over all of the work, never goes back, 1 only when there is nothing left to wait for. The only number the window shows: as materials, <see cref="Shown"/> of <see cref="Total"/>.
+        /// Textures get their part only when there are any; what they don't take goes to saving.</summary>
+        public float Progress => Stage == ConversionStage.Done ? 1f : Total == 0 ? 0f
+            : Stage == ConversionStage.Preparing ? kPreparing * _next / Total
+            : Stage == ConversionStage.Textures ? kPreparing + _textureShare * TextureProgress
+            : kPreparing + _textureShare + (1f - kPreparing - _textureShare) * _next / (_saving + 1f);
         public int Shown => Mathf.FloorToInt(Progress * Total);
         /// <summary>0–1, in Textures. Never goes back, also when a second round of textures is asked for.</summary>
         public float TextureProgress { get => _textures; private set => _textures = Mathf.Max(_textures, Mathf.Clamp01(value)); }
         public bool Cancelled { get; private set; }
-        /// <summary>Called while textures are computed, which is one long step: draw a progress bar; return false to cancel.</summary>
+        /// <summary>Called in the two long steps, while textures are computed and while the files are saved: draw a progress bar. Return false to cancel; once saving has begun that is no longer heard.</summary>
         public Func<ConversionRun, bool> OnTextureProgress;
 
-        /// <summary>Takes effect at the next step. What is saved by then stays.</summary>
+        /// <summary>Takes effect at the next step. Saving, once begun, goes on to the end (ui.md §7).</summary>
         public void Cancel() => _cancel = true;
 
-        /// <summary>Does the next piece: one material, or the textures. Returns false when all is done.</summary>
+        /// <summary>Does the next piece: one material, the textures, or saving all of them. Returns false when all is done.</summary>
         public bool Step()
         {
             if (Stage == ConversionStage.Done) return false;
@@ -108,7 +124,10 @@ namespace YanK.MaterialConverter
             {
                 case ConversionStage.Preparing:
                     Guarded(Items[_next++], Prepare);
-                    if (_next == Items.Count) { _next = 0; Stage = ConversionStage.Textures; }
+                    if (_next < Items.Count) break;
+                    _next = 0;
+                    _textureShare = Items.Any(i => i.state == ConversionState.Ready && i.bakes.Count > 0) ? .5f : 0f;
+                    Stage = ConversionStage.Textures;
                     break;
                 case ConversionStage.Textures:
                     if (!_computed)
@@ -119,15 +138,14 @@ namespace YanK.MaterialConverter
                     }
                     WithPlan(plan => plan.Save());
                     foreach (var item in Items) if (item.state == ConversionState.Ready) Guarded(item, Apply);
+                    // A step of its own, so that the window can draw once more and the selection is empty for a tick before the first file is written.
                     Stage = ConversionStage.Saving;
-                    SkipToReady();
                     break;
                 case ConversionStage.Saving:
-                    Guarded(Items[_next++], Finish);
-                    SkipToReady();
+                    SaveAll();
+                    End(false);
                     break;
             }
-            if (Stage == ConversionStage.Saving && _next == Items.Count) End(false);
             return Stage != ConversionStage.Done;
         }
 
@@ -331,24 +349,66 @@ namespace YanK.MaterialConverter
             catch (Exception e) { foreach (var item in Items) if (item.state == ConversionState.Ready && item.bakes.Count > 0) Fail(item, e); }
         }
 
-        // ── Saving, one by one ──
+        // ── Saving, all in one go ──
 
-        void Finish(ConversionItem item)
+        /// <summary>Every file is written inside one asset editing, so Unity imports them together at the end. Saving them one by one, with the editor drawing in between, took a second each (FB §1.6).</summary>
+        void SaveAll()
+        {
+            foreach (var item in Items) if (item.state == ConversionState.Ready) Guarded(item, Finish);
+            if (_output == null) return;
+            var going = Items.Where(i => i.state == ConversionState.Ready).ToList();
+            _saving = going.Count;
+            var batch = _output as IBatchOutput;
+            if (batch != null)
+                try { batch.Begin(going); }
+                catch (Exception e) { foreach (var item in going) Fail(item, e); return; }
+            AssetDatabase.StartAssetEditing();
+            try
+            {
+                foreach (var item in going)
+                {
+                    if (item.state == ConversionState.Ready) Guarded(item, Save);
+                    _next++;
+                    OnTextureProgress?.Invoke(this);
+                }
+            }
+            finally { AssetDatabase.StopAssetEditing(); }
+            if (batch != null)
+                try { batch.End(); }
+                catch (Exception e) { Debug.LogException(e); }
+            foreach (var item in going) if (item.state != ConversionState.Saved) DestroyResult(item);
+            AfterSave(going.Where(i => i.state == ConversionState.Saved).ToList());
+        }
+
+        static void Finish(ConversionItem item)
         {
             // From here on it belongs to whoever saves it.
             item.result.hideFlags = HideFlags.None;
             item.write.finish?.Invoke(item.target);
             Report(item);
-            if (_output == null) return;
+        }
+
+        void Save(ConversionItem item)
+        {
             var made = item.result;
             var saved = _output.Save(item);
             if (saved == null) throw new ConversionException("ymcErrorNotSaved");
             item.result = saved;
             item.state = ConversionState.Saved;
             if (saved != made && !EditorUtility.IsPersistent(made)) UnityEngine.Object.DestroyImmediate(made);
-            // The file is complete without this, so a mistake here does not undo it.
-            try { if (!item.native && item.family.AfterSave(item.model, item.variant, saved)) AssetDatabase.SaveAssetIfDirty(saved); }
-            catch (Exception e) { Debug.LogException(e, saved); }
+        }
+
+        /// <summary>After the import, where shaders check new files once more. The files are complete without this, so a mistake here does not undo them.</summary>
+        static void AfterSave(List<ConversionItem> saved)
+        {
+            var again = new List<Material>();
+            foreach (var item in saved)
+                try { if (!item.native && item.result != null && item.family.AfterSave(item.model, item.variant, item.result)) again.Add(item.result); }
+                catch (Exception e) { Debug.LogException(e, item.result); }
+            if (again.Count == 0) return;
+            AssetDatabase.StartAssetEditing();
+            try { foreach (var material in again) AssetDatabase.SaveAssetIfDirty(material); }
+            finally { AssetDatabase.StopAssetEditing(); }
         }
 
         static void Report(ConversionItem item)
@@ -386,8 +446,6 @@ namespace YanK.MaterialConverter
         static ReportEntry GoneTexture(string property, string guid) => new ReportEntry { kind = ReportKind.Warning, property = property, code = "textureMissing", args = new[] { guid } };
 
         // ── The end, and what can go wrong ──
-
-        void SkipToReady() { while (_next < Items.Count && Items[_next].state != ConversionState.Ready) _next++; }
 
         void End(bool cancelled)
         {

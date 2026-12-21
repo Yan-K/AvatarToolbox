@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Text.RegularExpressions;
-using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -139,28 +137,6 @@ namespace YanK.MaterialConverter
             foreach (ModelField f in Enum.GetValues(typeof(ModelField)))
                 if (!s_none.Contains(f)) caps.fields[f] = s_approx.Contains(f) ? WriteCap.Approx : f == ModelField.PbrSpecularWorkflow ? WriteCap.Bake : WriteCap.Exact;
             return caps;
-        }
-    }
-
-    /// <summary>Locking with the ThryEditor that is installed. It is found by name, so that nothing here needs it.</summary>
-    internal static class PoiyomiLock
-    {
-        static readonly Lazy<MethodInfo> s_lock = new Lazy<MethodInfo>(() => AppDomain.CurrentDomain.GetAssemblies()
-            .Select(a => a.GetType("Thry.ThryEditor.ShaderOptimizer") ?? a.GetType("Thry.ShaderOptimizer")).Where(t => t != null)
-            .Select(t => t.GetMethods(BindingFlags.Public | BindingFlags.Static).FirstOrDefault(m => m.Name == "LockMaterials" && m.GetParameters().FirstOrDefault()?.ParameterType == typeof(IEnumerable<Material>)))
-            .FirstOrDefault(m => m != null));
-
-        public static bool IsAvailable => s_lock.Value != null;
-
-        /// <summary>Locks the Poiyomi materials among these; call it after they are saved. Returns false when there is nothing to lock with or it failed.</summary>
-        public static bool Lock(IEnumerable<Material> saved)
-        {
-            var method = s_lock.Value;
-            var poiyomi = saved.Where(m => m != null && EditorUtility.IsPersistent(m) && m.HasProperty("_ShaderOptimizerEnabled") && m.shader.name.StartsWith(".poiyomi/", StringComparison.Ordinal)).ToList();
-            if (method == null || poiyomi.Count == 0) return false;
-            var args = method.GetParameters().Select((p, i) => i == 0 ? poiyomi : p.HasDefaultValue ? p.DefaultValue is object v && p.ParameterType.IsEnum ? Enum.ToObject(p.ParameterType, v) : p.DefaultValue : null).ToArray();
-            try { return !(method.Invoke(null, args) is bool done) || done; }
-            catch (TargetInvocationException e) { Debug.LogException(e.InnerException ?? e); return false; }
         }
     }
 }

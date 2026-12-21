@@ -14,7 +14,18 @@ namespace YanK.MaterialConverter
     {
         /// <summary>The family's first shader goes by the family's name, so "Poiyomi" stays short and "URP Unlit" is not taken for "URP".</summary>
         public static string NameOf(ShaderFamily family, VariantInfo variant) =>
-            variant?.displayName == null ? variant?.ownName ?? family.DisplayName : family.Variants().FirstOrDefault(v => v.canWrite && v.displayName != null)?.id == variant.id ? family.DisplayName : variant.displayName;
+            variant != null && variant.displayName == null && variant.ownName == null && family is LilToonFamily ? LilName(variant.id)
+            : variant?.displayName == null ? variant?.ownName ?? family.DisplayName : family.Variants().FirstOrDefault(v => v.canWrite && v.displayName != null)?.id == variant.id ? family.DisplayName : variant.displayName;
+
+        /// <summary>lilToon's shaders that draw something else are named for it (ui.md §4: lilToon Fur); cutout, transparent and outline are the same lilToon.</summary>
+        static string LilName(string id)
+        {
+            var s = LilShape.Of(id);
+            string kind = s.fakeShadow ? "Fake Shadow" : s.furOnly ? "Fur Only" : s.fur ? "Fur" : s.gem ? "Gem" : s.refraction ? (s.blur ? "Refraction Blur" : "Refraction")
+                : s.overlay ? "Overlay" : s.outlineOnly ? "Outline Only" : s.tess ? "Tessellation" : null;
+            string name = "lilToon" + (s.lite ? " Lite" : s.multi ? " Multi" : "");
+            return kind == null ? name : name + " " + kind;
+        }
     }
 
     /// <summary>What the materials become: the 14 rows with their variants, or every shader of the project.</summary>

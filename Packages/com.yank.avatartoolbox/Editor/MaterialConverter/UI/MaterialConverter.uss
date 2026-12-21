@@ -868,3 +868,238 @@
 .ymc-narrow .ymc-settings__right {
     border-left-width: 0;
 }
+
+/* ── The wizard for shaders nobody knows yet (v3-ask) ── */
+
+.ymc-ask {
+    flex-grow: 1;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.ymc-ask__top {
+    flex-shrink: 0;
+    padding: 12px 16px 10px 16px;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--yk-border);
+}
+
+.ymc-ask__head {
+    flex-direction: row;
+    align-items: center;
+}
+
+.ymc-ask__title {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    font-size: 16px;
+    height: 22px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ymc-ask__of {
+    flex-shrink: 0;
+    margin: 0 0 0 10px;
+    padding: 0;
+    opacity: 0.8;
+}
+
+.ymc-ask__says,
+.ymc-ask__materials {
+    margin: 2px 0 0 0;
+    padding: 0;
+    opacity: 0.8;
+}
+
+.ymc-ask__says {
+    white-space: normal;
+}
+
+.ymc-ask__materials {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ymc-ask__rows {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-height: 0;
+}
+
+.ymc-ask__rows > .unity-scroll-view__content-viewport > .unity-scroll-view__content-container {
+    padding: 6px 0;
+}
+
+.ymc-map {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    min-height: 42px;
+    padding: 3px 16px;
+}
+
+.ymc-map__label {
+    flex-shrink: 0;
+    width: 92px;
+    margin: 0;
+    padding: 0;
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ymc-map__pic {
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    margin-left: 10px;
+    border-width: 1px;
+    border-radius: 3px;
+    border-color: rgb(30, 30, 30);
+    background-color: rgb(42, 42, 42);
+    -unity-background-scale-mode: scale-and-crop;
+}
+
+.yk-light .ymc-map__pic {
+    border-color: rgb(176, 176, 176);
+    background-color: rgb(240, 240, 240);
+}
+
+.ymc-map__choice {
+    flex-grow: 0;
+    flex-shrink: 1;
+    flex-basis: 210px;
+    min-width: 0;
+    height: 22px;
+    margin: 0 0 0 10px;
+}
+
+.ymc-map__channels {
+    flex-direction: row;
+    flex-shrink: 0;
+    width: 136px;
+    margin-left: 7px;
+}
+
+.ymc-map__channels--off > .ymc-channel {
+    visibility: hidden;
+}
+
+.ymc-channel {
+    width: 31px;
+    height: 34px;
+    margin-left: 3px;
+    border-width: 1px;
+    border-radius: 3px;
+    border-color: rgb(30, 30, 30);
+    background-color: rgb(42, 42, 42);
+    -unity-background-scale-mode: scale-and-crop;
+    overflow: hidden;
+}
+
+.yk-light .ymc-channel {
+    border-color: rgb(176, 176, 176);
+    background-color: rgb(240, 240, 240);
+}
+
+.ymc-channel--on,
+.yk-light .ymc-channel--on {
+    border-width: 2px;
+    border-color: rgb(76, 155, 232);
+}
+
+.ymc-channel__letter {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 12px;
+    margin: 0;
+    padding: 0 3px;
+    font-size: 10px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    color: rgb(255, 255, 255);
+    background-color: rgba(0, 0, 0, 0.65);
+}
+
+.ymc-channel--on > .ymc-channel__letter {
+    background-color: rgb(44, 111, 174);
+}
+
+.yk-check.ymc-map__rough {
+    margin-left: 10px;
+}
+
+.ymc-map__sure {
+    flex-grow: 1;
+    flex-shrink: 0;
+    margin: 0 0 0 10px;
+    padding: 0;
+    -unity-text-align: middle-right;
+    white-space: nowrap;
+    color: rgb(240, 196, 90);
+}
+
+.yk-light .ymc-map__sure {
+    color: rgb(115, 80, 0);
+}
+
+.ymc-ask__end {
+    flex-direction: row;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 7px 16px;
+    border-top-width: 1px;
+    border-top-color: var(--yk-border);
+    background-color: var(--yk-panel);
+}
+
+.ymc-ask__end > .yk-button {
+    height: 26px;
+    margin: 3px 0 3px 6px;
+    padding: 0 12px;
+}
+
+.ymc-remembered {
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    height: 25px;
+}
+
+.ymc-remembered > .yk-button {
+    margin-left: 4px;
+}
+
+.ymc-narrow .ymc-map {
+    flex-wrap: wrap;
+}
+
+.ymc-narrow .ymc-map__label {
+    width: 100%;
+    margin-bottom: -6px;
+}
+
+.ymc-narrow .ymc-map__pic {
+    margin-left: 0;
+}
+
+.ymc-narrow .ymc-map__choice {
+    flex-grow: 1;
+    flex-basis: 100px;
+}
+
+.ymc-narrow .ymc-map__channels--off,
+.ymc-narrow .ymc-map__sure--none {
+    display: none;
+}

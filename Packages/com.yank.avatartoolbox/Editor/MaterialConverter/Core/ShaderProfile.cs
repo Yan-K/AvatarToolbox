@@ -23,6 +23,7 @@ namespace YanK.MaterialConverter
         public string[] attributes = Array.Empty<string>();
         public Vector4 value;                                      // the default; Float and Integer in x
         public string texture;                                     // the default of a texture: white, black, gray, bump…
+        public TextureDimension dimension = TextureDimension.Tex2D;
 
         public bool IsTexture => type == NativeType.Texture;
         public bool IsNumber => type == NativeType.Float || type == NativeType.Integer;
@@ -43,22 +44,30 @@ namespace YanK.MaterialConverter
     }
 
     /// <summary>Which property of a shader is which field of the model. The generic family reads and writes only through this.
-    /// Order of the sources (feedback §3): the user's saved mapping, then scoring, then the exact names of the dictionary. Only the names are here yet; mapping and scoring go into <see cref="Match"/>, before them.</summary>
+    /// Order of the sources (feedback §3): the user's mapping for the textures, then scoring (<see cref="PropertyMatcher"/>), then the exact names of the dictionary.</summary>
     internal sealed class ShaderProfile
     {
         public readonly string shaderName;                         // null = the shader is gone
+        public readonly string guid;                               // of the shader, also when it is gone; null for one in memory
+        public readonly long fileId;
         public readonly IReadOnlyList<ShaderProperty> properties;
         public readonly Dictionary<Slot, string> slots = new Dictionary<Slot, string>();
         public readonly List<PackedMap> maps = new List<PackedMap>();
         public readonly Dictionary<string, FieldConfidence> confidence = new Dictionary<string, FieldConfidence>();
+        /// <summary>What the user said about the textures; null = nothing yet.</summary>
+        public readonly ShaderMapping mapping;
         public string renderType;                                  // the tag of the first SubShader; null = none
         public int queue = 2000;                                   // the shader's own
         readonly Dictionary<string, ShaderProperty> _byName = new Dictionary<string, ShaderProperty>();
+        readonly Dictionary<Slot, int> _channels = new Dictionary<Slot, int>();
+        readonly HashSet<MapField> _said = new HashSet<MapField>();
+        readonly HashSet<string> _taken = new HashSet<string>();
 
-        ShaderProfile(string shaderName, List<ShaderProperty> properties)
+        ShaderProfile(string shaderName, List<ShaderProperty> properties, string guid, long fileId)
         {
-            this.shaderName = shaderName; this.properties = properties;
+            this.shaderName = shaderName; this.properties = properties; this.guid = guid; this.fileId = fileId;
             foreach (var p in properties) _byName[p.name] = p;
+            mapping = ShaderMapping.Find(guid, fileId, shaderName);
             Match();
         }
 
@@ -68,6 +77,12 @@ namespace YanK.MaterialConverter
         public FieldConfidence ConfidenceOf(string property) => property != null && confidence.TryGetValue(property, out var c) ? c : FieldConfidence.Sure;
         /// <summary>The first map that holds it; null = none.</summary>
         public PackedMap MapOf(Part part) => maps.FirstOrDefault(m => m.Holds(part));
+        /// <summary>The channel the height or the transparency of a texture slot is in.</summary>
+        public int ChannelOf(Slot slot) => _channels.TryGetValue(slot, out int c) ? c : 0;
+        /// <summary>The user's mapping decides this row, also when it says None.</summary>
+        public bool Said(MapField field) => _said.Contains(field);
+        /// <summary>The wizard has to be shown: no mapping, or one that no longer fits the shader.</summary>
+        public bool NeedsAsking => mapping == null || _said.Count < 8;
 
         /// <summary>A property the model takes care of: a slot, a map, or the render state.</summary>
         public bool Owns(string property) => slots.ContainsValue(property) || maps.Any(m => m.property == property) || s_renderState.Contains(property);
@@ -75,12 +90,13 @@ namespace YanK.MaterialConverter
         // ── Making one ──
 
         static readonly Dictionary<Shader, ShaderProfile> s_cache = new Dictionary<Shader, ShaderProfile>();
-        static int s_cacheVersion = -1;
+        static (int, int) s_cacheVersion = (-1, -1);
 
         public static ShaderProfile Of(Shader shader)
         {
-            if (shader == null) return new ShaderProfile(null, new List<ShaderProperty>());
-            if (s_cacheVersion != ShaderIndex.Version) { s_cache.Clear(); s_cacheVersion = ShaderIndex.Version; }
+            if (shader == null) return new ShaderProfile(null, new List<ShaderProperty>(), null, 0);
+            var now = (ShaderIndex.Version, ShaderMapping.Version);
+            if (s_cacheVersion != now) { s_cache.Clear(); s_cacheVersion = now; }
             if (s_cache.TryGetValue(shader, out var known)) return known;
             var list = new List<ShaderProperty>();
             for (int i = 0; i < shader.GetPropertyCount(); i++)
@@ -92,20 +108,21 @@ namespace YanK.MaterialConverter
                     type = type == ShaderPropertyType.Texture ? NativeType.Texture : type == ShaderPropertyType.Color ? NativeType.Color : type == ShaderPropertyType.Vector ? NativeType.Vector
                         : type == ShaderPropertyType.Int ? NativeType.Integer : NativeType.Float
                 };
-                if (type == ShaderPropertyType.Texture) p.texture = shader.GetPropertyTextureDefaultName(i);
+                if (type == ShaderPropertyType.Texture) { p.texture = shader.GetPropertyTextureDefaultName(i); p.dimension = shader.GetPropertyTextureDimension(i); }
                 else if (type == ShaderPropertyType.Color || type == ShaderPropertyType.Vector) p.value = shader.GetPropertyDefaultVectorValue(i);
                 else if (type == ShaderPropertyType.Int) p.value.x = shader.GetPropertyDefaultIntValue(i);
                 else p.value.x = shader.GetPropertyDefaultFloatValue(i);
                 list.Add(p);
             }
-            return s_cache[shader] = new ShaderProfile(shader.name, list) { queue = shader.renderQueue, renderType = Tag(shader, "RenderType") };
+            AssetDatabase.TryGetGUIDAndLocalFileIdentifier(shader, out string guid, out long fileId);
+            return s_cache[shader] = new ShaderProfile(shader.name, list, string.IsNullOrEmpty(guid) ? null : guid, fileId) { queue = shader.renderQueue, renderType = Tag(shader, "RenderType") };
         }
 
-        /// <summary>A shader that is gone: the names the material saved.</summary>
-        public static ShaderProfile Of(NativeBag saved) => new ShaderProfile(null, saved == null ? new List<ShaderProperty>() : saved.props.Select(p => new ShaderProperty
+        /// <summary>A shader that is gone: the names the material saved. The GUID it had finds the user's mapping.</summary>
+        public static ShaderProfile Of(NativeBag saved, string guid = null, long fileId = 0) => new ShaderProfile(null, saved == null ? new List<ShaderProperty>() : saved.props.Select(p => new ShaderProperty
         {
             name = p.name, display = p.name, type = p.type, flags = (p.hdr ? ShaderPropertyFlags.HDR : 0) | (p.gamma ? ShaderPropertyFlags.Gamma : 0)
-        }).ToList());
+        }).ToList(), guid, fileId);
 
         static readonly ShaderTagId s_tag = new ShaderTagId("RenderType");
 
@@ -162,42 +179,189 @@ namespace YanK.MaterialConverter
         static string Plain(string name) => name.Replace("_", "").ToLowerInvariant();
         static bool Fits(ShaderProperty p, NativeType kind) => kind == NativeType.Texture ? p.IsTexture : kind == NativeType.Color ? p.IsColor : p.IsNumber;
 
-        /// <summary>The first name that fits; the main texture and color as the shader marks them come before any name.</summary>
+        // ── Scoring and the user's mapping ──
+
+        static readonly (MatchSlot from, Slot to)[] s_values =
+        {
+            (MatchSlot.BaseColor, Slot.BaseColor), (MatchSlot.NormalScale, Slot.NormalScale), (MatchSlot.Metallic, Slot.Metallic), (MatchSlot.Smoothness, Slot.Smoothness), (MatchSlot.Roughness, Slot.Roughness),
+            (MatchSlot.Specular, Slot.Specular), (MatchSlot.OcclusionStrength, Slot.OcclusionStrength), (MatchSlot.EmissionColor, Slot.EmissionColor), (MatchSlot.EmissionStrength, Slot.EmissionStrength),
+            (MatchSlot.Height, Slot.Height), (MatchSlot.Cutoff, Slot.Cutoff), (MatchSlot.Cull, Slot.Cull)
+        };
+
+        static readonly (MatchSlot from, Slot to, MapField field)[] s_textures =
+        {
+            (MatchSlot.BaseMap, Slot.BaseMap, MapField.Color), (MatchSlot.NormalMap, Slot.NormalMap, MapField.Normal), (MatchSlot.EmissionMap, Slot.EmissionMap, MapField.Emission),
+            (MatchSlot.HeightMap, Slot.HeightMap, MapField.Height), (MatchSlot.AlphaMask, Slot.AlphaMask, MapField.Transparency)
+        };
+
+        /// <summary>Textures of numbers scoring found, with the part each slot stands for.</summary>
+        static readonly (MatchSlot slot, char part)[] s_numberMaps =
+        {
+            (MatchSlot.MetallicMap, 'M'), (MatchSlot.SmoothnessMap, 'S'), (MatchSlot.RoughnessMap, 'R'), (MatchSlot.OcclusionMap, 'O'), (MatchSlot.PackedMap, '*'), (MatchSlot.SpecularMap, 'C')
+        };
+
         void Match()
+        {
+            // Render state goes by its exact names only (q11 §3.2); helpers of the tools are nothing to match.
+            var found = PropertyMatcher.Match(properties.Where(p => !IsInternal(p.name) && !IsRenderState(p.name)).ToList());
+            foreach (var (from, to) in s_values) if (found.TryGetValue(from, out var m)) Take(to, m.property, m.confidence);
+            if (mapping != null) Apply(mapping);
+            foreach (var (from, to, field) in s_textures)
+                if (!_said.Contains(field) && found.TryGetValue(from, out var m) && !_taken.Contains(m.property)) Take(to, m.property, m.confidence);
+            foreach (var (slot, part) in s_numberMaps)
+                if (found.TryGetValue(slot, out var m) && !_taken.Contains(m.property))
+                {
+                    var p = Property(m.property);
+                    var layout = LayoutOf(p, part, out var sure);
+                    AddMap(m.property, layout, Worse(sure, m.confidence));
+                }
+            Names();
+            if (!_channels.ContainsKey(Slot.HeightMap)) _channels[Slot.HeightMap] = this[Slot.HeightMap] == "_ParallaxMap" ? 1 : 0;
+        }
+
+        static FieldConfidence Worse(FieldConfidence a, FieldConfidence b) => a == FieldConfidence.Ask || b == FieldConfidence.Ask ? FieldConfidence.Ask : a == FieldConfidence.Likely || b == FieldConfidence.Likely ? FieldConfidence.Likely : FieldConfidence.Sure;
+
+        void Take(Slot slot, string property, FieldConfidence sure)
+        {
+            slots[slot] = property; _taken.Add(property);
+            if (sure != FieldConfidence.Sure) confidence[property] = Worse(sure, ConfidenceOf(property));
+        }
+
+        static readonly Dictionary<MapField, Slot> s_textureOf = s_textures.ToDictionary(t => t.field, t => t.to);
+
+        /// <summary>The rows the user answered. A property the shader no longer has leaves its row to scoring, and the wizard comes again.</summary>
+        void Apply(ShaderMapping user)
+        {
+            foreach (MapField field in Enum.GetValues(typeof(MapField)))
+            {
+                var entry = user[field];
+                if (entry == null) continue;
+                string name = string.IsNullOrEmpty(entry.property) ? null : entry.property;
+                if (name != null && Property(name)?.IsTexture != true) continue;
+                _said.Add(field);
+                if (name == null) continue;
+                int channel = Math.Max(0, ShaderMapping.ChannelIndex(entry.channel));
+                _taken.Add(name);
+                if (s_textureOf.TryGetValue(field, out var slot))
+                {
+                    slots[slot] = name;
+                    if (ShaderMapping.HasChannel(field)) _channels[slot] = channel;
+                    continue;
+                }
+                var part = field == MapField.Metallic ? Part.Metallic : field == MapField.Occlusion ? Part.Occlusion : entry.invert ? Part.Roughness : Part.Smoothness;
+                var map = maps.FirstOrDefault(x => x.property == name && x.channels[channel] == Part.None);
+                if (map == null) maps.Add(map = new PackedMap { property = name });
+                map.channels[channel] = part;
+            }
+        }
+
+        // "Metallic(R)", "AO (G)", also one letter: "S(A)".
+        static readonly Regex s_spelled = new Regex(@"\b(metal(?:lic|ness)?|smooth(?:ness)?|gloss(?:iness)?|rough(?:ness)?|occlusion|ao|[msr])\s*[\(\[]\s*([rgba])\s*[\)\]]", RegexOptions.IgnoreCase);
+
+        /// <summary>The channels of a texture of numbers (q11 §3.4, steps 1 and 2): as the display name spells them out, by a known order of letters, by the names of the dictionary, else by what the slot is.
+        /// Part '*' = any; a layout without the slot's own part is not taken.</summary>
+        static string LayoutOf(ShaderProperty p, char part, out FieldConfidence sure)
+        {
+            sure = FieldConfidence.Sure;
+            bool Holds(string layout) => part == '*' || layout.IndexOf(part) >= 0;
+            var spelled = s_spelled.Matches(p.display ?? "");
+            if (spelled.Count > 0)
+            {
+                var layout = "----".ToCharArray();
+                foreach (System.Text.RegularExpressions.Match m in spelled)
+                {
+                    string word = m.Groups[1].Value.ToLowerInvariant();
+                    layout["rgba".IndexOf(char.ToLowerInvariant(m.Groups[2].Value[0]))] = word.StartsWith("metal") || word == "m" ? 'M' : word.StartsWith("rough") || word == "r" ? 'R' : word == "ao" || word == "occlusion" ? 'O' : 'S';
+                }
+                if (Holds(new string(layout))) return new string(layout);
+            }
+            var words = new HashSet<string>(PropertyMatcher.Tokens(p.name).Concat(PropertyMatcher.Tokens(p.display)));
+            string squashed = PropertyMatcher.Squash(p.name) + " " + PropertyMatcher.Squash(p.display);
+            string ordered = words.Contains("orm") || words.Contains("arm") ? "ORM-" : words.Contains("rma") ? "RMO-" : words.Contains("mra") ? "MRO-" : words.Contains("mads") || words.Contains("moes") ? "MO-S"
+                : squashed.Contains("metalaosmoothness") || squashed.Contains("metallicaosmoothness") ? "MO-S" : squashed.Contains("metallicsmoothness") || squashed.Contains("metallicgloss") ? "M--S"
+                : squashed.Contains("metallicroughness") ? "-RM-" : null;
+            if (ordered != null && Holds(ordered)) return ordered;
+            foreach (var (layout, names) in s_maps)
+                if (names.Split(' ').Any(n => Plain(n) == Plain(p.name)) && Holds(layout))
+                {
+                    // One whose display name only speaks of AO is no mask of HDRP (q11 §3.5).
+                    if (layout == "MO-S" && Regex.IsMatch(p.display ?? "", @"\b(ao|occlusion)\b", RegexOptions.IgnoreCase) && !Regex.IsMatch(p.display, "metal|mask|mads", RegexOptions.IgnoreCase)) { sure = FieldConfidence.Likely; return "O"; }
+                    return layout;
+                }
+            if (part != '*') return part == 'C' ? "CCC-" : part.ToString();
+            // A mask nobody can read the order of: HDRP's, and the user is asked.
+            sure = FieldConfidence.Ask;
+            return "MO-S";
+        }
+
+        void AddMap(string property, string layout, FieldConfidence sure)
+        {
+            var map = new PackedMap { property = property, confidence = sure };
+            for (int i = 0; i < 4; i++)
+            {
+                var part = PartOf(layout.Length == 1 ? (i < 3 ? layout[0] : '-') : layout[i]);
+                // What the user answered stays as answered.
+                if (part == Part.Metallic && _said.Contains(MapField.Metallic) || part == Part.Occlusion && _said.Contains(MapField.Occlusion)
+                    || (part == Part.Smoothness || part == Part.Roughness) && _said.Contains(MapField.Smoothness)) part = Part.None;
+                map.channels[i] = part;
+            }
+            if (map.channels.All(c => c == Part.None)) return;
+            maps.Add(map); _taken.Add(property);
+            if (sure != FieldConfidence.Sure) confidence[property] = Worse(sure, ConfidenceOf(property));
+        }
+
+        /// <summary>The first name that fits, for what scoring and the user left empty.</summary>
+        void Names()
         {
             var byPlain = new Dictionary<string, ShaderProperty>();
             foreach (var p in properties) if (!byPlain.ContainsKey(Plain(p.name))) byPlain[Plain(p.name)] = p;
-            var taken = new HashSet<string>();
             foreach (var (slot, kind, names) in s_slots)
             {
-                var list = names.Split(' ');
-                var flagged = slot == Slot.BaseMap ? properties.FirstOrDefault(p => p.IsTexture && (p.flags & ShaderPropertyFlags.MainTexture) != 0)
-                    : slot == Slot.BaseColor ? properties.FirstOrDefault(p => p.IsColor && (p.flags & ShaderPropertyFlags.MainColor) != 0) : null;
-                var named = list.Select(n => byPlain.TryGetValue(Plain(n), out var p) && Fits(p, kind) && !taken.Contains(p.name) ? p : null).Where(p => p != null).ToList();
+                if (slots.ContainsKey(slot) || s_textures.Any(t => t.to == slot && _said.Contains(t.field))) continue;
+                var named = names.Split(' ').Select(n => byPlain.TryGetValue(Plain(n), out var p) && Fits(p, kind) && !_taken.Contains(p.name) ? p : null).Where(p => p != null).ToList();
                 // A hidden one is mostly kept for baking light; the one beside it is what the user sees.
-                var found = flagged ?? named.FirstOrDefault(p => !p.IsHidden) ?? named.FirstOrDefault();
-                if (found == null) continue;
-                slots[slot] = found.name; taken.Add(found.name);
-                if (flagged != null && !list.Any(n => Plain(n) == Plain(flagged.name))) confidence[found.name] = FieldConfidence.Likely;
+                var found = named.FirstOrDefault(p => !p.IsHidden) ?? named.FirstOrDefault();
+                if (found != null) { slots[slot] = found.name; _taken.Add(found.name); }
             }
             foreach (var (layout, names) in s_maps)
                 foreach (string n in names.Split(' '))
-                {
-                    if (!byPlain.TryGetValue(Plain(n), out var p) || !p.IsTexture || taken.Contains(p.name)) continue;
-                    var map = new PackedMap { property = p.name };
-                    for (int i = 0; i < 4; i++) map.channels[i] = PartOf(layout.Length == 1 ? (i < 3 ? layout[0] : '-') : layout[i]);
-                    // One whose display name only speaks of AO is no mask of HDRP (q11 §3.5).
-                    if (layout == "MO-S" && Regex.IsMatch(p.display ?? "", @"\b(ao|occlusion)\b", RegexOptions.IgnoreCase) && !Regex.IsMatch(p.display, "metal|mask|mads", RegexOptions.IgnoreCase))
-                    {
-                        for (int i = 0; i < 4; i++) map.channels[i] = i < 3 ? Part.Occlusion : Part.None;
-                        map.confidence = FieldConfidence.Likely;
-                    }
-                    maps.Add(map); taken.Add(p.name);
-                    if (map.confidence != FieldConfidence.Sure) confidence[p.name] = map.confidence;
-                }
+                    if (byPlain.TryGetValue(Plain(n), out var p) && p.IsTexture && !_taken.Contains(p.name)) AddMap(p.name, LayoutOf(p, '*', out var sure), sure);
         }
 
         static Part PartOf(char c) => c == 'M' ? Part.Metallic : c == 'S' ? Part.Smoothness : c == 'R' ? Part.Roughness : c == 'O' ? Part.Occlusion : c == 'C' ? Part.Specular : Part.None;
+
+        // ── The rows of the wizard ──
+
+        /// <summary>What the eight rows start with: the user's answers where there are some, else what scoring and the names found.</summary>
+        public ShaderMapping Current()
+        {
+            var m = new ShaderMapping { shader = { guid = guid, fileID = fileId, name = shaderName, propertyHash = ShaderMapping.HashOf(properties) }, path = mapping?.path };
+            m.Set(MapField.Color, this[Slot.BaseMap]);
+            m.Set(MapField.Normal, this[Slot.NormalMap]);
+            var metal = MapOf(Part.Metallic);
+            m.Set(MapField.Metallic, metal?.property, metal?.ChannelOf(Part.Metallic) ?? 0);
+            var gloss = MapOf(Part.Smoothness);
+            var rough = gloss == null ? MapOf(Part.Roughness) : null;
+            m.Set(MapField.Smoothness, (gloss ?? rough)?.property, gloss?.ChannelOf(Part.Smoothness) ?? rough?.ChannelOf(Part.Roughness) ?? 0, rough != null);
+            var ao = MapOf(Part.Occlusion);
+            m.Set(MapField.Occlusion, ao?.property, ao?.ChannelOf(Part.Occlusion) ?? 0);
+            m.Set(MapField.Height, this[Slot.HeightMap], ChannelOf(Slot.HeightMap));
+            m.Set(MapField.Transparency, this[Slot.AlphaMask], ChannelOf(Slot.AlphaMask));
+            m.Set(MapField.Emission, this[Slot.EmissionMap]);
+            return m;
+        }
+
+        /// <summary>"Not sure" beside a row: scoring was not sure of the texture, or of its channel. What the user answered is sure.</summary>
+        public bool IsSure(MapField field)
+        {
+            if (_said.Contains(field)) return true;
+            var entry = Current()[field];
+            if (string.IsNullOrEmpty(entry?.property)) return true;
+            if (ConfidenceOf(entry.property) != FieldConfidence.Sure) return false;
+            var part = field == MapField.Metallic ? Part.Metallic : field == MapField.Occlusion ? Part.Occlusion : field == MapField.Smoothness ? (entry.invert ? Part.Roughness : Part.Smoothness) : Part.None;
+            var map = part == Part.None ? null : maps.FirstOrDefault(x => x.property == entry.property && x.Holds(part));
+            return map == null || map.confidence == FieldConfidence.Sure;
+        }
 
         // ── Properties of tools, not of the look ──
 

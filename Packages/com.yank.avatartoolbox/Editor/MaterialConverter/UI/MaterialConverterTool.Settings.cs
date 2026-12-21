@@ -34,7 +34,7 @@ namespace YanK.MaterialConverter
                 Family("row:potatoon", "PotaToon", Switch("ymcAddComponent", _settings.PotaComponent), Switch("ymcPotaReminders", _settings.PotaReminders)),
                 Block(T("ymcHistory"), Row(T("ymcKeepHistory"), Choice(_settings.KeepHistory, s_keeps, s_keeps.Select(n => n == 0 ? T("ymcKeepAll") : T("ymcKeepLast", n))))));
             var listSpecial = Switch("ymcListSpecial", _settings.ListSpecial, Refilter);
-            var right = YanKUI.Box("ymc-settings__column", Block(T("ymcMaterials"), listSpecial, Switch("ymcWarnAnimations", _settings.WarnAnimations), Switch("ymcNotifyImports", _settings.NotifyImports)), Advanced());
+            var right = YanKUI.Box("ymc-settings__column", Block(T("ymcMaterials"), listSpecial, Switch("ymcWarnAnimations", _settings.WarnAnimations), Switch("ymcNotifyImports", _settings.NotifyImports)), Remembered(), Advanced());
             right.AddToClassList("ymc-settings__right");
             var page = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
             page.AddToClassList("yk-page");
@@ -135,6 +135,7 @@ namespace YanK.MaterialConverter
             foreach (var toggle in _ofMode) toggle.SetEnabled(_settings.RenderMode.Value == (int)RenderModeChoice.SameAsSource);
             var rows = TargetList.Rows();
             foreach (var block in _familyBlocks) YanKUI.Show(block.Value, rows.Any(r => r.id == block.Key && r.note != TargetNote.NotInstalled));
+            RefreshRemembered();
         }
     }
 }

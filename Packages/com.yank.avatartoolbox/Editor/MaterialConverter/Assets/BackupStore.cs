@@ -122,6 +122,7 @@ namespace YanK.MaterialConverter
         public string to, from;                                    // shaders, as the list names them; empty = the originals
         public int textures;                                       // new ones
         public bool restored;
+        public bool noBackup;                                      // replaced without a backup, as the user chose: nothing to go back to
         public List<MaterialNote> materials = new List<MaterialNote>();
         public List<FileChange> files = new List<FileChange>();    // parents before their variants
         public List<SlotChange> slots = new List<SlotChange>();
@@ -270,9 +271,16 @@ namespace YanK.MaterialConverter
         /// <summary>Writes the kept file over the one at this path. What is the same already is not touched.</summary>
         public static void PutBack(HistoryRecord record, FileChange file, string path)
         {
-            string kept = FileOf(record, file), to = FileUtil.GetPhysicalPath(path);
+            string kept = FileOf(record, file);
             // Both are read before the first is written.
             byte[] own = file.metaOnly ? null : File.ReadAllBytes(kept), meta = File.ReadAllBytes(kept + ".meta");
+            Write(path, own, meta);
+        }
+
+        /// <summary>The same with what was kept in memory. Own null = only the .meta.</summary>
+        public static void Write(string path, byte[] own, byte[] meta)
+        {
+            string to = FileUtil.GetPhysicalPath(path);
             Write(to + ".meta", meta);
             if (own != null) Write(to, own);
         }

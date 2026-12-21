@@ -87,6 +87,8 @@ namespace YanK.MaterialConverter
         {
             var result = new RestoreResult();
             if (PlayMode.IsOn) { result.error = new InvalidOperationException(T("ymcPlayMode")); return result; }
+            // The originals are converted and nothing has them as they were; deleting only the rest would leave them without their textures.
+            if (record.noBackup) { result.error = new InvalidOperationException(T("ymcNoBackupKept")); return result; }
             var guids = new List<string>();
             SelectionHold.Begin();
             try { new Work(record, skipChanged, result, guids, progress).Run(); }

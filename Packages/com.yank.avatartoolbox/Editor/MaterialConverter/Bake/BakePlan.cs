@@ -153,6 +153,7 @@ namespace YanK.MaterialConverter.Bake
             using (var runner = new BakeRunner(sources))
             {
                 foreach (var item in todo) sources.Expect(item.job);
+                sources.Prepare(todo.Select(i => i.job));
                 for (int i = 0; i < todo.Count; i++)
                 {
                     if (!Go((float)i / todo.Count)) return false;

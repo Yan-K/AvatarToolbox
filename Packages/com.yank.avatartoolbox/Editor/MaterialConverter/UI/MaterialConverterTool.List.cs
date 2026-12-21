@@ -189,6 +189,8 @@ namespace YanK.MaterialConverter
         void Scan(ScanMemory memory)
         {
             if (IsConverting) return;
+            // The materials the wizard was opened for are gone with the list.
+            CloseAsk();
             RememberTicks();
             _unticked = new HashSet<object>(_untickedFiles.Concat<object>(_untickedLoose));
             _scanDue = false;

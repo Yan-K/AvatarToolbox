@@ -175,6 +175,8 @@ namespace YanK.MaterialConverter
             view.Opener.EnableInClassList("ymc-opener--open", record.folder == _openRecord);
             YanKUI.SetText(view.Restore, T(record.restored ? "ymcRestored" : "ymcRestore"));
             view.Restore.SetEnabled(!record.restored && !IsPlaying);
+            // Replaced without a backup: what was replaced is listed, there is nothing to go back to.
+            YanKUI.Show(view.Restore, !record.noBackup);
             view.Restore.tooltip = IsPlaying ? T("ymcPlayMode") : null;
         }
 

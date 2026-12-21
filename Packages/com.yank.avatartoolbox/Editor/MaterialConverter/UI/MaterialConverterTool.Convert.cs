@@ -64,7 +64,7 @@ namespace YanK.MaterialConverter
             if (_done == null) return;
             _doneText.text = _done.Text;
             YanKUI.Show(_doneMore, _animations != null);
-            YanKUI.Show(_undo, _done.Record != null && !_done.Record.restored);
+            YanKUI.Show(_undo, _done.Record != null && !_done.Record.restored && !_done.Record.noBackup);
         }
 
         /// <summary>The rows say again which shader they have. Only ✕, Rescan, another target and the next conversion do this.</summary>
@@ -85,9 +85,6 @@ namespace YanK.MaterialConverter
 
         // ── Starting ──
 
-        /// <summary>Where the wizard for shaders nobody knows yet comes in; for now it goes straight on.</summary>
-        void BeforeConvert(Action go) => go();
-
         /// <summary>The only place where a plan for textures is made. One made of nothing in Assets goes beside the first material.</summary>
         IBakePlan NewPlan(Material first)
         {
@@ -99,14 +96,14 @@ namespace YanK.MaterialConverter
         ConversionRun StartRun(List<ConversionItem> items, ConversionTarget target, WriteOptions options, IBakePlan plan, IConversionOutput output) =>
             new ConversionRun(items, target, options, plan, output, _settings.MaxSize.Value);
 
-        /// <summary>CopyOutput puts the "_" in front itself.</summary>
-        string FileEnding => Ending.StartsWith("_", StringComparison.Ordinal) ? Ending.Substring(1) : Ending;
-
         static ReplaceScope ScopeOf(IEnumerable<Entry> entries, VariantIndex index) =>
             new ReplaceScope(entries.Select(e => (e.Found.Guid, e.Found.FileId, (IEnumerable<MaterialUser>)e.Found.Users)), index);
 
         /// <summary>Replace never asks: what can't be replaced is copied or left alone, read-only files are unlocked or left alone, as the rows above the button say.</summary>
-        internal void Convert(IEnumerable<Entry> entries)
+        internal void Convert(IEnumerable<Entry> entries) => Convert(entries, null);
+
+        /// <param name="skipped">What the user skipped in the wizard: shown as left alone, by the user.</param>
+        internal void Convert(IEnumerable<Entry> entries, List<Entry> skipped)
         {
             var waiting = entries.ToList();
             var target = Target;
@@ -115,6 +112,7 @@ namespace YanK.MaterialConverter
             ClearResults();
             Say(null);
             var job = new Job { Target = target, Options = _settings.ToOptions(), Start = DateTime.UtcNow, Assign = _settings.AssignCopies.Value, Backup = _settings.Backup.Value };
+            if (skipped != null) foreach (var e in skipped.Except(waiting)) job.Left.Add((e, SkipReason.ByUser));
             if (_settings.Replace.Value)
             {
                 void Leave(Func<Entry, bool> which, SkipReason why)
@@ -243,7 +241,7 @@ namespace YanK.MaterialConverter
             {
                 _job.Plan = NewPlan(_job.Items[0].source);
                 string folder = _settings.CustomFolder.Value && !string.IsNullOrEmpty(_settings.OutputFolder.Value) ? _settings.OutputFolder.Value : null;
-                var copies = new CopyOutput(folder, FileEnding);
+                var copies = new CopyOutput(folder, Ending);
                 if (_job.Scope != null) _job.Output = new ReplaceOutput(_job.Items, _job.Scope, copies, _job.Target.name, _job.Start);
                 _job.Run = StartRun(_job.Items, _job.Target, _job.Options, _job.Plan, _job.Output ?? (IConversionOutput)copies);
                 double since = EditorApplication.timeSinceStartup, next = 0d;
@@ -255,6 +253,8 @@ namespace YanK.MaterialConverter
                     next = now + 0.1;
                     _job.ProgressBar = true;
                     var (amount, text) = ProgressNow();
+                    // Saving can't be stopped half way.
+                    if (run.Stage == ConversionStage.Saving) { EditorUtility.DisplayProgressBar(ToolTitle, text, amount); return true; }
                     return !EditorUtility.DisplayCancelableProgressBar(ToolTitle, text, amount);
                 };
             }
@@ -286,12 +286,14 @@ namespace YanK.MaterialConverter
             if (_job == null || !IsShown) return;
             var (amount, text) = ProgressNow();
             _progress.Set(amount, text);
+            _cancel.SetEnabled(_job.Run?.Stage != ConversionStage.Saving);
         }
 
         void CancelWork()
         {
             if (_job != null)
             {
+                if (_job.Run?.Stage == ConversionStage.Saving) return;
                 _job.Cancelled = true;
                 _job.Run?.Cancel();
             }
@@ -347,6 +349,8 @@ namespace YanK.MaterialConverter
                 Try(() => job.Run?.Dispose());
                 Try(() => (job.Plan as IDisposable)?.Dispose());
                 Try(() => job.Output?.Dispose());
+                // What the wizard was told for this conversion only.
+                Try(ShaderMapping.EndOnce);
                 _job = null;
                 Try(RememberTicks);
             }

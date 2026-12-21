@@ -8,10 +8,10 @@ using Object = UnityEngine.Object;
 
 namespace YanK.MaterialConverter
 {
-    /// <summary>The folder new materials go to.</summary>
+    /// <summary>The folder new materials go to: in Assets, or in a package of the user's own (embedded or local).</summary>
     internal static class OutputFolder
     {
-        /// <summary>"Assets/…" also from a whole path, or from one typed with the wrong slashes.</summary>
+        /// <summary>"Assets/…" and "Packages/(name)/…" also from a whole path, or from one typed with the wrong slashes.</summary>
         public static string Normalize(string folder)
         {
             if (string.IsNullOrWhiteSpace(folder)) return string.Empty;
@@ -20,6 +20,12 @@ namespace YanK.MaterialConverter
             path = path.TrimEnd('/');
             string assets = Application.dataPath.Replace('\\', '/').TrimEnd('/');
             if (IsIn(path, assets)) path = "Assets" + path.Substring(assets.Length);
+            else if (Path.IsPathRooted(path))
+                foreach (var package in OwnPackages())
+                {
+                    string root = package.resolvedPath.Replace('\\', '/').TrimEnd('/');
+                    if (IsIn(path, root)) { path = package.assetPath + path.Substring(root.Length); break; }
+                }
             return IsIn(path, "Assets") ? "Assets" + path.Substring("Assets".Length) : path;
         }
 
@@ -28,24 +34,37 @@ namespace YanK.MaterialConverter
         {
             string path = Normalize(folder);
             // Unity makes no assets of what is in StreamingAssets, nor of what is in folders with such names.
-            return IsIn(path, "Assets") && !IsIn(path, "Assets/StreamingAssets")
-                && path.Split('/').All(part => part.Trim() == part && part.Length > 0 && part[0] != '.' && !part.EndsWith(".", StringComparison.Ordinal) && !part.EndsWith("~", StringComparison.Ordinal) && part.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && !CopyOutput.IsReserved(part));
+            bool place = IsIn(path, "Assets") ? !IsIn(path, "Assets/StreamingAssets") : RootOf(path) != null;
+            return place && path.Split('/').All(part => part.Trim() == part && part.Length > 0 && part[0] != '.' && !part.EndsWith(".", StringComparison.Ordinal) && !part.EndsWith("~", StringComparison.Ordinal) && part.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && !CopyOutput.IsReserved(part));
         }
 
         /// <summary>Makes the folder, with those above it. False when it can't be used.</summary>
         public static bool Ensure(string folder)
         {
             if (!IsValid(folder)) return false;
-            string path = "Assets";
-            foreach (string part in Normalize(folder).Split('/').Skip(1))
+            string full = Normalize(folder), path = IsIn(full, "Assets") ? "Assets" : RootOf(full);
+            foreach (string part in full.Substring(path.Length).Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                string next = path + "/" + part;
-                if (!AssetDatabase.IsValidFolder(next) && Directory.Exists(next)) AssetDatabase.Refresh();
-                if (!AssetDatabase.IsValidFolder(next) && (File.Exists(next) || string.IsNullOrEmpty(AssetDatabase.CreateFolder(path, part)) || !AssetDatabase.IsValidFolder(next))) return false;
+                string next = path + "/" + part, on = FileUtil.GetPhysicalPath(next);
+                if (!AssetDatabase.IsValidFolder(next) && Directory.Exists(on)) AssetDatabase.Refresh();
+                if (!AssetDatabase.IsValidFolder(next) && (File.Exists(on) || string.IsNullOrEmpty(AssetDatabase.CreateFolder(path, part)) || !AssetDatabase.IsValidFolder(next))) return false;
                 path = next;
             }
             return true;
         }
+
+        /// <summary>"Packages/(name)" of a package whose files are the user's and are on the disk; null for any other path.</summary>
+        static string RootOf(string path)
+        {
+            if (!IsIn(path, "Packages")) return null;
+            string[] parts = path.Split('/');
+            if (parts.Length < 2 || parts[1].Length == 0) return null;
+            string root = "Packages/" + parts[1];
+            return CanWrite(root) && Directory.Exists(FileUtil.GetPhysicalPath(root)) ? root : null;
+        }
+
+        static IEnumerable<UnityEditor.PackageManager.PackageInfo> OwnPackages() =>
+            UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages().Where(p => p.source == UnityEditor.PackageManager.PackageSource.Embedded || p.source == UnityEditor.PackageManager.PackageSource.Local);
 
         /// <summary>Beside an asset. Assets when nothing can be written there: in an installed package, or when there is no file at all.</summary>
         public static string Beside(string assetPath) => CanWrite(assetPath) ? Path.GetDirectoryName(assetPath).Replace('\\', '/') : "Assets";
@@ -62,23 +81,37 @@ namespace YanK.MaterialConverter
     }
 
     /// <summary>Saves every result as a new file, named after its source and the target. Nothing that is there already is touched.</summary>
-    internal sealed class CopyOutput : IConversionOutput
+    internal sealed class CopyOutput : IBatchOutput
     {
-        readonly string _folder, _suffix;
+        readonly string _folder, _ending;
+        readonly HashSet<string> _taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        readonly List<(ConversionItem item, string path)> _made = new List<(ConversionItem, string)>();
+        bool _batch;
+        Exception _noFolder;
 
         /// <param name="folder">Null = beside the source.</param>
-        /// <param name="suffix">What the names get at the end, e.g. "Poiyomi".</param>
-        public CopyOutput(string folder, string suffix) { _folder = folder == null ? null : OutputFolder.Normalize(folder); _suffix = FileName(suffix.Replace(" ", string.Empty)); }
+        /// <param name="ending">What the names get at the end, as it is, e.g. "_Poiyomi". Empty = the name of the source.</param>
+        public CopyOutput(string folder, string ending) { _folder = folder == null ? null : OutputFolder.Normalize(folder); _ending = Clean(ending ?? string.Empty); }
+
+        /// <summary>The folder is made now: inside asset editing Unity would not know it yet.</summary>
+        public void Begin(IReadOnlyList<ConversionItem> items)
+        {
+            _batch = true;
+            _noFolder = _folder != null && !OutputFolder.Ensure(_folder) ? new IOException($"{_folder} could not be created.") : null;
+        }
 
         public Material Save(ConversionItem item)
         {
-            if (_folder != null && !OutputFolder.Ensure(_folder)) throw new IOException($"{_folder} could not be created.");
+            if (!_batch && _folder != null && !OutputFolder.Ensure(_folder)) throw new IOException($"{_folder} could not be created.");
+            if (_batch && _noFolder != null) throw _noFolder;
             string path = NewPath(item.source);
+            _taken.Add(path);
             try
             {
                 AssetDatabase.CreateAsset(item.result, path);
-                if (AssetDatabase.GetAssetPath(item.result) != path) throw new IOException($"{path} could not be created.");
+                if (!_batch && AssetDatabase.GetAssetPath(item.result) != path) throw new IOException($"{path} could not be created.");
                 AssetDatabase.SaveAssetIfDirty(item.result);
+                if (_batch) _made.Add((item, path));
                 return item.result;
             }
             catch
@@ -88,24 +121,43 @@ namespace YanK.MaterialConverter
             }
         }
 
+        /// <summary>Looks whether each file is the asset now, which can only be told once it is imported.</summary>
+        public void End()
+        {
+            _batch = false;
+            foreach (var (item, path) in _made)
+            {
+                if (item.state != ConversionState.Saved || item.result != null && AssetDatabase.GetAssetPath(item.result) == path) continue;
+                if (File.Exists(FileUtil.GetPhysicalPath(path))) AssetDatabase.DeleteAsset(path);
+                if (item.result != null && !EditorUtility.IsPersistent(item.result)) Object.DestroyImmediate(item.result);
+                item.state = ConversionState.Failed; item.error = new IOException($"{path} could not be created."); item.result = null;
+            }
+            _made.Clear();
+        }
+
         internal string NewPath(Material source)
         {
             string from = AssetDatabase.GetAssetPath(source);
             string name = FileName(AssetDatabase.IsMainAsset(source) ? Path.GetFileNameWithoutExtension(from) : source.name);
-            string start = $"{_folder ?? OutputFolder.Beside(from)}/{name}_{_suffix}";
-            // Also not over a file Unity has not seen yet.
+            string start = $"{_folder ?? OutputFolder.Beside(from)}/{FileName(name + _ending)}";
+            // Also not over a file Unity has not seen yet, nor over one made in this batch: inside asset editing neither Unity nor the disk knows those.
             for (int i = 0; ; i++)
             {
                 string path = i == 0 ? start + ".mat" : $"{start} {i}.mat";
-                if (!File.Exists(FileUtil.GetPhysicalPath(path)) && string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(path, AssetPathToGUIDOptions.OnlyExistingAssets))) return path;
+                if (!_taken.Contains(path) && !File.Exists(FileUtil.GetPhysicalPath(path)) && string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(path, AssetPathToGUIDOptions.OnlyExistingAssets))) return path;
             }
+        }
+
+        static string Clean(string text)
+        {
+            foreach (char c in Path.GetInvalidFileNameChars()) text = text.Replace(c, '_');
+            return text;
         }
 
         /// <summary>Materials inside models can be called anything.</summary>
         static string FileName(string name)
         {
-            foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
-            name = name.Trim().TrimStart('.');
+            name = Clean(name).Trim().TrimStart('.');
             if (IsReserved(name)) name = "_" + name;
             return name.Length > 0 ? name : "Material";
         }
