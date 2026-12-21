@@ -69,13 +69,12 @@ namespace YanK.PhysicsConverter
         private readonly struct TargetOption
         {
             public readonly string Name, Note;
-            /// <summary>Null for a system that has no adapter yet.</summary>
-            public readonly SystemId? Id;
+            public readonly SystemId Id;
             public readonly bool CanPick;
             /// <summary>The note is a sentence, which goes below the name.</summary>
             public readonly bool IsLong;
 
-            public TargetOption(string name, SystemId? id, bool canPick, string note, bool isLong = false)
+            public TargetOption(string name, SystemId id, bool canPick, string note, bool isLong = false)
             {
                 Name = name;
                 Id = id;
@@ -188,9 +187,6 @@ namespace YanK.PhysicsConverter
                     var reason = status.CanWrite ? null : status.Reason;
                     yield return new TargetOption(adapter.DisplayName, adapter.Id, status.CanWrite, NoteOf(reason), reason != null && reason.Key != "ypcNotInstalled");
                 }
-                foreach (var listed in Registry.Upcoming)
-                    if (listed.Category == _category)
-                        yield return new TargetOption(listed.DisplayName, null, false, listed.IsInstalled(s_types) ? L("ypcNotYetSupported", "Not supported yet") : L("ypcNotInstalledShort", "Not Installed"));
             }
 
             /// <summary>Why a system can't be picked. A version that is not supported says so in full.</summary>
@@ -200,7 +196,7 @@ namespace YanK.PhysicsConverter
             /// <summary>The one that is picked already is taken back, so that nothing on this page is converted.</summary>
             private void Pick(TargetOption option)
             {
-                if (option.Id is SystemId id && Target == id) Target = null;
+                if (Target == option.Id) Target = null;
                 else if (option.CanPick) Target = option.Id;
                 else return;
                 _window.Say(null);
@@ -213,7 +209,7 @@ namespace YanK.PhysicsConverter
                 VisualElement picked = null;
                 foreach (var option in Options())
                 {
-                    bool on = option.Id != null && option.Id == Target;
+                    bool on = option.Id == Target;
                     var line = TargetLine(option, on);
                     if (on) picked = line;
                     _rows.Add(line);

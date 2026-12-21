@@ -14,7 +14,7 @@ namespace YanK.PhysicsConverter
     public sealed class YaspConstraintAdapter : ConstraintAdapter
     {
         /// <summary>The number of the system.</summary>
-        public const SystemId YaspConstraints = (SystemId)103;
+        public const SystemId YaspConstraints = SystemId.YaspConstraint;
 
         private const string kChain = "YanK.Yasp.YaspChain", kVersion = "dataVersion", kAnimated = "targetIsAnimated";
         // What this tool knows. Data of a newer version could mean something else.

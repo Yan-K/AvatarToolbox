@@ -12,7 +12,7 @@ namespace YanK.PhysicsConverter
     public sealed partial class YaspAdapter : PhysBoneRules
     {
         /// <summary>The number of the system.</summary>
-        public const SystemId Yasp = (SystemId)7;
+        public const SystemId Yasp = SystemId.Yasp;
 
         private const string kChain = "YanK.Yasp.YaspChain", kCollider = "YanK.Yasp.YaspCollider";
         private const string kGrabber = "YanK.Yasp.YaspGrabber", kMouseGrabber = "YanK.Yasp.YaspMouseGrabber", kWind = "YanK.Yasp.YaspWind";

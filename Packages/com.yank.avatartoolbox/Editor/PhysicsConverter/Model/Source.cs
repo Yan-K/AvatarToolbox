@@ -7,11 +7,11 @@ using UnityEngine;
 
 namespace YanK.PhysicsConverter
 {
-    /// <summary>The systems, physics first. 7 is reserved.</summary>
+    /// <summary>The systems, physics first.</summary>
     public enum SystemId
     {
-        PhysBone = 0, DynamicBone = 1, SpringBone10 = 2, SpringBone0 = 3, MagicaCloth2 = 4, ImitatedPhysics = 5, JigglePhysics = 6,
-        UnityConstraint = 100, VrcConstraint = 101, ImitatedConstraint = 102,
+        PhysBone = 0, DynamicBone = 1, SpringBone10 = 2, SpringBone0 = 3, MagicaCloth2 = 4, ImitatedPhysics = 5, JigglePhysics = 6, Yasp = 7,
+        UnityConstraint = 100, VrcConstraint = 101, ImitatedConstraint = 102, YaspConstraint = 103,
     }
 
     public enum Category { Physics, Constraint }

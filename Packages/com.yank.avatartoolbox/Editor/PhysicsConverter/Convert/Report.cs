@@ -147,14 +147,5 @@ namespace YanK.PhysicsConverter
                 default: return Convert.ToString(argument, CultureInfo.InvariantCulture);
             }
         }
-
-        /// <summary>One that can be added to without changing this one.</summary>
-        internal static Issue Copy(this Issue issue)
-        {
-            var copy = new Issue(issue.Level, issue.Key, issue.Fallback, issue.Args) { Feature = issue.Feature };
-            copy.Fields.AddRange(issue.Fields);
-            copy.Objects.AddRange(issue.Objects);
-            return copy;
-        }
     }
 }
