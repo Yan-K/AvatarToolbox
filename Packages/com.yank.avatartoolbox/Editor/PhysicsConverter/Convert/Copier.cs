@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -76,7 +77,30 @@ namespace YanK.PhysicsConverter
 
     internal static class Copier
     {
-        private const string Suffix = " (Converted)";
+        // Brackets at the end, and the number that tells apart copies with the same name in any of Unity's ways of naming them.
+        private static readonly Regex s_bracketsAtEnd = new Regex(@"^(?<name>.+?) \((?<what>[^()]+)\)(?: \(\d+\)|[ ._]\d+)?$");
+        // What earlier conversions put there; also as people write them by hand, without spaces.
+        private static readonly HashSet<string> s_earlier = new HashSet<string>(
+            ((SystemId[])Enum.GetValues(typeof(SystemId))).Select(s => Plain(SuffixOf(s))).Append("converted"));
+
+        /// <summary>The original's name with what it is converted to, in place of what an earlier conversion added to it.</summary>
+        public static string NameOf(string original, SystemId target)
+        {
+            string name = original;
+            for (var match = s_bracketsAtEnd.Match(name); match.Success && s_earlier.Contains(Plain(match.Groups["what"].Value)); match = s_bracketsAtEnd.Match(name))
+                name = match.Groups["name"].Value;
+            return name + " (" + SuffixOf(target) + ")";
+        }
+
+        // A name with brackets of its own gives only what is in them, so that they are not nested.
+        private static string SuffixOf(SystemId system)
+        {
+            string name = IssueText.Name(system);
+            int open = name.LastIndexOf(" (", StringComparison.Ordinal);
+            return open > 0 && name.EndsWith(")", StringComparison.Ordinal) ? name.Substring(open + 2, name.Length - open - 3) : name;
+        }
+
+        private static string Plain(string name) => name.Replace(" ", string.Empty).ToLowerInvariant();
 
         /// <summary>What a copy of the file corresponds to, object by object.</summary>
         public static GameObject OriginalOf(SourceRoot root)
@@ -85,8 +109,8 @@ namespace YanK.PhysicsConverter
             return stage != null ? stage.prefabContentsRoot : root.Root;
         }
 
-        /// <summary>Copies an object of a scene next to itself, with Undo. An instance of a prefab stays one.</summary>
-        public static GameObject Duplicate(GameObject original)
+        /// <summary>Copies an object of a scene next to itself, with Undo, and numbers the name when a sibling has it. An instance of a prefab stays one.</summary>
+        public static GameObject Duplicate(GameObject original, string name)
         {
             var selection = Selection.objects;
             GameObject copy;
@@ -101,9 +125,9 @@ namespace YanK.PhysicsConverter
 
             var parent = original.transform.parent;
             var siblings = parent ? parent.Cast<Transform>().Select(t => t.gameObject) : original.scene.GetRootGameObjects();
-            string name = ObjectNames.GetUniqueName(siblings.Where(s => s != copy).Select(s => s.name).ToArray(), original.name + Suffix);
+            string unique = ObjectNames.GetUniqueName(siblings.Where(s => s != copy).Select(s => s.name).ToArray(), name);
             Undo.RecordObject(copy, "Rename");
-            copy.name = name;
+            copy.name = unique;
             Undo.FlushUndoRecordObjects();
             return copy;
         }

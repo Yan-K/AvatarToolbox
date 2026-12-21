@@ -51,7 +51,7 @@ namespace YanK.PhysicsConverter
             Undo.IncrementCurrentGroup();
             Undo.SetCurrentGroupName(UndoName);
             _group = Undo.GetCurrentGroup();
-            return _session.Copies ? Copier.MapOf(_session.Roots.ConvertAll(r => (r.Root, Copier.Duplicate(r.Root)))) : CopyMap.Identity;
+            return _session.Copies ? Copier.MapOf(_session.Roots.ConvertAll(r => (r.Root, Copier.Duplicate(r.Root, _session.CopyNames[r])))) : CopyMap.Identity;
         }
 
         public GameObject AddObject(Transform parent, string name)

@@ -70,6 +70,8 @@ namespace YanK.PhysicsConverter
         public bool Copies;
         /// <summary>Where the copy of a file is meant to go.</summary>
         public string OutputPath;
+        /// <summary>In a scene, what the copy of each of the <see cref="Roots"/> is called before it is numbered apart from its siblings.</summary>
+        public readonly Dictionary<SourceRoot, string> CopyNames = new Dictionary<SourceRoot, string>();
     }
 
     /// <summary>What to do with one original component, or one element of it. Only once for each, and only when all items are converted.</summary>

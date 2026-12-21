@@ -48,6 +48,7 @@ namespace YanK.PhysicsConverter
                 foreach (var draft in session.Converted) PlanItem(draft);
                 FinishTogether(session);
                 Describe(session);
+                NameCopies(session);
             }
             Collect();
             WarnOfBasis();
@@ -110,16 +111,13 @@ namespace YanK.PhysicsConverter
             var root = session.Roots[0];
             void Block(Issue issue) { foreach (var draft in session.Drafts) draft.Tell(issue); }
 
-            // Others have an object in them as well, but it is made by their importer, so it can't be saved with changes.
-            if (!root.AssetPath.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
+            if (!IsPrefabFile(root))
             {
                 Block(new Issue(IssueLevel.Error, "ypcModelFile", "This is a model file. Drag a prefab or an object in a scene"));
                 return;
             }
 
-            string folder = session.Roots.Select(r => r.OutputFolder).FirstOrDefault(f => !string.IsNullOrEmpty(f));
-            if (folder == null) Block(new Issue(IssueLevel.Error, "ypcNeedFolder", "Choose a folder for the copy"));
-            else session.Plan.OutputPath = FreePath(folder.TrimEnd('/') + "/" + Path.GetFileNameWithoutExtension(root.AssetPath) + " (Converted)");
+            if (FolderOf(session) == null) Block(new Issue(IssueLevel.Error, "ypcNeedFolder", "Choose a folder for the copy"));
 
             if (HasUnsavedChanges(root)) Block(new Issue(IssueLevel.Error, "ypcUnsaved", "{0} has unsaved changes. Save it first", Path.GetFileName(root.AssetPath)));
 
@@ -132,6 +130,11 @@ namespace YanK.PhysicsConverter
             issue.Objects.AddRange(objects);
             Block(issue);
         }
+
+        // Others have an object in them as well, but it is made by their importer, so it can't be saved with changes.
+        private static bool IsPrefabFile(SourceRoot root) => root.AssetPath.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase);
+
+        private static string FolderOf(SessionDraft session) => session.Roots.Select(r => r.OutputFolder).FirstOrDefault(f => !string.IsNullOrEmpty(f));
 
         private string FreePath(string path)
         {
@@ -637,6 +640,36 @@ namespace YanK.PhysicsConverter
             if (reference.NewId != 0) return reference.AsGameObject;
             var t = TransformOf(reference.Existing);
             return t ? ObjectRef.To(t.gameObject) : ObjectRef.Null;
+        }
+
+        // ── Names of copies ──
+
+        /// <summary>
+        /// After everything else, when it is known which items are converted. A copy is named after the physics it gets, or after
+        /// the constraints when it gets only those.
+        /// </summary>
+        private void NameCopies(SessionDraft session)
+        {
+            if (!session.Plan.Copies) return;
+            var converted = session.Converted;
+            // Nothing is made then, but the name is still there to be shown.
+            if (converted.Count == 0) converted = session.Drafts;
+            SystemId NamedAfter(List<Draft> drafts) => drafts.Exists(d => d.Item.Target == Request.PhysicsTarget) ? Request.PhysicsTarget.Value : drafts[0].Item.Target;
+
+            if (session.Plan.IsAsset)
+            {
+                var root = session.Roots[0];
+                string folder = FolderOf(session);
+                if (folder != null && IsPrefabFile(root))
+                    session.Plan.OutputPath = FreePath(folder.TrimEnd('/') + "/" + Copier.NameOf(Path.GetFileNameWithoutExtension(root.AssetPath), NamedAfter(converted)));
+                return;
+            }
+            foreach (var root in session.Plan.Roots)
+            {
+                // One that is only written to by others is named after all of them.
+                var own = converted.FindAll(d => d.Root == root);
+                session.Plan.CopyNames.Add(root, Copier.NameOf(root.Root.name, NamedAfter(own.Count > 0 ? own : converted)));
+            }
         }
 
         /// <summary>Its loader only leaves the components it knows on an avatar, and turns Unity's constraints into its own.</summary>
