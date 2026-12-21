@@ -187,7 +187,8 @@ namespace YanK.MaterialConverter
                 return inAlpha;
             }
 
-            bool Has(string property) => to.Has(property);
+            /// <summary>Render states and switches are numbers: a property of that name of another type is something else (VRChat Toon's _ColorMask is a texture).</summary>
+            bool Has(string property) => to.Property(property)?.IsNumber == true;
 
             ScalarInput PartIn(Part part, int channel)
             {
@@ -401,7 +402,7 @@ namespace YanK.MaterialConverter
                 if (Has("_AlphaClip")) t.SetFloat("_AlphaClip", clips ? 1f : 0f);
                 if (Has("_Surface")) t.SetFloat("_Surface", Blends ? 1f : 0f);
                 if (Has("_Blend")) t.SetFloat("_Blend", mode == SurfaceMode.Additive || mode == SurfaceMode.SoftAdditive ? 2f : mode == SurfaceMode.Multiply || mode == SurfaceMode.Multiply2x ? 3f : mode == SurfaceMode.PremultipliedTexture ? 1f : 0f);
-                if (Has("_Mode") && to.Property("_Mode").IsNumber) t.SetFloat("_Mode", Blends ? (UnityWriter.Fades(m) ? 2f : 3f) : clips ? 1f : 0f);
+                if (Has("_Mode")) t.SetFloat("_Mode", Blends ? (UnityWriter.Fades(m) ? 2f : 3f) : clips ? 1f : 0f);
                 if (blendProps)
                 {
                     var src = Blends ? s.srcColor : BlendMode.One; var dst = Blends ? s.dstColor : BlendMode.Zero;
@@ -442,6 +443,7 @@ namespace YanK.MaterialConverter
                 w.LostIf(s.backFace != null && s.cull != CullMode.Back, ModelField.SurfaceBackFace);
                 w.LostIf(s.depthPrepass, ModelField.SurfaceTransparent, nameof(SurfaceBlock.depthPrepass));
                 w.LostIf(s.offsetFactor != 0f || s.offsetUnits != 0f, ModelField.None, nameof(SurfaceBlock.offsetUnits));
+                w.LoseCasterBias();
 
                 int standard = StandardQueue(Blends ? SurfaceMode.Transparent : mode);
                 t.SetQueue(standard == to.queue && s.queueOffset == 0 ? -1 : standard + s.queueOffset);
@@ -468,6 +470,15 @@ namespace YanK.MaterialConverter
                 to.ApplyDrawers(x);
                 x.Material.globalIlluminationFlags = EmissionFlags(emitted, ActivePipeline.Current == PipelineMask.Urp);
                 Validate(x.Material);
+                NotWritten(x);
+            }
+
+            /// <summary>What the access left out because the shader has no such property of that type was not written, whatever the line said.</summary>
+            void NotWritten(IMaterialAccess x)
+            {
+                if (!(x is LiveMaterialAccess a) || a.Undeclared.Count == 0) return;
+                foreach (var entry in res.report)
+                    if (entry.kind == ReportKind.Field && entry.property != null && entry.grade != Grade.Dropped && a.Undeclared.Contains(entry.property)) { entry.grade = Grade.Dropped; entry.code = "notInTarget"; }
             }
         }
     }

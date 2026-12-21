@@ -203,12 +203,21 @@ namespace YanK.MaterialConverter
 
         // ── Writing ──
 
+        /// <summary>The family's row: Simple Lit for a plain highlight, Complex Lit for a clear coat. A shader that was chosen stays the one chosen; what it can't show is in the report.</summary>
         public override Shader PickShader(MaterialModel model, WriteOptions options, out string variant)
         {
+            if (options.variant != null)
+            {
+                variant = options.variant;
+                return Variant(variant)?.Load();
+            }
             bool plainLight = model.pbr == null && (model.blinnPhong != null || model.lighting.model == LightingModel.Lambert);
-            variant = options.variant ?? (plainLight ? SimpleLit : Lit);
-            if (variant == Lit && model.pbr?.clearCoat != null) variant = ComplexLit;
-            return Variant(variant).Load();
+            variant = plainLight ? SimpleLit : model.pbr?.clearCoat != null ? ComplexLit : Lit;
+            // URP before 12 has no Complex Lit.
+            var shader = Variant(variant).Load();
+            if (shader != null || variant != ComplexLit) return shader;
+            variant = Lit;
+            return Variant(Lit).Load();
         }
 
         public override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)

@@ -29,7 +29,7 @@ namespace YanK.MaterialConverter
         sealed class AskRow
         {
             public MapField Field;
-            public VisualElement Root, Pic, Channels;
+            public VisualElement Root, Pic, Channels, More;           // More: White Is Rough and Not Sure, on a line of their own when the window is narrow
             public DropdownField Choice;
             public readonly VisualElement[] Channel = new VisualElement[4];
             public Toggle Rough;
@@ -108,7 +108,9 @@ namespace YanK.MaterialConverter
                 row.Rough.AddToClassList("ymc-map__rough");
             }
             row.Sure = YanKUI.Text(T("ymcNotSure"), "ymc-map__sure");
-            row.Root = YanKUI.Box("ymc-map", YanKUI.Text(T(s_fieldKeys[(int)field]), "ymc-map__label"), row.Pic, row.Choice, row.Channels, row.Rough, row.Sure);
+            row.More = YanKUI.Box("ymc-map__more", row.Rough, row.Sure);
+            // Lines of their own, not wrapped: a wrapping row inside the scroll view kept the height of a line too many.
+            row.Root = YanKUI.Box("ymc-map", YanKUI.Text(T(s_fieldKeys[(int)field]), "ymc-map__label"), YanKUI.Box("ymc-map__line", row.Pic, row.Choice, row.Channels), row.More);
             return row;
         }
 
@@ -335,6 +337,7 @@ namespace YanK.MaterialConverter
             }
             row.Sure.text = page.Unsure[(int)field] ? T("ymcNotSure") : string.Empty;
             row.Sure.EnableInClassList("ymc-map__sure--none", !page.Unsure[(int)field]);
+            row.More.EnableInClassList("ymc-map__more--none", (row.Rough == null || property == null) && !page.Unsure[(int)field]);
         }
 
         void PickTexture(AskRow row, int index)

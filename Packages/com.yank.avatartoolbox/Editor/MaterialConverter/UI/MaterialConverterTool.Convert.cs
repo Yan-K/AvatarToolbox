@@ -233,7 +233,9 @@ namespace YanK.MaterialConverter
                 var material = entry.Found.Load();
                 if (material == null) return true;
                 _job.Entries.Add(entry);
-                _job.Items.Add(new ConversionItem(material));
+                var item = new ConversionItem(material);
+                item.objectScale = NonToonScale.FromUsers(entry.Found.Users, out item.objectScaleMixed);
+                _job.Items.Add(item);
                 return true;
             }
             if (_job.Items.Count == 0) return false;

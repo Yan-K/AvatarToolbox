@@ -39,7 +39,8 @@ namespace YanK.MaterialConverter
         static ScalarInput[] Constant(ColorValue c) => new[] { ScalarInput.Const(c.r), ScalarInput.Const(c.g), ScalarInput.Const(c.b) };
 
         /// <summary>Puts what the source says about highlights and reflections into one workflow. May change the base color with it: in the Specular workflow it is darkened by the specular color, in the other one by how metallic it is.</summary>
-        public Shine Shines(bool specular, BasePlan plan)
+        /// <param name="hdrp">The target has specular anti-aliasing and anisotropy (HDRP Lit) and says itself what becomes of them.</param>
+        public Shine Shines(bool specular, BasePlan plan, bool hdrp = false)
         {
             var s = new Shine { specular = specular };
             var pbr = model.pbr;
@@ -70,7 +71,7 @@ namespace YanK.MaterialConverter
                 if (specular) ToSpecular(s, plan, pbr.reflectance);
                 else if (IsUnusual(pbr.reflectance)) Near(ModelField.PbrReflectance, nameof(PbrBlock.reflectance), null, "reflectanceFixed");
             }
-            LoseShine(pbr, false);
+            LoseShine(pbr, false, hdrp);
             return s;
         }
 
@@ -127,12 +128,13 @@ namespace YanK.MaterialConverter
         }
 
         /// <param name="coat">The clear coat as well; a writer that has one says so itself.</param>
-        void LoseShine(PbrBlock pbr, bool coat)
+        /// <param name="hdrp">Not specular anti-aliasing and anisotropy; the writer says so itself.</param>
+        void LoseShine(PbrBlock pbr, bool coat, bool hdrp = false)
         {
             LostIf(!pbr.tint.Equals(ColorValue.White) || pbr.tintMap != null, ModelField.PbrHighlight, nameof(PbrBlock.tint));
             LostIf(pbr.normalStrength != 1f, ModelField.PbrHighlight, nameof(PbrBlock.normalStrength));
-            LostIf(pbr.specularAA, ModelField.PbrHighlight, nameof(PbrBlock.specularAA));
-            LostIf(pbr.anisotropy != 0f, ModelField.PbrAnisotropy);
+            LostIf(!hdrp && pbr.specularAA, ModelField.PbrHighlight, nameof(PbrBlock.specularAA));
+            LostIf(!hdrp && pbr.anisotropy != 0f, ModelField.PbrAnisotropy);
             LostIf(pbr.sheen != null, ModelField.PbrSheen);
             LostIf(pbr.subsurface != null, ModelField.PbrSubsurface);
             LostIf(pbr.cubemap != null, ModelField.PbrCubemap);
@@ -269,7 +271,8 @@ namespace YanK.MaterialConverter
         // ── Normals, detail, height, occlusion ──
 
         /// <param name="hasScale">False = the shader takes the texture as it is.</param>
-        public void Normal(bool hasScale)
+        /// <param name="slot">The names of the texture and its strength.</param>
+        public void Normal(bool hasScale, string slot = "_BumpMap", string scaleName = "_BumpScale")
         {
             var first = model.normal?.first; var map = Live(first?.map);
             if (map == null) return;
@@ -280,18 +283,18 @@ namespace YanK.MaterialConverter
             if (fit == Fit.OtherUv) { Lost(ModelField.NormalMap, code: "uvSet"); return; }
             if (!OnUv0(mask)) { Near(ModelField.NormalMap, nameof(NormalLayer.mask), null, "uvSet"); mask = null; }
             bool inside = mask != null || !hasScale && scale != 1f;  // the strength has to go into the texture
-            if (fit == Fit.Direct) target.SetTexture("_BumpMap", map);
-            if (hasScale) { target.SetFloat("_BumpScale", scale); Kept(ModelField.NormalMap, nameof(NormalLayer.scale), "_BumpScale"); }
-            if (fit == Fit.Direct && !inside) Kept(ModelField.NormalMap, nameof(NormalLayer.map), "_BumpMap");
-            else if (!_options.CanBake(BakeKinds.Normal)) Off(BakeKinds.Normal, ModelField.NormalMap, nameof(NormalLayer.map), fit == Fit.Direct ? "_BumpMap" : null, grade: fit == Fit.Direct ? Grade.Approx : Grade.Dropped);
+            if (fit == Fit.Direct) target.SetTexture(slot, map);
+            if (hasScale) { target.SetFloat(scaleName, scale); Kept(ModelField.NormalMap, nameof(NormalLayer.scale), scaleName); }
+            if (fit == Fit.Direct && !inside) Kept(ModelField.NormalMap, nameof(NormalLayer.map), slot);
+            else if (!_options.CanBake(BakeKinds.Normal)) Off(BakeKinds.Normal, ModelField.NormalMap, nameof(NormalLayer.map), fit == Fit.Direct ? slot : null, grade: fit == Fit.Direct ? Grade.Approx : Grade.Dropped);
             else
             {
                 var block = new NormalBlock { first = new NormalLayer { map = map, scale = inside ? scale : 1f, mask = mask }, srpScale = model.normal.srpScale };
-                Bake(BakeJobs.Normal(block, uv, _uvMatrix), "_BumpMap", BakeKinds.Normal, ModelField.NormalMap, ColorWriteMask.All, (t, h) =>
+                Bake(BakeJobs.Normal(block, uv, _uvMatrix), slot, BakeKinds.Normal, ModelField.NormalMap, ColorWriteMask.All, (t, h) =>
                 {
                     if (h.Error != null) return;
-                    t.SetBaked("_BumpMap", Baked(h));
-                    if (inside && hasScale) t.SetFloat("_BumpScale", 1f);
+                    t.SetBaked(slot, Baked(h));
+                    if (inside && hasScale) t.SetFloat(scaleName, 1f);
                 });
             }
         }

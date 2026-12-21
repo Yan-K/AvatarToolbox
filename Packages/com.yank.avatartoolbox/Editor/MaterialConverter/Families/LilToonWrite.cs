@@ -346,6 +346,8 @@ namespace YanK.MaterialConverter
             t.SetFloat("_ZTest", (float)s.zTest);
             t.SetFloat("_OffsetFactor", s.offsetFactor); t.SetFloat("_OffsetUnits", s.offsetUnits);
             t.SetFloat("_ColorMask", (float)s.colorMask);
+            // Metres away from the light, like the model; lilToon's is the same from every view and does not move the received shadow.
+            if (s.casterBias != 0f) { t.SetFloat("_lilShadowCasterBias", s.casterBias); Near(F.None, nameof(SurfaceBlock.casterBias), "_lilShadowCasterBias", "shadowBiasView"); }
             if (s.stencil != null) { Stencil("_Stencil", s.stencil); if (shape.twoPass && !shape.fur) Stencil("_PreStencil", s.stencil); Kept(F.SurfaceStencil, nameof(SurfaceBlock.stencil), "_StencilRef"); }
             else if (shape.fakeShadow) Stencil("_Stencil", new StencilBlock());
             LostIf(!s.fog, F.None, nameof(SurfaceBlock.fog));

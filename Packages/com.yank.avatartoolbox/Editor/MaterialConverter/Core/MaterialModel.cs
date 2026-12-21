@@ -134,6 +134,7 @@ namespace YanK.MaterialConverter
         public TextureWrapMode wrapV = TextureWrapMode.Repeat;
         public FilterMode filter = FilterMode.Bilinear;
         public int slice = -1;                               // index of the slice when texture is a texture array; −1 = normal texture
+        public bool normalAG;                                // role = Normal: x in A and y in G, also when it is not imported as a normal map (HDRP's detail map); false = unpacked like a normal map
 
         public bool IsMissing => texture == null && !string.IsNullOrEmpty(missingGuid);
         public TexInput Clone() { var c = (TexInput)MemberwiseClone(); c.transform = transform.Clone(); return c; }
@@ -222,6 +223,8 @@ namespace YanK.MaterialConverter
         public bool locked;                   // was locked by optimizing (Poiyomi)
         public bool gammaProject;             // the source project is Gamma: results can only be Approx
         public bool isFace;                   // the source clearly marks it as a face (NiloToon, PotaToon); default false, do not guess from the name
+        public float objectScale = 1f;        // scale of the objects that use it (NonToonScale.FromUsers); 1 = none or not known
+        public bool objectScaleMixed;         // those objects differ in scale, or one is stretched
         public List<string> animatedProperties = new List<string>();  // names of properties that are marked as animated or driven by an animation; warn before baking them into a texture
     }
 
@@ -255,6 +258,7 @@ namespace YanK.MaterialConverter
         public StencilBlock stencil;                               // null = does not use stencil
         public bool fog = true;                                    // takes fog
         public bool castShadow = true;                             // casts shadows (the pass switch on the material)
+        public float casterBias;                                   // the shadow pass moves the surface this far away from the light, in metres; 0 = casts at the surface
         public bool instancing;                                    // Material.enableInstancing
         public bool doubleSidedGI;                                 // Material.doubleSidedGI
         public BackFaceBlock backFace;                             // another color on back faces; null = back looks the same as front
@@ -911,7 +915,7 @@ namespace YanK.MaterialConverter
 
         /// <summary>When tex is null, returns a TexIn with nothing but the fallback.</summary>
         public static TexIn Tex(TexInput tex, UvTransform mainUv, Color fallback, bool clip = false) =>
-            tex == null ? new TexIn { Fallback = fallback } : new TexIn { Tex = tex.texture, Uv = UvMatrix(tex, mainUv), Clip = clip, Fallback = fallback, WrapU = tex.wrapU, WrapV = tex.wrapV, Filter = tex.filter, Slice = tex.slice };
+            tex == null ? new TexIn { Fallback = fallback } : new TexIn { Tex = tex.texture, Uv = UvMatrix(tex, mainUv), Clip = clip, Fallback = fallback, WrapU = tex.wrapU, WrapV = tex.wrapV, Filter = tex.filter, Slice = tex.slice, NormalAG = tex.normalAG };
 
         /// <summary>ScalarInput → one output channel. Returns null when one step cannot do it and it has to be baked in two (q12 B08): not Weighted, times has a texture, or it is clamped at 1 before times is multiplied in.</summary>
         public static ChannelJob Channel(ScalarInput v, UvTransform mainUv)

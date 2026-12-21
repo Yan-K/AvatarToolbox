@@ -6,10 +6,10 @@ using static YanK.MaterialConverter.ModelField;
 
 namespace YanK.MaterialConverter
 {
-    /// <summary>Shaders without light: the Built-in ones, URP's and UniUnlit. Only as sources: the old Unlit shaders of VRM 0.x and the old particle shaders.</summary>
+    /// <summary>Shaders without light: the Built-in ones, URP's, HDRP's and UniUnlit. Only as sources: the old Unlit shaders of VRM 0.x and the old particle shaders.</summary>
     internal sealed class UnityUnlit : UnityFamily
     {
-        const string Textured = "texture", Plain = "color", Transparent = "transparent", Cutout = "cutout", Urp = "urp", UniUnlit = "uniunlit", Vrm = "vrm.", Particle = "particle.";
+        const string Textured = "texture", Plain = "color", Transparent = "transparent", Cutout = "cutout", Urp = "urp", Hdrp = "hdrp", UniUnlit = "uniunlit", Vrm = "vrm.", Particle = "particle.";
 
         public override string Id => "unlit";
         public override string DisplayName => "Unlit";
@@ -20,6 +20,7 @@ namespace YanK.MaterialConverter
             // One entry for the four: which of them it is follows from the model.
             BuiltIn(Textured, 10752, "Unlit/Texture", "Unlit"), BuiltIn(Plain, 10755, "Unlit/Color"), BuiltIn(Transparent, 10750, "Unlit/Transparent"), BuiltIn(Cutout, 10751, "Unlit/Transparent Cutout"),
             new VariantInfo { id = Urp, displayName = "URP Unlit", isMain = true, shaderGuid = "650dd9526735d5b46b79224bc6e94025", shaderName = "Universal Render Pipeline/Unlit", compatKey = "unlit.urp", pipelines = PipelineMask.Urp },
+            new VariantInfo { id = Hdrp, displayName = "HDRP Unlit", isMain = true, shaderGuid = "c4edd00ff2db5b24391a4fcb1762e459", shaderName = "HDRP/Unlit", compatKey = "unlit.hdrp", pipelines = PipelineMask.Hdrp },
             new VariantInfo { id = UniUnlit, displayName = "UniUnlit", shaderGuid = "8c17b56f4bf084c47872edcb95237e4a", shaderName = "UniGLTF/UniUnlit", compatKey = "unlit.uniunlit", pipelines = PipelineMask.BuiltIn | PipelineMask.Urp },
             Source("lightmapped", BuiltInGuid, 10708, "Mobile/Unlit (Supports Lightmap)"),
             Source(Vrm + "texture", "1a70c9898704e1a4691843883f5101af", 0, "VRM/UnlitTexture"), Source(Vrm + "cutout", "4c9ce97af40038f45811fc4b0975a483", 0, "VRM/UnlitCutout"),
@@ -32,7 +33,7 @@ namespace YanK.MaterialConverter
             Source(Particle + "mobile.multiply", BuiltInGuid, 10723, "Mobile/Particles/Multiply")
         };
 
-        // The row stands for these and URP Unlit: which one follows from the material and the pipeline.
+        // The row stands for these, URP Unlit and HDRP Unlit: which one follows from the material and the pipeline.
         static VariantInfo BuiltIn(string id, long fileId, string shader, string menu = null) => new VariantInfo { id = id, displayName = menu, shaderGuid = BuiltInGuid, shaderFileId = fileId, shaderName = shader, compatKey = "unlit." + id, group = "builtin", isMain = true };
         static VariantInfo Source(string id, string guid, long fileId, string shader) => new VariantInfo { id = id, shaderGuid = guid, shaderFileId = fileId, shaderName = shader, canWrite = false };
 
@@ -42,11 +43,13 @@ namespace YanK.MaterialConverter
         static readonly TargetCaps s_builtInCaps = Can(0, new[] { MainUvTiling, SurfaceCutout, SurfaceTransparent, SurfaceQueue, BaseMap, LightingUnlit, VrcFallback }, new ModelField[0], With(s_baked, BaseColor, SurfacePremultipliedTexture));
         static readonly TargetCaps s_uniUnlitCaps = Can(0, new[] { MainUvTiling, SurfaceCutout, SurfaceTransparent, SurfaceCull, SurfaceQueue, BaseMap, BaseColor, BaseVertexColor, LightingUnlit, VrcFallback }, new ModelField[0], With(s_baked, SurfacePremultipliedTexture));
         static readonly TargetCaps s_urpCaps = Can(0, new[] { MainUvTiling, SurfaceCutout, SurfaceTransparent, SurfacePremultipliedTexture, SurfaceAdditive, SurfaceMultiply, SurfaceCull, SurfaceQueue, BaseMap, BaseColor, LightingUnlit }, new ModelField[0], s_baked);
+        static readonly TargetCaps s_hdrpCaps = Can(1, new[] { MainUvTiling, SurfaceCutout, SurfaceTransparent, SurfacePremultipliedTexture, SurfaceAdditive, SurfaceCull, BaseMap, BaseColor, LightingUnlit, ModelField.Emission, EmissionOwnUv },
+            new[] { SurfaceQueue }, new[] { DetailAlbedo, BaseAdjust, AlphaMask, ModelField.Layers, LayerBlend, LayerDecal, EmissionMask });
 
         static ModelField[] With(ModelField[] list, params ModelField[] more) { var all = new List<ModelField>(list); all.AddRange(more); return all.ToArray(); }
 
-        public override bool AfterSave(MaterialModel model, string variant, Material saved) => variant == Urp && UnityUrp.AfterSave(model, saved);
-        public override TargetCaps Caps(string variant) => variant == Urp ? s_urpCaps : variant == UniUnlit ? s_uniUnlitCaps : Variant(variant)?.canWrite == false ? new TargetCaps() : s_builtInCaps;
+        public override bool AfterSave(MaterialModel model, string variant, Material saved) => variant == Urp ? UnityUrp.AfterSave(model, saved) : variant == Hdrp && HdrpSurface.AfterSave(model, saved);
+        public override TargetCaps Caps(string variant) => variant == Urp ? s_urpCaps : variant == Hdrp ? s_hdrpCaps : variant == UniUnlit ? s_uniUnlitCaps : Variant(variant)?.canWrite == false ? new TargetCaps() : s_builtInCaps;
 
         // ── Reading ──
 
@@ -55,6 +58,7 @@ namespace YanK.MaterialConverter
             var r = new UnityReader(source, result); var m = r.model; string variant = detected.variant ?? "";
             m.lighting.model = LightingModel.Unlit; m.lighting.unlit = 1f;
             if (variant == Urp) { r.Base("_BaseMap", "_BaseColor"); UrpSurface.Read(r, false); return; }
+            if (variant == Hdrp) { ReadHdrp(r); return; }
             if (variant.StartsWith(Particle)) { ReadParticle(r, variant.Substring(Particle.Length)); return; }
             r.Base(source.Has("_MainTex") ? "_MainTex" : null, source.Has("_Color") ? "_Color" : null);
             if (variant == UniUnlit) { ReadUniUnlit(r); return; }
@@ -63,6 +67,16 @@ namespace YanK.MaterialConverter
             SetMode(r, clips ? SurfaceMode.Cutout : blends ? SurfaceMode.Transparent : SurfaceMode.Opaque, blends ? BlendMode.SrcAlpha : BlendMode.One, blends ? BlendMode.OneMinusSrcAlpha : BlendMode.Zero);
             if (zWrite) m.surface.zWrite = true;
             if (clips) r.Cutoff();
+        }
+
+        /// <summary>color = map · color; alpha = lerp(min, max, map.a) · color.a; emission = its own texture with its own ST · color.</summary>
+        static void ReadHdrp(UnityReader r)
+        {
+            r.Base("_UnlitColorMap", "_UnlitColor");
+            HdrpSurface.ReadRemap(r, "", false);
+            HdrpSurface.Read(r, false);
+            HdrpSurface.ReadEmission(r, false, UvSource.Uv0);
+            r.ExpectKeyword("_ALPHATEST_ON", r.model.surface.cutoff != null, "_AlphaCutoffEnable");
         }
 
         static void SetMode(UnityReader r, SurfaceMode mode, BlendMode src, BlendMode dst)
@@ -116,8 +130,9 @@ namespace YanK.MaterialConverter
 
         public override Shader PickShader(MaterialModel model, WriteOptions options, out string variant)
         {
-            variant = options.variant ?? (ActivePipeline.Current == PipelineMask.Urp ? Urp : Textured);
-            if (variant != Urp && variant != UniUnlit)
+            var now = ActivePipeline.Current;
+            variant = options.variant ?? (now == PipelineMask.Urp ? Urp : now == PipelineMask.Hdrp ? Hdrp : Textured);
+            if (variant != Urp && variant != Hdrp && variant != UniUnlit)
             {
                 var mode = UnityWriter.ModeOf(model);
                 // Only without a texture, and with nothing that will be put into one, the color is all there is.
@@ -132,13 +147,17 @@ namespace YanK.MaterialConverter
         public override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)
         {
             // The others only have plain transparency, where alpha is better than none.
-            if (variant == Urp) Blending.Settle(model);
+            bool hdrp = variant == Hdrp;
+            if (variant == Urp || hdrp) Blending.Settle(model);
             var from = UnityWriter.ModeOf(model);
-            var mode = variant == Urp || from == SurfaceMode.Opaque || from == SurfaceMode.Cutout ? from : SurfaceMode.Transparent;
+            var mode = variant == Urp || from == SurfaceMode.Opaque || from == SurfaceMode.Cutout ? from : hdrp ? HdrpSurface.ModeIn(from) : SurfaceMode.Transparent;
+            var remap = hdrp ? HdrpSurface.TakeRemap(model, false) : null;
             var w = new UnityWriter(model, target, mode, options, result);
-            var plan = w.PlanBase(true, true, variant != Urp && from == SurfaceMode.PremultipliedTexture);
+            // HDRP Unlit has a slot of its own for emission.
+            var plan = w.PlanBase(true, !hdrp, variant != Urp && !hdrp && from == SurfaceMode.PremultipliedTexture);
             w.LoseRest(false);
-            if (variant == Urp) WriteUrp(w, plan, result);
+            if (hdrp) WriteHdrp(w, plan, remap, result);
+            else if (variant == Urp) WriteUrp(w, plan, result);
             else if (variant == UniUnlit) WriteUniUnlit(w, plan, result);
             else WriteBuiltIn(w, plan, variant, result);
         }
@@ -165,6 +184,42 @@ namespace YanK.MaterialConverter
                 Validate(t.Material);
                 UrpSurface.Insist(w.model, t.Material);
             };
+        }
+
+        static void WriteHdrp(UnityWriter w, BasePlan plan, Vector2? remap, WriteResult result)
+        {
+            w.WriteBase(plan, "_UnlitColorMap", "_UnlitColor");
+            if (remap is Vector2 range)
+            {
+                w.target.SetFloat("_AlphaRemapMin", range.x);
+                w.target.SetFloat("_AlphaRemapMax", range.y);
+                w.Kept(AlphaMask, nameof(AlphaBlock.scale), "_AlphaRemapMax");
+            }
+            HdrpSurface.Write(w, false);
+            w.WriteHdrpEmission(false);
+            LoseVertexColor(w);
+            w.LostIf(w.model.extra.vrcFallback != null, VrcFallback);
+            result.finish = t =>
+            {
+                HdrpSurface.Derive(t, w.model, false);
+                t.Material.globalIlluminationFlags = EmissionFlags(w.emitted, false);
+                HdrpSurface.Validate(t.Material);
+                HdrpSurface.Insist(w.model, t.Material);
+            };
+        }
+
+        /// <summary>A copy of an HDRP Unlit material is validated once more, as HDRP itself does with a new file.</summary>
+        public override bool WriteNative(NativeBag native, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)
+        {
+            if (!base.WriteNative(native, target, variant, options, result)) return false;
+            if (variant != Hdrp) return true;
+            int queue = native.renderQueue;
+            result.finish = t =>
+            {
+                HdrpSurface.Validate(t.Material);
+                if (queue >= 0) t.SetQueue(queue);
+            };
+            return true;
         }
 
         /// <summary>Everything about these but the cutoff is fixed in the shader.</summary>

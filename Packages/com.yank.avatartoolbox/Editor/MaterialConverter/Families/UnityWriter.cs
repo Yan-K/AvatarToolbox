@@ -68,6 +68,8 @@ namespace YanK.MaterialConverter
         public ReportEntry Near(ModelField field, string member, string property, string code, int index = -1) => Add(Grade.Approx, field, member, property, code, index);
         public ReportEntry Lost(ModelField field, string member = null, int index = -1, string code = "notInTarget") => Add(Grade.Dropped, field, member, null, code, index);
         public void LostIf(bool on, ModelField field, string member = null, int index = -1) { if (on) Lost(field, member, index); }
+        /// <summary>The shadow is cast away from the light (SurfaceBlock.casterBias); these targets cast at the surface.</summary>
+        public void LoseCasterBias() { if (model.surface.casterBias != 0f) Add(Grade.Dropped, ModelField.None, nameof(SurfaceBlock.casterBias), null, "unsupported", -1, "shadowBias"); }
         public void Warn(string code, string property) => _result.report.Add(new ReportEntry { kind = ReportKind.Warning, code = code, property = property });
 
         /// <summary>The user does not want textures of this kind.</summary>
@@ -303,6 +305,7 @@ namespace YanK.MaterialConverter
             LostIf(s.offsetFactor != 0f || s.offsetUnits != 0f, ModelField.None, nameof(SurfaceBlock.offsetUnits));
             LostIf(s.colorMask != ColorWriteMask.All, ModelField.None, nameof(SurfaceBlock.colorMask));
             LostIf(!s.fog, ModelField.None, nameof(SurfaceBlock.fog));
+            LoseCasterBias();
         }
 
         /// <summary>A kind of blending the target does not have becomes plain transparency.</summary>

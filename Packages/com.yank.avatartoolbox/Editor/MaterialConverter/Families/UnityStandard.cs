@@ -206,10 +206,12 @@ namespace YanK.MaterialConverter
 
         // ── Writing ──
 
+        /// <summary>The family's row stands for the workflow the source has. A shader that was chosen stays the one chosen; the other workflow is converted (Approximate where it is).</summary>
         public override Shader PickShader(MaterialModel model, WriteOptions options, out string variant)
         {
-            // The plain entry stands for the workflow the source has.
-            variant = options.variant == Specular || options.variant == Autodesk ? options.variant : UnityWriter.NeedsSpecular(model) ? Specular : Metallic;
+            // The legacy shaders are only read.
+            var chosen = options.variant != null ? Variant(options.variant) : null;
+            variant = chosen != null && chosen.canWrite ? options.variant : UnityWriter.NeedsSpecular(model) ? Specular : Metallic;
             return Variant(variant).Load();
         }
 

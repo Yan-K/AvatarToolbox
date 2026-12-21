@@ -188,20 +188,35 @@ namespace YanK.MaterialConverter
         {
             string source = IsOwn(model) ? LilShape.ContainerOf(model.source.variant) : "", asked = options.variant != null ? LilShape.ContainerOf(options.variant) : source;
             var brand = LilVariants.Of(asked);
-            if (brand == null || brand.containers.Length == 1) return asked;
+            // The line of a product with several kinds of shaders stands for all of them; any other of its kinds was chosen as it is.
+            if (brand == null || brand.containers.Length == 1 || options.variant != null && asked.TrimEnd('/') != brand.containers[0]) return asked;
             if (LilVariants.Of(source) == brand) return source;
             return (model.native?.familyData as LilExtras)?.SsrtContainer is string other ? other + "/" : asked;
         }
 
+        /// <summary>A shader of one kind, chosen in All Shaders (cutout, outline, fur…): that one and no other. Plain shaders stand for their line in the list, which picks the kind by the material (ui.md §5).</summary>
+        static bool IsExact(WriteOptions options) => options.variant != null && !LilShape.Of(options.variant).IsPlain;
+
         public override Shader PickShader(MaterialModel model, WriteOptions options, out string variant)
         {
+            if (IsExact(options))
+            {
+                var exact = Variant(options.variant)?.Load();
+                variant = exact != null ? options.variant : null;
+                return exact;
+            }
             string container = ContainerFor(model, options);
             var shape = Wanted(model, options, out bool same);
             var ids = new List<string>();
             if (same && container == LilShape.ContainerOf(model.source.variant)) ids.Add(model.source.variant);
             ids.Add(container + shape.File);
-            // Not every variant has all the shaders. Where nothing in it comes close, like for a gem, lilToon's own keeps more of the material than another kind of shader.
-            if (container.Length > 0) { ids.AddRange(shape.Simpler().Select(file => container + file)); ids.Add(shape.File); }
+            if (container.Length > 0)
+            {
+                ids.AddRange(shape.Simpler().Select(file => container + file));
+                // A variant that was chosen is never left: its closest shader. Otherwise, where nothing in it comes close, like for a gem, lilToon's own keeps more of the material than another kind of shader.
+                if (options.variant != null) { ids.AddRange(shape.Within().Select(file => container + file)); ids.Add(options.variant); }
+                else ids.Add(shape.File);
+            }
             foreach (string id in ids)
             {
                 var shader = Variant(id)?.Load();
@@ -213,12 +228,12 @@ namespace YanK.MaterialConverter
             return null;
         }
 
-        /// <summary>Says so when it is not the shader that was asked for.</summary>
-        static void ReportShader(string container, LilShape wanted, string variant, WriteResult result)
+        /// <summary>Says so when it is not the shader that was asked for, or the one chosen is made for another kind of material.</summary>
+        static void ReportShader(string container, LilShape wanted, string variant, WriteResult result, bool exact = false)
         {
             if (container.Length > 0 && LilShape.ContainerOf(variant).Length == 0)
                 result.report.Add(new ReportEntry { kind = ReportKind.Warning, code = "variantNoShader", args = new[] { LilVariants.Of(container)?.name ?? container.TrimEnd('/') } });
-            else if (wanted != null && LilShape.Of(variant).File != wanted.File) result.report.Add(new ReportEntry { grade = Grade.Approx, code = "variantClosest" });
+            else if (wanted != null && LilShape.Of(variant).File != wanted.File) result.report.Add(new ReportEntry { grade = Grade.Approx, code = exact ? "shaderAsChosen" : "variantClosest" });
         }
 
         /// <summary>Before anything else is written. The source's values come on top.</summary>
@@ -253,7 +268,7 @@ namespace YanK.MaterialConverter
             var brand = LilVariants.Of(container) ?? (container.Length > 0 && extras?.container == container ? extras.brand : null);
             Begin(target, variant, brand, options, result);
             LilExtras.Write(model, extras, target, container, brand, shape, options, result, () => new LilWriter(model, target, shape, options, result).Write());
-            ReportShader(ContainerFor(model, options), Wanted(model, options, out _), variant, result);
+            ReportShader(ContainerFor(model, options), Wanted(model, options, out _), variant, result, IsExact(options));
             End(result, false, brand, shape);
         }
 
@@ -280,7 +295,7 @@ namespace YanK.MaterialConverter
             foreach (string keyword in s_multiKeywords) if (native.keywords.Contains(keyword)) target.SetKeyword(keyword, false);
             if (moves) extras?.Arrive(native, target, container, brand, shape, result);
             var from = extras?.file == null ? null : LilShape.Of(extras.file);
-            ReportShader(options.variant != null ? LilShape.ContainerOf(options.variant) : container, from == null || from.multi ? null : from, variant, result);
+            ReportShader(options.variant != null ? LilShape.ContainerOf(options.variant) : container, from == null || from.multi ? null : from, variant, result, IsExact(options));
             End(result, extras?.brand != null && extras.brand.Owns("_AlphaMask_UVMode"), brand, shape);
             return true;
         }
@@ -443,6 +458,16 @@ namespace YanK.MaterialConverter
             if (s.onePass || s.twoPass) { s.onePass = s.twoPass = false; yield return s.File; }
             if (s.overlay) { s.overlay = false; yield return s.File; }
             if (s.blur) { s.blur = false; yield return s.File; }
+        }
+
+        /// <summary>After <see cref="Simpler"/>, for a variant that must not be left: without what only lilToon's own shaders have (fur, gem, refraction), then without the outline, then not Lite.</summary>
+        public IEnumerable<string> Within()
+        {
+            var s = new LilShape { lite = lite, body = body, outline = outline && HasOutlineStates };
+            yield return s.File;
+            if (s.outline) { s.outline = false; yield return s.File; }
+            if (s.body != LilBody.Opaque) { s.body = LilBody.Opaque; yield return s.File; }
+            if (s.lite) { s.lite = false; yield return s.File; }
         }
 
         public string File

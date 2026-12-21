@@ -610,10 +610,14 @@ namespace YanK.MaterialConverter
             var mask = Live(o.mask);
             float width = o.width * (mask != null && mask.IsConstant ? mask.Constant : 1f);
             LostIf(mask != null && !mask.IsConstant, ModelField.OutlineMask);
+            // NonToon divides by the scale of the object what others multiply by it, or leave as it is.
+            var (scale, mixed) = NonToonScale.Of(m);
+            float k = o.space == OutlineSpace.Object ? scale * scale : scale;
             // As wide as it would be two meters away with a view of 60 degrees.
             if (o.space == OutlineSpace.Screen) { width *= 4f * Mathf.Tan(30f * Mathf.Deg2Rad); Near(ModelField.OutlineScreen, nameof(OutlineBlock.width), "_OutlineWidth", "outlineScreen"); }
+            else if (mixed) Near(ModelField.Outline, nameof(OutlineBlock.width), "_OutlineWidth", "objectScales");
             else Kept(ModelField.Outline, nameof(OutlineBlock.width), "_OutlineWidth");
-            t.SetFloat("_OutlineWidth", width * 100f);
+            t.SetFloat("_OutlineWidth", width * k * 100f);
             if (o.nearFade > 0f && o.space != OutlineSpace.Screen) Near(ModelField.Outline, nameof(OutlineBlock.nearFade), "_OutlineWidth", "outlineNear");
 
             // It always multiplies the main color, so that has to come out of the color first.
@@ -632,7 +636,7 @@ namespace YanK.MaterialConverter
             LostIf(o.vertexWidth != VertexChannel.None, ModelField.OutlineVertexColor, nameof(OutlineBlock.vertexWidth));
 
             // One of another shader needs a millimeter, or it shows through where the surface is nearly flat to the view.
-            bool own = o.space == OutlineSpace.World && o.albedoTint >= 1f && o.lit >= 1f;
+            bool own = m.source.familyId == NonToon.FamilyId && o.albedoTint >= 1f && o.lit >= 1f;
             t.SetFloat("_OutlineZOffset", o.depthOffset != 0f || own ? o.depthOffset : 0.001f);
             if (o.depthOffset != 0f) Kept(ModelField.OutlineDepthOffset, nameof(OutlineBlock.depthOffset), "_OutlineZOffset");
         }
@@ -678,9 +682,21 @@ namespace YanK.MaterialConverter
             LostIf(m.udim != null, ModelField.Udim);
             LostIf(m.extra.lightVolumes == true, ModelField.None, nameof(ExtraBlock.lightVolumes));
             LostIf(m.extra.ltcgi == true, ModelField.None, nameof(ExtraBlock.ltcgi));
+            ShadowBias();
             if (string.IsNullOrEmpty(m.extra.vrcFallback)) return;
             t.SetTag("VRCFallback", m.extra.vrcFallback);
             Kept(ModelField.VrcFallback, nameof(ExtraBlock.vrcFallback), null);
+        }
+
+        /// <summary>NonToon's Shadow Bias (NonToonReader.ShadowBias): from NonToon it comes as it was; from anything else that casts away from the light it is converted, otherwise it stays at NonToon's default.</summary>
+        void ShadowBias()
+        {
+            float bias = m.surface.casterBias;
+            var value = m.source.familyId == NonToon.FamilyId ? m.native?.props.Find(p => p.name == "_NTShadowBias") : null;
+            if (value != null) { t.SetFloat("_NTShadowBias", value.value.x); if (bias != 0f) Kept(ModelField.None, nameof(SurfaceBlock.casterBias), "_NTShadowBias"); return; }
+            if (bias == 0f) return;
+            t.SetFloat("_NTShadowBias", bias / ShadowBiasMetres);
+            Near(ModelField.None, nameof(SurfaceBlock.casterBias), "_NTShadowBias", "shadowBiasView");
         }
     }
 }

@@ -21,6 +21,7 @@ namespace YanK.MaterialConverter.Bake
         public TextureWrapMode WrapU = TextureWrapMode.Repeat, WrapV = TextureWrapMode.Repeat;   // the sampler the shader really uses, not always this texture's own settings
         public FilterMode Filter = FilterMode.Bilinear;
         public int Slice = -1;                                     // index of the slice when Tex is a texture array; −1 = normal texture
+        public bool NormalAG;                                      // read as a normal: x in A and y in G, also when it is not imported as a normal map (HDRP's detail map)
         public UvSource Set = UvSource.Uv0;                        // all textures of one job have to be on the same UV set, whichever that is
         public BakeJob Job;                                        // instead of Tex: the result of another job, computed first and only in memory, pixel for pixel. Of that job only Steps counts
     }

@@ -39,6 +39,8 @@ namespace YanK.MaterialConverter
         public bool native;                                        // copied property by property (WriteNative)
         public readonly List<(BakeRequest request, BakeHandle handle)> bakes = new List<(BakeRequest, BakeHandle)>();
         public ConversionReport report;
+        public float objectScale = 1f;                             // of the objects that use it (NonToonScale.FromUsers); copied into SourceInfo
+        public bool objectScaleMixed;
 
         internal LiveMaterialAccess target;
         internal MaterialAccess access;
@@ -282,7 +284,9 @@ namespace YanK.MaterialConverter
                 parentMaterialGuid = source.ParentGuid,
                 broken = source.Broken,
                 locked = found.originalShader != null,
-                gammaProject = PropertyEncoding.IsGammaProject
+                gammaProject = PropertyEncoding.IsGammaProject,
+                objectScale = item.objectScale,
+                objectScaleMixed = item.objectScaleMixed
             };
         }
 

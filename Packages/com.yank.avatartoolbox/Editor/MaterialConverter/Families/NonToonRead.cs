@@ -39,7 +39,18 @@ namespace YanK.MaterialConverter
             Backlight();
             DistanceFade();
             if (_fur) Fur(); else Outline();
+            ShadowBias();
             Modules();
+        }
+
+        /// <summary>The shadow pass moves every point this far away from the light (half of it in URP, less when the camera looks toward the light): the object hardly shadows itself, nor what lies close behind it.
+        /// Most other shaders cast at the surface, so new shadows can fall on it (HANDOFF task 6). Default .1.</summary>
+        void ShadowBias()
+        {
+            float bias = _source.GetFloat("_NTShadowBias", 0.1f);
+            if (!_source.Has("_NTShadowBias") || bias == 0f || !_source.PassEnabled("ShadowCaster")) return;
+            Note(ModelField.None, nameof(SurfaceBlock.casterBias), "_NTShadowBias");
+            m.surface.casterBias = bias * ShadowBiasMetres;
         }
 
         // ── Values ──
@@ -425,11 +436,13 @@ namespace YanK.MaterialConverter
         {
             float width = _source.GetFloat("_OutlineWidth", 0.1f);
             if (width == 0f) return;
-            Note(ModelField.Outline, nameof(OutlineBlock.width), "_OutlineWidth");
+            // On the screen the width is divided by the scale of the object (NonToonScale). In object space it is right on the objects that use it now.
+            var (scale, mixed) = NonToonScale.Of(m);
+            Note(ModelField.Outline, nameof(OutlineBlock.width), "_OutlineWidth", code: mixed ? "objectScales" : null);
             Note(ModelField.OutlineAlbedoTint, nameof(OutlineBlock.color), "_OutlineColor");
             m.outline = new OutlineBlock
             {
-                width = width * 0.01f, space = OutlineSpace.World, color = _source.GetColor("_OutlineColor", ColorValue.White, out _), albedoTint = 1f,
+                width = width * 0.01f / Mathf.Max(scale * scale, 1e-8f), space = OutlineSpace.Object, color = _source.GetColor("_OutlineColor", ColorValue.White, out _), albedoTint = 1f,
                 depthOffset = Number("_OutlineZOffset", 0f, ModelField.OutlineDepthOffset, nameof(OutlineBlock.depthOffset)), vertexNormal = _source.GetInt("_OutlineFromVertexColor", 0) != 0
             };
             if (m.outline.vertexNormal) Note(ModelField.OutlineVertexColor, nameof(OutlineBlock.vertexNormal), "_OutlineFromVertexColor");

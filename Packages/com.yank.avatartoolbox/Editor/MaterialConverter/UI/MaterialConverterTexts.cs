@@ -384,6 +384,14 @@ namespace YanK.MaterialConverter
             ["ymcCode_ownSettings"] = "{0} settings only {1} has",
             ["ymcCode_sameName"] = "{0} settings went over under their own names",
             ["ymcCode_surfaceFixed"] = "This shader has no setting for transparency: only the render queue was set.",
+            ["ymcCode_objectScales"] = "The objects that use it differ in scale; the width fits the middle one",
+            ["ymcCode_shaderAsChosen"] = "The chosen shader is made for another kind of material",
+            ["ymcCode_hdrpExposure"] = "HDRP's exposure dimmed this emission; here it is as bright as its color",
+            ["ymcCode_hdrpMainLayer"] = "Only the first layer of the layered material is read",
+            ["ymcCode_alwaysReceives"] = "This shader always receives shadows; turn off Receive Shadows on the renderer to keep the look",
+            ["ymcCode_outlineNoScale"] = "The width no longer follows the object's scale",
+            ["ymcCode_mtoonOutlineFeature"] = "URP draws this outline only when the renderer has the MToon Outline Render Feature",
+            ["ymcCode_shadowBiasView"] = "The shadow moves away from the light by the same distance from every view",
 
             // ── Why a texture could not be created ──
             ["ymcBake_live"] = "{0} changes while it is used, so it can't be copied",
@@ -544,6 +552,13 @@ namespace YanK.MaterialConverter
             ["ymcFeature_packedTextures"] = "NTC textures",
             ["ymcFeature_fresnelMask"] = "View-angle fade mask",
             ["ymcFeature_variantOwn"] = "Settings of this shader",
+            ["ymcFeature_shadowBias"] = "Shadow Bias (shadows cast away from the light)",
+            ["ymcFeature_objectSpaceNormal"] = "Object-space normal map",
+            ["ymcFeature_iridescence"] = "Iridescence",
+            ["ymcFeature_detailSmoothness"] = "Detail smoothness",
+            ["ymcFeature_specularNoConservation"] = "Specular color without energy conservation",
+            ["ymcFeature_heightVertex"] = "Height that moves vertices",
+            ["ymcFeature_debugMode"] = "Debug view",
 
             // ── What a report line is about: ymcField_ and the name of a ModelField ──
             ["ymcField_MainUvTiling"] = "Main Tiling",

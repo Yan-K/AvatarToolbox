@@ -161,6 +161,7 @@ namespace YanK.MaterialConverter.Bake
                 if (t.Job != null) { b.Append(" ("); Write(b, t.Job, outUv, imported); b.Append(')'); return; }
                 if (t.Tex == null) { b.Append(" ="); V(t.Fallback); return; }
                 b.Append(' ').Append(Of(t.Tex, imported)).Append(' ').Append(t.WrapU).Append(t.WrapV).Append(t.Filter == FilterMode.Point ? "Point" : "").Append(t.Slice); F(t.Clip);
+                if (t.NormalAG) b.Append(" AG");
                 M(UvMath.Relative(t.Uv, outUv, out var uv) ? uv : t.Uv);
             }
             foreach (var step in job.Steps)

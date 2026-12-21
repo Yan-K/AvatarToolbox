@@ -226,7 +226,9 @@ namespace YanK.MaterialConverter.Bake
             if (t.Tex == null) return new Input { texture = Plain(normal ? NoNormal : t.Fallback), uv = Matrix4x4.identity };
             var source = _sources.Get(t, normal, _keepsAlpha);
             UsedImported |= source.imported;
-            return new Input { texture = source.texture, uv = UvMath.Relative(t.Uv, _outUv, out var uv) ? uv : t.Uv, decode = source.decode, flipG = source.flipG, lod = source.lod, lacks = source.lacks };
+            // Imported as a normal map it is unpacked to the same x and y either way.
+            var decode = normal && t.NormalAG && source.decode == NormalDecode.RxA_G ? NormalDecode.AG : source.decode;
+            return new Input { texture = source.texture, uv = UvMath.Relative(t.Uv, _outUv, out var uv) ? uv : t.Uv, decode = decode, flipG = source.flipG, lod = source.lod, lacks = source.lacks };
         }
 
         Texture Plain(Color color)

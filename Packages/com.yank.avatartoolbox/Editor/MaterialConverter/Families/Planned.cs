@@ -19,61 +19,6 @@ namespace YanK.MaterialConverter
         public static bool Starts(string name, string prefix) => name.StartsWith(prefix, StringComparison.Ordinal);
     }
 
-    internal sealed class HdrpFamily : PlannedFamily
-    {
-        public override string Id => "hdrp";
-        public override string DisplayName => "HDRP";
-        public override FamilyGroup Group => FamilyGroup.General;
-        public override int Order => 3;
-        const PipelineMask H = PipelineMask.Hdrp;
-
-        static readonly VariantInfo[] s_variants =
-        {
-            PlannedTable.V("lit", "Lit", "6e4ae4064600d784cac1e41a9e6f2e59", "HDRP/Lit", H, "hdrp.lit", main: true),
-            PlannedTable.V("littessellation", "Lit Tessellation", "756bac9090102564582875f4c7e30202", "HDRP/LitTessellation", H, "hdrp.lit"),
-            PlannedTable.V("layeredlit", null, "81d02e8644315b742b154842a3a2f98c", "HDRP/LayeredLit", H, "hdrp.layeredlit", write: false),
-            PlannedTable.V("layeredlittessellation", null, "eab0538d9d5746246806a9611c04ac4d", "HDRP/LayeredLitTessellation", H, "hdrp.layeredlit", write: false),
-            PlannedTable.V("unlit", null, "c4edd00ff2db5b24391a4fcb1762e459", "HDRP/Unlit", H, "hdrp.unlit", write: false),
-            PlannedTable.V("decal", null, "1d64af84bdc970c4fae0c1e06dd95b73", "HDRP/Decal", H, null, write: false),
-            PlannedTable.V("axf", null, "6510c57cccce5674092bdc0dd1ae98c1", "HDRP/AxF", H, null, write: false),
-            PlannedTable.V("terrainlit", null, "eb607f5e8fc16e140b732f33d26c8c31", "HDRP/TerrainLit", H, null, write: false),
-            PlannedTable.V("eye", null, "bcebc9ce27c38914ab465c3189313b56", null, H, null, write: false),
-            PlannedTable.V("hair", null, "384d88ff5b296a44b89f1fb2d4442c01", null, H, null, write: false),
-            PlannedTable.V("water", null, "3fda5e465882bec4d8e64161b681806c", null, H, null, write: false)
-        };
-
-        public override IReadOnlyList<VariantInfo> Variants() => s_variants;
-    }
-
-    internal sealed class MToonFamily : PlannedFamily
-    {
-        public override string Id => "mtoon";
-        public override string DisplayName => "MToon";
-        public override FamilyGroup Group => FamilyGroup.Toon;
-        public override int Order => 50;
-
-        static readonly VariantInfo[] s_variants =
-        {
-            PlannedTable.V("1.0", "MToon 1.0", "e0edbf68d81d1f340ae8b110086b7063", "VRM10/MToon10", PipelineMask.BuiltIn, "mtoon1", group: "1.0", main: true),
-            PlannedTable.V("1.0 URP", "MToon 1.0", "0781c64b7f2a1604ea6aa7e252080372", "VRM10/Universal Render Pipeline/MToon10", PipelineMask.Urp, "mtoon1", group: "1.0", main: true),
-            PlannedTable.V("0.x", "MToon 0.x", "1a97144e4ad27a04aafd70f7b915cedb", "VRM/MToon", PipelineMask.BuiltIn, "mtoon0"),
-            PlannedTable.V("soulflame 0.x", null, "c1f3a1091c958cd6939763f2e7187652", "Hidden/SoulFlame/UniVRM/VRM/MToon", PipelineMask.BuiltIn, "mtoon0", write: false),
-            PlannedTable.V("soulflame 1.0", null, "9a0b232793bcb1018b8e1925fc9f1085", "Hidden/SoulFlame/UniVRM/VRM10/MToon10", PipelineMask.BuiltIn, "mtoon1", write: false),
-            PlannedTable.V("soulflame 1.0 URP", null, "b27b01898be60bc13f98651c5f542d03", "Hidden/SoulFlame/UniVRM/VRM10/Universal Render Pipeline/MToon10", PipelineMask.Urp, "mtoon1", write: false)
-        };
-
-        public override IReadOnlyList<VariantInfo> Variants() => s_variants;
-        public override IReadOnlyList<string> Marks => new[] { "_ShadingToonyFactor", "_ShadeToony" };
-
-        public override VariantInfo Recognize(string shader, Func<string, string> mark)
-        {
-            bool one = mark("_ShadingToonyFactor") != null;
-            if (!one && mark("_ShadeToony") == null) return null;
-            bool urp = shader.IndexOf("Universal Render Pipeline", StringComparison.Ordinal) >= 0;
-            return new VariantInfo { displayName = shader, compatKey = one ? "mtoon1" : "mtoon0", pipelines = urp ? PipelineMask.Urp : PipelineMask.BuiltIn };
-        }
-    }
-
     internal sealed class VrcToonStandardFamily : PlannedFamily
     {
         public override string Id => "vrc.toonstandard";

@@ -300,6 +300,25 @@ namespace YanK.MaterialConverter
             }
         }
 
+        /// <summary>Material rows on screen that can have a small picture, and how many have it. WindowShots waits for them.</summary>
+        internal (int shown, int loaded) Thumbs
+        {
+            get
+            {
+                int shown = 0, loaded = 0;
+                if (_page != Page.Convert || _root?.panel == null) return (0, 0);
+                foreach (var view in _views)
+                {
+                    if (view.panel == null || view.Index < 0 || view.Index >= _rows.Count || _rows[view.Index].Kind != RowKind.Material) continue;
+                    var entry = _rows[view.Index].Entry;
+                    if (entry.Found.Broken != BrokenKind.None || entry.ThumbTries > 100) continue;
+                    shown++;
+                    if (entry.Thumb != null) loaded++;
+                }
+                return (shown, loaded);
+            }
+        }
+
         // ── What a row says ──
 
         static bool HasNotes(Entry e) => (e.State == RowState.DoneLook || e.State == RowState.Failed) && e.Lines.Count > 0;

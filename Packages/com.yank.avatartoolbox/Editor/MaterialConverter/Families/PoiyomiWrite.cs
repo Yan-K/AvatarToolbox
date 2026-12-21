@@ -13,10 +13,14 @@ namespace YanK.MaterialConverter
     {
         const string TwoPass = " Two Pass", World = " World";
 
+        /// <summary>A shader of one kind, chosen in All Shaders (World, Grab Pass, Fur…): that one and no other. The plain Toon shaders stand for their line in the list, where the material picks the kind (ui.md §5).</summary>
+        static bool IsExact(WriteOptions options) => options.variant != null && Plain(options.variant) != options.variant;
+
         public override Shader PickShader(MaterialModel model, WriteOptions options, out string variant)
         {
             bool own = model.native != null && model.source.familyId == Name && model.source.variant != null;
-            foreach (string id in own && model.source.variant == FakeShadowId ? new[] { FakeShadowId } : Wanted(model, options, own).Distinct())
+            var ids = IsExact(options) ? new[] { options.variant } : own && model.source.variant == FakeShadowId ? new[] { FakeShadowId } : Wanted(model, options, own).Distinct();
+            foreach (string id in ids)
             {
                 var v = Variant(id);
                 if (v == null || !v.canWrite) continue;
@@ -27,7 +31,7 @@ namespace YanK.MaterialConverter
             return null;
         }
 
-        /// <summary>From what fits best to what is enough.</summary>
+        /// <summary>From what fits best to what is enough. A line that was chosen keeps to its own shaders: fur is a line of its own.</summary>
         IEnumerable<string> Wanted(MaterialModel model, WriteOptions options, bool own)
         {
             string source = own ? Plain(model.source.variant) : null, kind = own ? model.source.variant.Substring(Plain(model.source.variant).Length) : "";
@@ -38,7 +42,7 @@ namespace YanK.MaterialConverter
                 bool world = start.EndsWith(World, StringComparison.Ordinal);
                 if (options.variant == null && kind == World) yield return start + World;
                 if (!world && kind != World && kind != "" && Moves(start + kind)) yield return start + kind;
-                if (!world && model.fur != null) yield return start + " + Lil Fur";
+                if (!world && model.fur != null && options.variant == null) yield return start + " + Lil Fur";
                 // Glass shows what is behind it. Gems do the same in another way, for which there is nothing here.
                 if (!world && model.refraction != null && model.gem == null) yield return start + " Grab Pass";
                 if (!world && kind == " Outline Early") yield return start + kind;
@@ -532,6 +536,7 @@ namespace YanK.MaterialConverter
             if (t.Has("_AlphaSharpenedA2C")) Flag("_AlphaSharpenedA2C", s.alphaToMask);
             Flag("_ZWrite", s.zWrite ?? writes);
             Set("_ZTest", (float)s.zTest); Set("_OffsetFactor", s.offsetFactor); Set("_OffsetUnits", s.offsetUnits); Set("_ColorMask", (float)s.colorMask);
+            if (s.casterBias != 0f) Add(Grade.Dropped, F.None, nameof(SurfaceBlock.casterBias), null, "unsupported", -1, "shadowBias");
             Set("_Cull", (float)s.cull);
             if (s.cull != CullMode.Back) Kept(F.SurfaceCull, nameof(SurfaceBlock.cull), "_Cull");
             Flag("_FlipBackfaceNormals", s.flipBackNormal);

@@ -243,7 +243,8 @@ namespace YanK.MaterialConverter
             s_copy = null; s_copyOf = null;
         }
 
-        /// <summary>Properties that were written but that the shader does not have: another version of it, or a misspelt name. Nothing was stored for them.</summary>
+        /// <summary>Properties that were written but that the shader does not have, or has as another type (VRChat Toon's _ColorMask is a texture): another version of it, a misspelt name, a name used for something else.
+        /// Nothing was stored for them; a write never throws for that.</summary>
         public readonly HashSet<string> Undeclared = new HashSet<string>();
 
         protected override Shader LiveShader => Material.shader;
@@ -317,13 +318,13 @@ namespace YanK.MaterialConverter
         {
             if (type == ShaderPropertyType.Int) Material.SetInteger(property, Mathf.RoundToInt(stored));
             else if (type == ShaderPropertyType.Float || type == ShaderPropertyType.Range) Material.SetFloat(property, stored);
-            else throw new ArgumentException($"{property} is a {type}, not a number.");
+            else Undeclared.Add(property);
         }
 
         void StoreVector(string property, ShaderPropertyType type, Vector4 stored)
         {
-            if (type != ShaderPropertyType.Color && type != ShaderPropertyType.Vector) throw new ArgumentException($"{property} is a {type}, not a colour or vector.");
-            Material.SetVector(property, stored);
+            if (type == ShaderPropertyType.Color || type == ShaderPropertyType.Vector) Material.SetVector(property, stored);
+            else Undeclared.Add(property);
         }
 
         public override void SetFloat(string property, float linear, ValueEncoding encoding = ValueEncoding.Auto)
@@ -349,7 +350,7 @@ namespace YanK.MaterialConverter
         public override void SetBaked(string property, Texture texture)
         {
             if (!(Target(property, out _) is ShaderPropertyType type)) return;
-            if (type != ShaderPropertyType.Texture) throw new ArgumentException($"{property} is a {type}, not a texture.");
+            if (type != ShaderPropertyType.Texture) { Undeclared.Add(property); return; }
             Material.SetTexture(property, texture);
         }
 

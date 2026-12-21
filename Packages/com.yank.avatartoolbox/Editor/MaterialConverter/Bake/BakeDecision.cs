@@ -158,7 +158,7 @@ namespace YanK.MaterialConverter.Bake
                     return Enumerable.Range(0, 4).Select(i => i == 3 && (s.IgnoreTexAlpha || job.Kind == OutKind.Color)
                         ? new ChannelJob { Weights = Vector4.zero, Const = job.Kind == OutKind.Color ? 1f : s.Color.w }
                         : new ChannelJob { Src = s.Src, Weights = One(i), Scale = s.Color[i] }).ToArray();
-                case NormalStep s when s.A != null && s.Blend == NormalBlend.FirstOnly && !s.FlipGA && !s.HdrpDetailLayout:
+                case NormalStep s when s.A != null && s.Blend == NormalBlend.FirstOnly && !s.FlipGA && !s.HdrpDetailLayout && !s.A.NormalAG:
                     return Enumerable.Range(0, 4).Select(i => new ChannelJob { Src = s.A, Weights = One(i), Scale = s.ScaleA }).ToArray();
                 default: return null;
             }

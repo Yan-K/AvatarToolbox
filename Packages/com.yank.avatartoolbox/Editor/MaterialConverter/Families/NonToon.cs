@@ -9,7 +9,7 @@ namespace YanK.MaterialConverter
     /// <summary>NonToon by lilxyzw, 0.3.0, and its fur shader. One shader does opaque, cutout and transparent; the outline is always there and only its width hides it.</summary>
     internal sealed class NonToon : ShaderFamily
     {
-        public const string Plain = "nontoon", Fur = "nontoonfur";
+        public const string FamilyId = "nontoon", Plain = "nontoon", Fur = "nontoonfur";
         /// <summary>4×4 Bayer matrix that comes with NonToon. Any texture in the slot switches from clipping to dithering.</summary>
         public const string DitherPattern = "ca63d6526dd0e384cb73ad4140614dfd", FurNoise = "f624dd241e3c8b64194efa9380e19c3c";
 
@@ -22,7 +22,7 @@ namespace YanK.MaterialConverter
             new VariantInfo { id = Fur, shaderGuid = "ecae2da2bee224d439be859858777d00", shaderName = "NonToonFur", compatKey = "nontoon.fur", pipelines = PipelineMask.BuiltIn | PipelineMask.Urp, minUrpMajor = 17 }
         };
 
-        public override string Id => "nontoon";
+        public override string Id => FamilyId;
         public override string DisplayName => "NonToon";
         public override FamilyGroup Group => FamilyGroup.Toon;
         public override int Order => 20;
@@ -30,6 +30,9 @@ namespace YanK.MaterialConverter
 
         /// <summary>Modules can be switched off in the project settings of Shader Core; the shader then does not have their properties.</summary>
         public static string Of(string module, string property) => Prefix + module + "_" + property;
+
+        /// <summary>Metres the shadow caster moves for 1 of _NTShadowBias: URP halves it (sc_common.hlsl).</summary>
+        public static float ShadowBiasMetres => ActivePipeline.Current == PipelineMask.Urp ? 0.5f : 1f;
 
         /// <summary>The standard queue of a mode; the inspector sets the same.</summary>
         public static int StandardQueue(SurfaceMode mode, bool fur) =>
@@ -50,9 +53,16 @@ namespace YanK.MaterialConverter
 
         public override void Read(IMaterialAccess source, DetectResult detected, ReadResult result) => new NonToonReader(source, result, detected.variant == Fur).Read();
 
+        /// <summary>The family's row: fur where the material has fur. A shader that was chosen stays the one chosen.</summary>
         public override Shader PickShader(MaterialModel model, WriteOptions options, out string variant)
         {
-            var fur = model.fur != null || options.variant == Fur ? Variant(Fur).Load() : null;
+            if (options.variant != null)
+            {
+                var chosen = Variant(options.variant)?.Load();
+                variant = chosen != null ? options.variant : null;
+                return chosen;
+            }
+            var fur = model.fur != null ? Variant(Fur).Load() : null;
             variant = fur != null ? Fur : Plain;
             return fur != null ? fur : Variant(Plain).Load();
         }
@@ -74,6 +84,39 @@ namespace YanK.MaterialConverter
             // Its render states are fixed, and it has no outline.
             foreach (var f in new[] { SurfaceCutout, SurfaceTransparent, SurfacePremultipliedTexture, SurfaceAdditive, SurfaceMultiply, SurfaceCull, SurfaceDither, AlphaMask, ModelField.Outline, OutlineMap, OutlineAlbedoTint, OutlineScreen, OutlineVertexColor, OutlineDepthOffset }) caps.fields.Remove(f);
             return caps;
+        }
+    }
+
+    /// <summary>NonToon pushes its outline along a normal that is not normalized (sc_common.hlsl): on the screen its width is divided by the scale of the object, where that of other shaders is multiplied.
+    /// Measured by the lead on spheres scaled .4, 1 and 2 (HANDOFF task 6).</summary>
+    internal static class NonToonScale
+    {
+        /// <summary>The scale of the objects that use the material, and whether they differ.</summary>
+        internal static readonly Func<MaterialModel, (float scale, bool mixed)> FromSource = m => (m.source.objectScale, m.source.objectScaleMixed);
+        /// <summary>Tests put a fake one here, and FromSource back.</summary>
+        internal static Func<MaterialModel, (float scale, bool mixed)> Of = FromSource;
+
+        /// <summary>For the conversion item: of the renderers among the users, the middle one. A SkinnedMeshRenderer counts as 1, and so do all but MeshRenderer.
+        /// mixed = they differ by more than 1 %, or one is stretched (its width then depends on the direction). 1 when no renderer uses it.</summary>
+        public static float FromUsers(IEnumerable<MaterialUser> users, out bool mixed)
+        {
+            mixed = false;
+            var scales = new List<float>();
+            foreach (var user in users)
+            {
+                if (!(user.owner is Renderer renderer) || renderer == null) continue;
+                if (!(renderer is MeshRenderer)) { scales.Add(1f); continue; }
+                var s = renderer.transform.lossyScale;
+                float x = Mathf.Abs(s.x), y = Mathf.Abs(s.y), z = Mathf.Abs(s.z), low = Mathf.Min(x, Mathf.Min(y, z)), high = Mathf.Max(x, Mathf.Max(y, z));
+                if (!(low > 0f)) continue;
+                mixed |= high > low * 1.01f;
+                scales.Add(Mathf.Pow(x * y * z, 1f / 3f));
+            }
+            if (scales.Count == 0) return 1f;
+            scales.Sort();
+            float middle = scales[(scales.Count - 1) / 2];
+            mixed |= scales.Any(v => Mathf.Abs(v - middle) > middle * 0.01f);
+            return middle;
         }
     }
 

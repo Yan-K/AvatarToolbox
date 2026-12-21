@@ -530,6 +530,13 @@
     -unity-font-style: bold;
 }
 
+/* Square: the dotted wedge right of "Copy" in a narrow window (shots 8-320, 8-narrow) runs from the middle of the joint to the middle of the top and the bottom edge,
+   the diagonals of the quarters into which UITK cuts a background whose corners are rounded (3 px outside, 0 at the joint). At a width between two pixels they leave hairline gaps.
+   Without rounding the background is one plain rectangle. */
+.yk-segment--wide.ymc-mode > .yk-button {
+    border-radius: 0;
+}
+
 .ymc-says {
     margin: 0;
     padding: 6px 0 3px 0;
@@ -957,6 +964,20 @@
     white-space: nowrap;
 }
 
+.ymc-map__line {
+    flex-direction: row;
+    flex-shrink: 1;
+    align-items: center;
+    min-width: 0;
+}
+
+.ymc-map__more {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 0;
+    align-items: center;
+}
+
 .ymc-map__pic {
     flex-shrink: 0;
     width: 34px;
@@ -1082,12 +1103,26 @@
 }
 
 .ymc-narrow .ymc-map {
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: stretch;
+    min-height: 0;
 }
 
 .ymc-narrow .ymc-map__label {
-    width: 100%;
-    margin-bottom: -6px;
+    width: auto;
+    margin-bottom: 2px;
+}
+
+.ymc-narrow .ymc-map__line {
+    flex-shrink: 0;
+}
+
+.ymc-narrow .ymc-map__more {
+    margin-top: 4px;
+}
+
+.ymc-narrow .yk-check.ymc-map__rough {
+    margin-left: 0;
 }
 
 .ymc-narrow .ymc-map__pic {
@@ -1100,6 +1135,7 @@
 }
 
 .ymc-narrow .ymc-map__channels--off,
-.ymc-narrow .ymc-map__sure--none {
+.ymc-narrow .ymc-map__sure--none,
+.ymc-narrow .ymc-map__more--none {
     display: none;
 }

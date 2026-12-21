@@ -375,8 +375,9 @@ namespace YanK.MaterialConverter
                 var flags = original.hideFlags;
                 EditorUtility.CopySerialized(made, original);
                 if (original.hideFlags != flags) original.hideFlags = flags;
-                // Before the import, or URP takes it for an old file and changes it.
+                // Before the import, or URP or HDRP takes it for an old file and changes it.
                 UnityUrp.StampVersion(original);
+                UnityHdrp.StampVersion(original);
                 MaterialState.Save(original);
                 // Steps from before belong to the old shader.
                 Undo.ClearUndo(original);
