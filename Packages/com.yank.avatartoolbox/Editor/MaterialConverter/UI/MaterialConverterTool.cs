@@ -18,7 +18,7 @@ namespace YanK.MaterialConverter
         const string kSheet = "0c1f0ff885214c7b95438ac757239ebe";
         /// <summary>From here on the targets stand beside the list and Settings has two columns.</summary>
         const float kWide = 600f;
-        static readonly Vector2 s_size = new Vector2(780f, 730f);
+        static readonly Vector2 s_size = new Vector2(780f, 830f);
 
         enum Page { Convert, History, Settings }
 
@@ -163,7 +163,7 @@ namespace YanK.MaterialConverter
 
         VisualElement BuildConvert()
         {
-            _right = YanKUI.Box("ymc-right", BuildTargets(), BuildMode(), BuildGo());
+            _right = YanKUI.Box("ymc-right", BuildTargets(), BuildMode(), BuildAmount(), BuildGo());
             _panes = YanKUI.Box("ymc-panes", BuildList(), _right);
             var page = YanKUI.Box("ymc-convert", _sourcesRow = BuildSources(), _panes);
             page.AddToClassList("yk-page");
@@ -350,7 +350,7 @@ namespace YanK.MaterialConverter
         void RefreshBusy()
         {
             bool busy = IsBusy;
-            foreach (var part in new[] { _sourcesRow, _find, _targetPane, _how }) { part.SetEnabled(!busy); part.EnableInClassList("ymc-dim", busy); }
+            foreach (var part in new[] { _sourcesRow, _find, _targetPane, _how, _amount }) { part.SetEnabled(!busy); part.EnableInClassList("ymc-dim", busy); }
             // Dimmed, but it still scrolls: its boxes are disabled row by row.
             _list.EnableInClassList("ymc-dim", busy);
             _historyPage.SetEnabled(!busy);

@@ -61,7 +61,7 @@ namespace YanK.MaterialConverter
         };
 
         // Listed even on a particle or in a canvas. That a family knows a shader is not enough: the plain ones know particles and decals too.
-        const string kSurface = @"liltoon|^_lil/|lilssao|lilssrt|pcss4lil|^macaron|cucumberworks|\.poiyomi/|poiyomi|nontoon|mtoon|nilotoon_(character|environment)$|^potatoon/(toon|simpletoon|eye|gem|fur)$|toon standard|toon lit|^silent/filamented|^mochie/(standard|uber|glass)|^standard|^universal render pipeline/(lit|complex lit|simple lit|unlit|baked lit)$|^hdrp/(lit|unlit|layeredlit|littessellation)";
+        const string kSurface = @"liltoon|^_lil/|lilssao|lilssrt|pcss4lil|^macaron|cucumberworks|\.poiyomi/|poiyomi|nontoon|mtoon|nilotoon_(character|environment)$|^potatoon/(toon|simpletoon|eye|gem|fur)$|toon standard|toon lit|^silent/filamented|^mochie/(standard|uber|glass)|^standard|^universal render pipeline/(lit|complex lit|simple lit|unlit|baked lit)$|^hdrp/(lit|unlit|layeredlit|littessellation)|^unitychantoonshader|^unity toon shader$|^toon/toon( \(tessellation\))?$|^toon(\(tessellation\))?$|^toon(tessellation)? \(built-in\)$|^universal render pipeline/toon$|^hdrp/toon";
 
         const string kBuiltInGuid = "0000000000000000f000000000000000", kHidden = "Hidden/";
 

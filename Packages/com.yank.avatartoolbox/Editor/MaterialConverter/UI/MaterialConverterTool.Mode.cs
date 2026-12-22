@@ -8,7 +8,7 @@ using static YanK.MaterialConverter.Texts;
 
 namespace YanK.MaterialConverter
 {
-    /// <summary>Copy or Replace with the settings of that mode only, and the big button that becomes the bar while it works.</summary>
+    /// <summary>Copy or Replace with the settings of that mode only, how much goes over, and the big button that becomes the bar while it works.</summary>
     internal sealed partial class MaterialConverterTool
     {
         /// <summary>What replacing the ticked ones means, worked out in the background.</summary>
@@ -17,10 +17,10 @@ namespace YanK.MaterialConverter
             public int inModels, readOnly, variants;
         }
 
-        [NonSerialized] VisualElement _how, _copyRows, _replaceRows, _modelsRow, _readOnlyRow, _goBlock, _busyLine;
+        [NonSerialized] VisualElement _how, _amount, _copyRows, _replaceRows, _modelsRow, _readOnlyRow, _goBlock, _busyLine;
         [NonSerialized] Button _copyButton, _replaceButton, _go, _cancel;
-        [NonSerialized] Label _says, _folderProblem, _variantsLine, _warn, _modelsLabel, _readOnlyLabel;
-        [NonSerialized] DropdownField _saveTo, _models, _readOnly;
+        [NonSerialized] Label _says, _amountSays, _folderProblem, _variantsLine, _warn, _modelsLabel, _readOnlyLabel;
+        [NonSerialized] DropdownField _saveTo, _models, _readOnly, _accuracy;
         [NonSerialized] TextField _ending;
         [NonSerialized] Toggle _assign, _backup;
         [NonSerialized] ProgressLine _progress;
@@ -92,6 +92,14 @@ namespace YanK.MaterialConverter
         }
 
         static bool Same(VisualElement e, float basis) => e.style.flexBasis.keyword == StyleKeyword.Undefined && Mathf.Abs(e.style.flexBasis.value.value - basis) < 0.001f;
+
+        /// <summary>How much of a material goes over, the same for Copy and Replace.</summary>
+        VisualElement BuildAmount()
+        {
+            _accuracy = Choice(new[] { T("ymcAccurate"), T("ymcMapOnly") }, 0, i => { _settings.MapOnly.Value = i == 1; RefreshMode(); });
+            _amountSays = YanKUI.Text(null, "ymc-says");
+            return _amount = YanKUI.Box("ymc-amount", Row(T("ymcMode"), _accuracy), _amountSays);
+        }
 
         VisualElement BuildGo()
         {
@@ -226,6 +234,9 @@ namespace YanK.MaterialConverter
             _says.text = T(replace ? "ymcReplaceSays" : "ymcCopySays");
             YanKUI.Show(_copyRows, !replace);
             YanKUI.Show(_replaceRows, replace);
+            bool mapOnly = _settings.MapOnly.Value;
+            _accuracy.SetValueWithoutNotify(_accuracy.choices[mapOnly ? 1 : 0]);
+            _amountSays.text = T(mapOnly ? "ymcMapOnlySays" : "ymcAccurateSays");
 
             var names = SaveToNames();
             _saveTo.choices = names;

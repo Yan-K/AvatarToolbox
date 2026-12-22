@@ -365,10 +365,11 @@ namespace YanK.MaterialConverter
 
         // ── Properties of tools, not of the look ──
 
-        static readonly HashSet<string> s_internal = new HashSet<string> { "_texcoord", "_texcoord2", "__dirty", "unity_Lightmaps", "unity_LightmapsInd", "unity_ShadowMasks", "_QueueOffset", "_QueueControl", "_lilToonVersion" };
+        static readonly HashSet<string> s_internal = new HashSet<string> { "_texcoord", "_texcoord2", "__dirty", "unity_Lightmaps", "unity_LightmapsInd", "unity_ShadowMasks", "_QueueOffset", "_QueueControl", "_lilToonVersion",
+            "_utsVersion", "_utsVersionX", "_utsVersionY", "_utsVersionZ", "_simpleUI", "_isUnityToonshader", "_ToonMaterialVersion" };
         static readonly Regex s_tools = new Regex("^(_BUILTIN_|_Dummy|shader_|footer_|m_start|m_end|s_start|s_end|g_start|g_end)");
 
-        /// <summary>Never copied by name, never reported as lost: helpers of Shader Graph, Amplify, Thry and lilToon (q11 §3.6).</summary>
+        /// <summary>Never copied by name, never reported as lost: helpers of Shader Graph, Amplify, Thry and lilToon (q11 §3.6), and what the inspectors of UTS note for themselves.</summary>
         public static bool IsInternal(string name) => s_internal.Contains(name) || s_tools.IsMatch(name);
 
         // ── Keywords of the drawers ──

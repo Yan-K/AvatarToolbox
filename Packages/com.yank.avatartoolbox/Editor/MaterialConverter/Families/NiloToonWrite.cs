@@ -212,7 +212,8 @@ namespace YanK.MaterialConverter
             int queue = Mathf.Clamp(NiloToonState.Queue(blends ? SurfaceMode.Transparent : mode) + s.queueOffset, 0, 5000);
             // Not carried over: the target's own standard, which keeps the outline.
             bool zWrite = s.zWrite ?? (!blends || m.outline != null);
-            _outline = m.outline != null;
+            // In Map Only the shader's own outline stays, and the preset has to be one that has it.
+            _outline = m.outline != null || _options.mapOnly;
             int preset = NiloToonState.PresetOf(blends, zWrite, queue, cutoff != null, ref _outline);
             NiloToonState.Write(t, preset);
             if (m.outline != null && !_outline) Lost(F.Outline, null, -1, "niloNoOutline");

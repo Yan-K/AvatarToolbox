@@ -79,6 +79,7 @@ namespace YanK.MaterialConverter
         readonly IConversionOutput _output;
         readonly int _maxTextureSize;
         readonly HashSet<BakeRequest> _solids = new HashSet<BakeRequest>();
+        readonly Dictionary<(Shader, string), HashSet<int>> _states = new Dictionary<(Shader, string), HashSet<int>>();   // of MapOnly
         int _next, _saving;
         bool _cancel, _computed;
         float _textures, _textureShare;
@@ -205,19 +206,25 @@ namespace YanK.MaterialConverter
                 return;
             }
 
+            // Outline and fur are more than textures, and often another shader.
+            if (options.mapOnly) { model.outline = null; model.fur = null; }
             var shader = family.PickShader(model, options, out item.variant);
             if (shader == null) throw new ConversionException("ymcErrorNoShader");
-            item.target = MaterialAccess.Create(shader, item.source.name);
-            item.result = item.target.Material;
+            if (options.mapOnly) MapOnly.Write(item, from, shader, options, _states);
+            else
+            {
+                item.target = MaterialAccess.Create(shader, item.source.name);
+                item.result = item.target.Material;
+                item.write = new WriteResult();
+            }
             // A scene that is opened meanwhile would destroy it (v1 §12.4).
             item.result.hideFlags = HideFlags.HideAndDontSave;
             item.result.enableInstancing = model.surface.instancing;
             item.result.doubleSidedGI = model.surface.doubleSidedGI;
 
-            item.write = new WriteResult();
             item.native = options.KeepsRenderState && model.native != null && family.WriteNative(model.native, item.target, item.variant, options, item.write);
             if (item.native) item.result.globalIlluminationFlags = source.GlobalIllumination;
-            else family.Write(model, item.target, item.variant, options, item.write);
+            else if (!options.mapOnly) family.Write(model, item.target, item.variant, options, item.write);
             Variants(item, from, variant, family, shader);
 
             foreach (var request in item.write.bakes) item.bakes.Add((request, Ask(request.job, request.slot)));
@@ -444,6 +451,8 @@ namespace YanK.MaterialConverter
                 else { entry.grade = Grade.Baked; entry.code = handle.Reused ? "textureReused" : "textureNew"; }
                 written.Add(entry);
             }
+            // Map Only leaves the numbers behind on purpose, and says itself what else did not go over.
+            if (item.options.mapOnly) read.RemoveAll(e => e.kind == ReportKind.Field);
             item.report = ConversionReport.Merge(model.source, read, written, item.native);
         }
 

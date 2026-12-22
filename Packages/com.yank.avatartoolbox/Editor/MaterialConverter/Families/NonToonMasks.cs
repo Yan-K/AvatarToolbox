@@ -79,7 +79,9 @@ namespace YanK.MaterialConverter
 
             if (held.Count == 0) { foreach (var use in _masks) Number(use, use.remap.y); return; }
             foreach (var use in _masks) use.entry = use.HasTexture ? Kept(use.field, "mask", use.Channel, use.index) : null;
-            if (_options.CanBake(BakeKinds.Masks)) { AskForMask(places, Unmask(_white >= 0 ? _white : Array.IndexOf(places, null))); return; }
+            // In Map Only nothing is packed, so what is one texture already goes in as it is.
+            bool asIs = _options.mapOnly && packed && Plain(held[0].raw.tex);
+            if (!asIs && _options.CanBake(BakeKinds.Masks)) { AskForMask(places, Unmask(_white >= 0 ? _white : Array.IndexOf(places, null))); return; }
 
             // Without a new texture one of the originals can still take the slot, with all the masks that are in it.
             var direct = held.Where(h => h.raw != null && h.raw.SingleChannel >= 0 && Plain(h.raw.tex)).GroupBy(h => h.raw.tex.texture).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key;

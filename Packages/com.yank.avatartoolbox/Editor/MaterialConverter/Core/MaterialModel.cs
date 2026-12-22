@@ -262,6 +262,8 @@ namespace YanK.MaterialConverter
         public bool instancing;                                    // Material.enableInstancing
         public bool doubleSidedGI;                                 // Material.doubleSidedGI
         public BackFaceBlock backFace;                             // another color on back faces; null = back looks the same as front
+
+        public SurfaceBlock Clone() => (SurfaceBlock)MemberwiseClone();
     }
 
     /// <summary>col = lerp(col, color, strength), only on back faces.</summary>

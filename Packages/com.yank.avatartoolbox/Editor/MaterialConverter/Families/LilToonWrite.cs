@@ -353,7 +353,13 @@ namespace YanK.MaterialConverter
             else if (shape.fakeShadow) Stencil("_Stencil", new StencilBlock { reference = 51, compare = CompareFunction.Equal });
             LostIf(!s.fog, F.None, nameof(SurfaceBlock.fog));
             LostIf(s.depthPrepass && !shape.twoPass, F.SurfaceTransparent, nameof(SurfaceBlock.depthPrepass));
-            if (shape.twoPass && !shape.fur) { t.SetFloat("_PreCutoff", 0.001f); t.SetFloat("_PreCull", (float)CullMode.Front); }
+            if (shape.twoPass && !shape.fur)
+            {
+                // lilToon and Mochie's glass draw their back faces first; the others (UTS, Poiyomi's EarlyZ, HDRP's prepass) only the depth of the faces they show.
+                bool backFirst = m.source.familyId == LilToonFamily.FamilyId || m.source.familyId == "mochie.standard";
+                t.SetFloat("_PreCutoff", 0.001f); t.SetFloat("_PreCull", (float)(backFirst ? CullMode.Front : s.cull));
+                if (!backFirst) t.SetFloat("_PreColorMask", 0f);
+            }
 
             var back = s.backFace;
             if (back == null || shape.fakeShadow) return;

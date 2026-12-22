@@ -28,7 +28,7 @@ namespace YanK.MaterialConverter
         }
     }
 
-    /// <summary>What the materials become: the 14 rows with their variants, or every shader of the project.</summary>
+    /// <summary>What the materials become: the 16 rows with their variants, or every shader of the project.</summary>
     internal sealed partial class MaterialConverterTool
     {
         const float kTargetRow = 24f;

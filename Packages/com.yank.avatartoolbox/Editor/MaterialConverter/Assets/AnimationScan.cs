@@ -206,7 +206,8 @@ namespace YanK.MaterialConverter
                 if (!declared.Contains(name) && name.EndsWith("_ST", StringComparison.Ordinal)) name = name.Substring(0, name.Length - 3);
                 // The other materials of a renderer get the value as well, and it can be meant for one of those.
                 if (!declared.Contains(name)) continue;
-                bool kept = item.native ? item.result.shader.FindPropertyIndex(name) >= 0 : IsKept(item, name);
+                // In Map Only no number goes over, but what an animation sets is set all the same.
+                bool kept = item.native || item.options?.mapOnly == true ? item.result.shader.FindPropertyIndex(name) >= 0 : IsKept(item, name);
                 if (kept && !renamed) continue;
                 var now = kept ? new List<string> { name } : item.report.rows.Where(r => r.sources.Contains(name)).SelectMany(r => r.targets).Where(t => t != name).Distinct().ToList();
                 broken.Add((hit.clip, now.Count == 0 ? hit.property : hit.property + " → " + string.Join(", ", now)));

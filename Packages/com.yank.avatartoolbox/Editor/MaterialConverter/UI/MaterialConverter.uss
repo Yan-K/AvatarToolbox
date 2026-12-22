@@ -602,6 +602,18 @@
 
 /* ── The button, or the bar while it works ── */
 
+.ymc-amount {
+    flex-shrink: 0;
+    margin-top: 4px;
+    padding: 5px 10px 0 10px;
+    border-top-width: 1px;
+    border-top-color: var(--yk-border);
+}
+
+.ymc-amount > .ymc-says {
+    padding: 3px 0 0 0;
+}
+
 .ymc-go {
     flex-shrink: 0;
     padding: 6px 10px 10px 10px;

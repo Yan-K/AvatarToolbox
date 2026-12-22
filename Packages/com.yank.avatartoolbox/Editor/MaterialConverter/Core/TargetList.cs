@@ -17,7 +17,7 @@ namespace YanK.MaterialConverter
         public bool CanPick => note != TargetNote.NotInstalled;
     }
 
-    /// <summary>One of the 14 families, always listed.</summary>
+    /// <summary>One of the 16 families, always listed.</summary>
     internal sealed class TargetRow : TargetEntry
     {
         public FamilyGroup group;
@@ -33,7 +33,7 @@ namespace YanK.MaterialConverter
     /// <summary>What the user picked, ready to convert to.</summary>
     internal sealed class ConversionTarget
     {
-        public TargetEntry entry;                                  // for a shader of All Shaders that is not one of the 14 rows: the line for the group Other
+        public TargetEntry entry;                                  // for a shader of All Shaders that is not one of the 16 rows: the line for the group Other
         public string id => entry.id;
         public string name => entry.name;
         /// <summary>What copies end with by default, for example _Poiyomi.</summary>
@@ -53,7 +53,7 @@ namespace YanK.MaterialConverter
         public static event Action Changed;
         internal static void RaiseChanged() => Changed?.Invoke();
 
-        /// <summary>Always the 14 rows of ui.md §5, in their order. Cached: can be asked on every repaint.</summary>
+        /// <summary>Always the 16 rows of ui.md §5, in their order. Cached: can be asked on every repaint.</summary>
         public static IReadOnlyList<TargetRow> Rows()
         {
             var now = (ShaderIndex.Version, ActivePipeline.Current);
@@ -112,6 +112,8 @@ namespace YanK.MaterialConverter
             new RowData("potatoon", "PotaToon", FamilyGroup.Toon, "_PotaToon", "potatoon"),
             new RowData("mtoon", "MToon", FamilyGroup.Toon, "_MToon", "mtoon"),
             new RowData("vrc", "VRChat Toon", FamilyGroup.Toon, "_VRChat", "vrc.toonstandard", "vrc.toonlit"),
+            new RowData("uts2", "UnityChanToonShader", FamilyGroup.Toon, "_UTS2", "uts2"),
+            new RowData("uts3", "Unity Toon Shader", FamilyGroup.Toon, "_UTS3", "uts3"),
             new RowData("standard", "Built-in Standard", FamilyGroup.General, "_Standard", "standard"),
             new RowData("urp", "URP Lit", FamilyGroup.General, "_URP", "urp"),
             new RowData("hdrp", "HDRP Lit", FamilyGroup.General, "_HDRP", "hdrp"),

@@ -221,6 +221,7 @@ namespace YanK.MaterialConverter
     internal sealed class WriteOptions
     {
         public string variant;                                     // VariantInfo.id the user chose in the menu; null = none chosen. Only PickShader looks at it, Write uses the one PickShader gives
+        public bool mapOnly;                                       // Mode is Map Only: textures and render state, everything else at the shader's defaults (MapOnly). Write then gets a model without numbers; only a finish that brings some of its own has to look at this
 
         // ── RenderOptions.Apply changes the model for these first, writers do not look at them ──
         public RenderModeChoice renderMode = RenderModeChoice.SameAsSource;
@@ -242,8 +243,8 @@ namespace YanK.MaterialConverter
         public bool Toggle(string key) => toggles.TryGetValue(key, out bool on) && on;
         /// <summary>The same for another variant: a target with several families chooses one for each material.</summary>
         internal WriteOptions With(string chosen) { var o = (WriteOptions)MemberwiseClone(); o.variant = chosen; return o; }
-        /// <summary>All render state is as in the source. When false, the fast path cannot be taken, because it moves everything over as it is.</summary>
-        public bool KeepsRenderState => renderMode == RenderModeChoice.SameAsSource && copy == CopyState.All;
+        /// <summary>All render state is as in the source. When false, the fast path cannot be taken, because it moves everything over as it is; so it is in Map Only.</summary>
+        public bool KeepsRenderState => !mapOnly && renderMode == RenderModeChoice.SameAsSource && copy == CopyState.All;
     }
 
     /// <summary>Applies Render Mode and Copy from Source to the model. Shared by all families, writers and PickShader only look at the model.</summary>
@@ -375,6 +376,9 @@ namespace YanK.MaterialConverter
         /// <summary>target is a new material made with the shader from PickShader, everything is at its default. variant is the one PickShader gave, never null. Must not read model.native (only the generic family does, for properties of the same name).</summary>
         public abstract void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result);
         public abstract TargetCaps Caps(string variant);
+        /// <summary>Map Only: whether this number or color stays as Write left it (true) or goes back to the shader's default (false). Null = as <see cref="MapOnly"/> finds by itself: render state stays, and what a texture made Write change to a switch, a choice, 0 or 1, or from black to a color.
+        /// Only for exceptions, like a strength that is 0 by default and gets something in between.</summary>
+        public virtual bool? KeepsInMapOnly(string property) => null;
         /// <summary>Right after the file was saved, for shaders whose own editor code changes a material at that moment. saved is the asset. Returns true = changed, save it once more.</summary>
         public virtual bool AfterSave(MaterialModel model, string variant, Material saved) => false;
         /// <summary>Once per conversion, after the materials went onto the objects (copies put on them, or the originals replaced), for families that set up the scene.

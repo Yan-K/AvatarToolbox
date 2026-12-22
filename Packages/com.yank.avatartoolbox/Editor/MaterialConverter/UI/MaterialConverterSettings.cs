@@ -53,6 +53,7 @@ namespace YanK.MaterialConverter
         // ── Convert page ──
         public readonly Setting<string> Target = Text("YMC_Target");                 // TargetEntry.id; empty = none was picked yet
         public readonly Setting<bool> Replace = Bool("YMC_Replace", false);
+        public readonly Setting<bool> MapOnly = Bool("YMC_MapOnly", false);          // Mode: Accurate or Map Only
         public readonly Setting<bool> CustomFolder = new Setting<bool>(() => Store.Get("YMC_OutputMode", 0) == 1, on => Store.Set("YMC_OutputMode", on ? 1 : 0));
         public readonly Setting<string> OutputFolder = Text("YMC_OutputFolder");     // the last one, also while the copies go next to the originals
         public readonly Setting<string> NameEnding = Text("YMC_NameEnding");         // empty = the one of the target
@@ -98,6 +99,7 @@ namespace YanK.MaterialConverter
             int mode = RenderMode.Value;
             return new WriteOptions
             {
+                mapOnly = MapOnly.Value,
                 renderMode = Enum.IsDefined(typeof(RenderModeChoice), mode) ? (RenderModeChoice)mode : RenderModeChoice.SameAsSource,
                 copy = On(CopyCull, CopyState.Cull) | On(CopyQueue, CopyState.RenderQueue) | On(CopyStencil, CopyState.Stencil) | On(CopyZWrite, CopyState.ZWrite) | On(CopyBlend, CopyState.Blend),
                 allowBake = CreateTextures.Value,

@@ -59,7 +59,7 @@ namespace YanK.MaterialConverter
             if (_shadeOfMain is ColorValue ratio)
             {
                 target.SetBaked(_shadeTex, target.GetTexture("_MainTex", TexRole.Color, UvBase.Raw, false)?.texture);
-                target.SetColor("_ShadeColor", ratio * target.GetColor("_Color", ColorValue.White, out _), 1f);
+                if (!_options.mapOnly) target.SetColor("_ShadeColor", ratio * target.GetColor("_Color", ColorValue.White, out _), 1f);
             }
             if (_one) MToonState.One(target); else MToonState.Zero(target);
             target.SetPass("ShadowCaster", m.surface.castShadow);

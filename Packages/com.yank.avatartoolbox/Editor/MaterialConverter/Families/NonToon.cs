@@ -70,6 +70,9 @@ namespace YanK.MaterialConverter
         public override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result) =>
             new NonToonWriter(model, target, variant == Fur, options, result).Write();
 
+        /// <summary>The channel of the shared mask that an effect reads; most of them read alpha by default.</summary>
+        public override bool? KeepsInMapOnly(string property) => property.EndsWith("MaskChannel", System.StringComparison.Ordinal) ? true : (bool?)null;
+
         public override TargetCaps Caps(string variant)
         {
             var caps = new TargetCaps { layers = 4, matcaps = 2, rims = 1, emissions = 1, shadeSteps = 3 };

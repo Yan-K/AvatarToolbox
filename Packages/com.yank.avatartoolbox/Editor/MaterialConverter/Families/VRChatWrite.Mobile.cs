@@ -171,7 +171,7 @@ namespace YanK.MaterialConverter
             VRChatShared.Limit(_result, _options);
 
             var w = _base; int queue = Queue;
-            bool aa = m.pbr?.specularAA ?? true;
+            bool aa = _options.mapOnly || (m.pbr?.specularAA ?? true);
             t.SetFloat("_EnableGeometricSpecularAA", aa ? 1f : 0f);
             _result.finish = target =>
             {

@@ -115,7 +115,7 @@ namespace YanK.MaterialConverter
             // ── Copy or Replace ──
             ["ymcCopy"] = "Copy",
             ["ymcReplace"] = "Replace",
-            ["ymcCopySays"] = "Makes new materials. The originals stay.",
+            ["ymcCopySays"] = "Makes new materials.",
             ["ymcReplaceSays"] = "Changes the original materials.",
             ["ymcSaveTo"] = "Save to",
             ["ymcNextToOriginal"] = "Next to Original",
@@ -131,6 +131,11 @@ namespace YanK.MaterialConverter
             ["ymcVariantsToo"] = "{0} material variants change too",
             ["ymcVariantsTooOne"] = "{0} material variant changes too",
             ["ymcBackup"] = "Keep a Backup in History",
+            ["ymcMode"] = "Mode",
+            ["ymcAccurate"] = "Accurate",
+            ["ymcMapOnly"] = "Map Only",
+            ["ymcAccurateSays"] = "Close to the original look.",
+            ["ymcMapOnlySays"] = "Map texture only.",
 
             // ── The button, the progress, the end ──
             ["ymcConvertCount"] = "Convert {0} Materials",
@@ -383,6 +388,8 @@ namespace YanK.MaterialConverter
             ["ymcCode_variantUnknown"] = "{0} is a variant nobody knows. Please check the look.",
             ["ymcCode_ownSettings"] = "{0} settings only {1} has",
             ["ymcCode_sameName"] = "{0} settings went over under their own names",
+            ["ymcCode_mapNoSlot"] = "No slot in the new shader fits: {0}",
+            ["ymcCode_mapUnused"] = "Switched off in the original, or not supported: {0}",
             ["ymcCode_surfaceFixed"] = "This shader has no setting for transparency: only the render queue was set.",
             ["ymcCode_objectScales"] = "The objects that use it differ in scale; the width fits the middle one",
             ["ymcCode_shaderAsChosen"] = "The chosen shader is made for another kind of material",
@@ -426,6 +433,8 @@ namespace YanK.MaterialConverter
             ["ymcCode_ltcgiMissing"] = "LTCGI is not in this project, so it stays off",
             ["ymcCode_pulseWave"] = "Triangle and saw pulses become a sine",
             ["ymcCode_outlineHidden"] = "This shader draws no outline on Fade and Transparent",
+            ["ymcCode_utsPipelineKeyword"] = "URP or HDRP is installed: opening this material in the Inspector switches its Built-in keyword off and turns it magenta",
+            ["ymcCode_utsAmbient"] = "Set to 1 so that ambient light reaches it",
 
             // ── Why a texture could not be created ──
             ["ymcBake_live"] = "{0} changes while it is used, so it can't be copied",
@@ -649,6 +658,7 @@ namespace YanK.MaterialConverter
             ["ymcFeature_lightReactive"] = "Emission that reacts to light",
             ["ymcFeature_dissolve"] = "Dissolve",
             ["ymcFeature_disneyDiffuse"] = "Disney diffuse",
+            ["ymcFeature_emissionUts"] = "Emission color and movement by view or time",
 
             // ── What a report line is about: ymcField_ and the name of a ModelField ──
             ["ymcField_MainUvTiling"] = "Main Tiling",

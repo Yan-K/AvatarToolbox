@@ -260,6 +260,9 @@ namespace YanK.MaterialConverter
         }
 
         /// <summary>What lies on top of lilToon has no place in the model; a variant gets it from <see cref="NativeBag.familyData"/>, which is there for that.</summary>
+        /// <summary>The first pass of the two for transparent ones: render state that depends on the source, or is the same for every surface.</summary>
+        public override bool? KeepsInMapOnly(string property) => property == "_PreCull" || property == "_PreColorMask" || property == "_PreCutoff" ? true : (bool?)null;
+
         public override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)
         {
             var shape = LilShape.Of(variant);
