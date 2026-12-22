@@ -435,11 +435,13 @@ namespace YanK.PoseEditor
             _label.RegisterCallback<PointerUpEvent>(e =>
             {
                 if (!_label.HasPointerCapture(e.pointerId)) return;
+                bool scrubbed = _scrubbing;
                 _label.ReleasePointer(e.pointerId);
-                if (_scrubbing) Ended?.Invoke();
-                else Type(true);
+                EndScrub();
+                if (!scrubbed) Type(true);
                 e.StopPropagation();
             });
+            _label.RegisterCallback<PointerCaptureOutEvent>(_ => EndScrub());
             PoseRow.OnlyFrom(this, _edit);
             _edit.RegisterValueChangedCallback(e =>
             {
@@ -467,6 +469,13 @@ namespace YanK.PoseEditor
             arrow.Add(new PoseIcon(icon, 10f));
             arrow.RegisterCallback<PointerCaptureOutEvent>(_ => Ended?.Invoke());
             return arrow;
+        }
+
+        private void EndScrub()
+        {
+            if (!_scrubbing) return;
+            _scrubbing = false;
+            Ended?.Invoke();
         }
 
         private void Pick(int frame)

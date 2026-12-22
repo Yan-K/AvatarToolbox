@@ -28,6 +28,8 @@ namespace YanK.PoseEditor
         /// <summary>Its local transform in the scene pose.</summary>
         public Vector3 Position, Scale;
         public Quaternion Rotation;
+        /// <summary>It is among the turned extra bones of the rig, which alone sets this.</summary>
+        public bool IsTurned;
 
         public bool IsHuman => Bone != HumanBodyBones.LastBone;
         /// <summary>Moves with the body: a humanoid bone, or an outfit's copy of one.</summary>
@@ -70,22 +72,44 @@ namespace YanK.PoseEditor
         private readonly Dictionary<int, Quaternion> _upright = new Dictionary<int, Quaternion>();
         /// <summary>Where the links are in the T-pose, by index.</summary>
         private readonly List<Vector3> _rest;
-        // Found out once each: the bones stay what they are.
-        private readonly Dictionary<int, Link> _nexts = new Dictionary<int, Link>();
+        // Found out once: the bones stay what they are.
+        private Link[] _nexts;
         private readonly Dictionary<int, (Link partner, int side)> _partners = new Dictionary<int, (Link, int)>();
         private HumanPose _set, _read;
 
         private static readonly MethodInfo s_postRotation = typeof(Avatar).GetMethod("GetPostRotation",
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(int) }, null);
 
+        /// <summary>Null, and why, when the avatar can't be posed; nothing of the copy stays behind then.</summary>
         public static PoseRig Create(Animator animator, out string error)
         {
-            error = Problem(animator);
-            return animator != null && error == null ? new PoseRig(animator) : null;
+            error = Unfit(animator);
+            if (animator == null || error != null) return null;
+            try
+            {
+                return new PoseRig(animator);
+            }
+            catch (NoHipsException)
+            {
+                error = NoHips;
+            }
+            catch (Exception e)
+            {
+                error = Mismatch;
+                Debug.LogWarning("Pose Editor: " + e);
+            }
+            return null;
         }
 
-        /// <summary>Why an avatar can't be posed, for the user to read; null when it can.</summary>
+        /// <summary>Why an avatar can't be posed, for the user to read; null when it can. Copies all its transforms for a moment, so not for every event.</summary>
         public static string Problem(Animator animator)
+        {
+            string unfit = Unfit(animator);
+            return animator == null || unfit != null || HasHips(animator) ? unfit : NoHips;
+        }
+
+        /// <summary>What can be told without looking at the bones.</summary>
+        private static string Unfit(Animator animator)
         {
             if (animator == null) return null;
             if (EditorUtility.IsPersistent(animator)) return PoseText.T("ypeNotInScene", "Use an avatar in the scene");
@@ -93,51 +117,91 @@ namespace YanK.PoseEditor
             return human ? null : PoseText.T("ypeNotHumanoid", "The avatar has to be a Humanoid");
         }
 
+        /// <summary>The transforms aren't those the Avatar was made for: renamed, moved elsewhere, or left out by Optimize Game Objects.</summary>
+        private static string Mismatch => PoseText.T("ypeBonesDiffer", "The avatar's bones don't match its Humanoid setup");
+        private static string NoHips => Mismatch + " (" + PoseText.Bone(HumanBodyBones.Hips) + ")";
+
+        /// <summary>Without hips there is nothing to hang a pose on. Any other bone may be missing.</summary>
+        private sealed class NoHipsException : Exception { }
+
+        /// <summary>Asked as <see cref="FindBones"/> does, for the same answer: the avatar's own Animator still knows bones by the names they had when it looked last.</summary>
+        private static bool HasHips(Animator animator)
+        {
+            var root = Twin(animator.transform, null);
+            try
+            {
+                Fill(animator.transform, root);
+                var asked = root.gameObject.AddComponent<Animator>();
+                asked.avatar = animator.avatar;
+                return asked.GetBoneTransform(HumanBodyBones.Hips) != null;
+            }
+            finally
+            {
+                Object.DestroyImmediate(root.gameObject);
+            }
+
+            void Fill(Transform source, Transform twin)
+            {
+                for (int i = 0; i < source.childCount; i++) Fill(source.GetChild(i), Twin(source.GetChild(i), twin));
+            }
+        }
+
         private PoseRig(Animator animator)
         {
             Animator = animator;
             Avatar = animator.avatar;
-            _root = Copy(animator.transform, null, null, string.Empty);
-            _root.localPosition = Vector3.zero;
-            _root.localRotation = Quaternion.identity;
-            _root.localScale = Vector3.one;
-            FindBones();
-            FindExtras();
-
-            _handler = new HumanPoseHandler(Avatar, _root);
-            _set = new HumanPose { muscles = new float[Humanoid.MuscleCount] };
-            _read = new HumanPose { muscles = new float[Humanoid.MuscleCount] };
-
-            // All muscles at 0: the head upright, the eyes straight ahead.
-            var zero = new PoseData();
-            Set(zero);
-            Vector3 hips = Hips.position;
-            for (int side = 0; side < 2; side++)
+            try
             {
-                var eye = this[side == 0 ? HumanBodyBones.LeftEye : HumanBodyBones.RightEye];
-                if (eye != null) _eyeForward[side] = Quaternion.Inverse(eye.rotation) * Vector3.forward;
+                _root = Copy(animator.transform, null, null, string.Empty);
+                _root.localPosition = Vector3.zero;
+                _root.localRotation = Quaternion.identity;
+                _root.localScale = Vector3.one;
+                FindBones();
+                if (LinkOf(HumanBodyBones.Hips) == null) throw new NoHipsException();
+                FindExtras();
+
+                _handler = new HumanPoseHandler(Avatar, _root);
+                _set = new HumanPose { muscles = new float[Humanoid.MuscleCount] };
+                _read = new HumanPose { muscles = new float[Humanoid.MuscleCount] };
+
+                // All muscles at 0: the head upright, the eyes straight ahead.
+                var zero = new PoseData();
+                Set(zero);
+                Vector3 hips = Hips.position;
+                for (int side = 0; side < 2; side++)
+                {
+                    var eye = this[side == 0 ? HumanBodyBones.LeftEye : HumanBodyBones.RightEye];
+                    if (eye != null) _eyeForward[side] = Quaternion.Inverse(eye.rotation) * Vector3.forward;
+                }
+                zero.bodyPosition = Vector3.right;
+                Set(zero);
+                float moved = (Hips.position - hips).magnitude;
+                Scale = moved > 1e-4f ? moved : Mathf.Max(0.01f, animator.humanScale);
+                TPose();
+                MeasureSoles();
+                MeasureHomes();
+                _rest = Links.ConvertAll(l => l.Copy.position);
+                _upright[0] = Quaternion.identity;
+                foreach (var link in Posed) _upright[link.Index] = link.Copy.rotation;
+                CaptureScene();
+                Groups = SortExtras();
+                EditorApplication.hierarchyChanged += RefreshGroups;
             }
-            zero.bodyPosition = Vector3.right;
-            Set(zero);
-            float moved = (Hips.position - hips).magnitude;
-            Scale = moved > 1e-4f ? moved : Mathf.Max(0.01f, animator.humanScale);
-            TPose();
-            MeasureSoles();
-            MeasureHomes();
-            _rest = Links.ConvertAll(l => l.Copy.position);
-            _upright[0] = Quaternion.identity;
-            foreach (var link in Posed) _upright[link.Index] = link.Copy.rotation;
-            CaptureScene();
-            Groups = SortExtras();
-            EditorApplication.hierarchyChanged += RefreshGroups;
+            catch
+            {
+                Dispose();
+                throw;
+            }
         }
 
+        /// <summary>Also of one that was only built in part.</summary>
         public void Dispose()
         {
             EditorApplication.hierarchyChanged -= RefreshGroups;
-            Groups.Dispose();
+            Groups?.Dispose();
             _handler?.Dispose();
-            if (_root != null) Object.DestroyImmediate(_root.gameObject);
+            // The first link is the root, and there as soon as the first object is.
+            if (Links.Count > 0 && Links[0].Copy != null) Object.DestroyImmediate(Links[0].Copy.gameObject);
         }
 
         public bool IsValid => _root != null && Animator != null && Animator.avatar == Avatar;
@@ -156,10 +220,17 @@ namespace YanK.PoseEditor
 
         // ── Building the copy ──
 
+        /// <summary>A bare object with a transform's name.</summary>
+        private static Transform Twin(Transform source, Transform parent)
+        {
+            var twin = new GameObject(source.name) { hideFlags = HideFlags.HideAndDontSave }.transform;
+            if (parent != null) twin.SetParent(parent, false);
+            return twin;
+        }
+
         private Transform Copy(Transform source, Transform parent, Link above, string path)
         {
-            var copy = new GameObject(source.name) { hideFlags = HideFlags.HideAndDontSave }.transform;
-            if (parent != null) copy.SetParent(parent, false);
+            var copy = Twin(source, parent);
             var link = new Link { Index = Links.Count, Source = source, Copy = copy, Path = path, Parent = above, Holder = above };
             Links.Add(link);
             if (!_byPath.ContainsKey(path)) _byPath[path] = link;
@@ -245,7 +316,8 @@ namespace YanK.PoseEditor
             var weighted = new bool[count];
             if (mesh == null) return weighted;
             int left = count;
-            var weights = mesh.GetAllBoneWeights().ToArray();
+            // The mesh's own memory, read where it is: it isn't to be disposed of.
+            var weights = mesh.GetAllBoneWeights();
             if (weights.Length == 0) return null;
             foreach (var each in weights)
             {
@@ -314,14 +386,14 @@ namespace YanK.PoseEditor
         public void Set(PoseData pose)
         {
             foreach (var link in _turned) link.Copy.localRotation = link.Rotation;
-            _turned.Clear();
+            ForgetTurned();
             SetBody(pose);
             foreach (var extra in pose.extras)
             {
                 var link = Find(extra.path);
                 if (link == null || link.IsHuman) continue;
                 link.Copy.localRotation = extra.rotation;
-                _turned.Add(link);
+                Turned(link);
             }
         }
 
@@ -343,7 +415,15 @@ namespace YanK.PoseEditor
         /// <summary>An extra bone of the copy was turned by hand: the next <see cref="Set"/> has to put it back.</summary>
         public void Turned(Link link)
         {
-            if (!_turned.Contains(link)) _turned.Add(link);
+            if (link.IsTurned) return;
+            link.IsTurned = true;
+            _turned.Add(link);
+        }
+
+        private void ForgetTurned()
+        {
+            foreach (var link in _turned) link.IsTurned = false;
+            _turned.Clear();
         }
 
         private void SetBody(PoseData pose)
@@ -407,7 +487,7 @@ namespace YanK.PoseEditor
         public PoseData CaptureScene()
         {
             foreach (var link in Links) Pull(link);
-            _turned.Clear();
+            ForgetTurned();
             var pose = new PoseData();
             ReadAll(pose);
             return pose;
@@ -422,7 +502,7 @@ namespace YanK.PoseEditor
                 link.Copy.localRotation = link.Rotation;
                 link.Copy.localScale = link.Scale;
             }
-            _turned.Clear();
+            ForgetTurned();
         }
 
         /// <summary>The pose the meshes were skinned in, from their bind poses; bones no mesh uses stay as in the scene.</summary>
@@ -675,33 +755,24 @@ namespace YanK.PoseEditor
         }
 
         /// <summary>The extra bone a strand goes on with: where it branches the longest way, or none when several are as long and each is a strand of its own.</summary>
-        private Link Next(Link link)
-        {
-            if (!_nexts.TryGetValue(link.Index, out var next)) _nexts.Add(link.Index, next = FindNext(link));
-            return next;
-        }
+        private Link Next(Link link) => (_nexts = _nexts ?? FindNexts())[link.Index];
 
-        private Link FindNext(Link link)
+        private Link[] FindNexts()
         {
-            Link next = null;
-            int longest = 0;
-            foreach (var extra in Extras)
+            var nexts = new Link[Links.Count];
+            // How many extra bones follow each other below a link, the longest way.
+            var longest = new int[Links.Count];
+            // From the last one back: a link's index is higher than that of any above it, so all that hangs on it has been counted by then.
+            for (int i = Extras.Count - 1; i >= 0; i--)
             {
-                if (extra.Parent != link) continue;
-                int length = LengthFrom(extra);
-                if (length < longest) continue;
-                next = length > longest ? extra : null;
-                longest = length;
+                var extra = Extras[i];
+                if (extra.Parent == null) continue;
+                int parent = extra.Parent.Index, length = longest[extra.Index] + 1;
+                if (length < longest[parent]) continue;
+                nexts[parent] = length > longest[parent] ? extra : null;
+                longest[parent] = length;
             }
-            return next;
-        }
-
-        private int LengthFrom(Link link)
-        {
-            int length = 0;
-            foreach (var extra in Extras)
-                if (extra.Parent == link) length = Mathf.Max(length, LengthFrom(extra));
-            return length + 1;
+            return nexts;
         }
 
         // ── Extra bones ──

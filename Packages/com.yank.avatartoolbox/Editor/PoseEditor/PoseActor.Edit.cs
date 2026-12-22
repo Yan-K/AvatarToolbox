@@ -451,6 +451,8 @@ namespace YanK.PoseEditor
             data.lost.GiveTo(data);
             data.saved.CopyFrom(data.lostSaved);
             data.reset = false;
+            // Its clip may have been written since.
+            Stage.Doc.Settle();
             Stage.Refresh(this);
         }
 

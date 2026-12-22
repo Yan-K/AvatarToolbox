@@ -17,17 +17,31 @@ namespace YanK.PoseEditor
         private const string kTitle = "Yan-K Pose Editor", kName = "Pose Editor";
 
         [SerializeField] private PoseStageDocument _doc;
+        /// <summary>The document's name. A layout file only keeps this of it: the window that comes out of one finds its document by it (<see cref="PoseKeeper"/>).</summary>
+        [SerializeField] private string _docName;
         [SerializeField] private bool _editing = true;
         [SerializeField] private PosePage _page = PosePage.Body;
         /// <summary>The joints selected when the stage was last taken down, for after a script reload or Edit off and on.</summary>
         [SerializeField] private List<int> _wasSelected = new List<int>();
         [SerializeField] private int _wasActive = -1;
 
+        /// <summary>A character that was given another avatar, which its pose has yet to be fitted to.</summary>
+        [Serializable]
+        private struct Fitting
+        {
+            public int id;
+            public Animator animator;
+        }
+
+        [SerializeField] private List<Fitting> _toFit = new List<Fitting>();
+
         /// <summary>Only while Edit is on.</summary>
         [NonSerialized] private PoseStage _stage;
         [NonSerialized] private PoseHandles _handles;
         [NonSerialized] private PoseAutosave _autosave;
         [NonSerialized] private bool _resume;
+        /// <summary>A window that is maximized while this one is there all the same: not the reason for this one to go.</summary>
+        [NonSerialized] private EditorWindow _maximized;
 
         /// <summary>The character the window shows: its part of the document, and while Edit is on the one that can be posed.</summary>
         private PoseActorData Data => _doc != null ? _doc.Active : null;
@@ -48,20 +62,38 @@ namespace YanK.PoseEditor
         private void OnEnable()
         {
             titleContent = new GUIContent(kTitle, EditorGUIUtility.IconContent("AvatarSelector").image);
-            PosePreview.StopLeftovers();
+            // When this window stops being maximized Unity builds a second one from the layout's file, and destroys that one right away.
+            // Nothing of the first one's is for that.
+            var others = Array.FindAll(Resources.FindObjectsOfTypeAll<PoseEditorWindow>(), w => w != this);
+            if (!Array.Exists(others, w => w._stage != null)) PosePreview.StopLeftovers();
+            if (Array.Exists(others, w => w._doc == _doc)) _doc = null;
+            var kept = string.IsNullOrEmpty(_docName) || Array.Exists(others, w => w._docName == _docName) ? null : PoseKeeper.Take(_docName, _doc != null);
+            if (_doc == null) _doc = kept;
+            // Undo may have changed it while no window was there to follow.
+            if (kept != null) _doc.Settle();
             if (_doc == null)
             {
                 _doc = CreateInstance<PoseStageDocument>();
                 _doc.hideFlags = HideFlags.HideAndDontSave;
                 _doc.name = kName;
             }
+            // One of its own.
+            if (_doc.name == kName) _doc.name += " " + Guid.NewGuid().ToString("N");
+            if (_docName != _doc.name)
+            {
+                // What the window has kept was of another one.
+                _wasSelected.Clear();
+                _toFit.Clear();
+                _docName = _doc.name;
+            }
+            _maximized = PoseKeeper.Maximized(this);
             _autosave = new PoseAutosave(_doc);
             _left = PoseAutosave.Left;
-            if (Avatar == null && FromSelection() is Animator picked)
+            if (kept == null && Avatar == null && FromSelection() is Animator picked)
             {
+                if (Data == null) _doc.Add(picked);
                 // A pose that has lost its avatar goes on with this one.
-                if (Data != null) Data.animator = picked;
-                else _doc.Add(picked);
+                else if (!Playing && !_doc.actors.Exists(d => d.animator == picked)) Put(Data, picked);
             }
             SceneView.duringSceneGui += OnScene;
             EditorApplication.update += Tick;
@@ -71,6 +103,7 @@ namespace YanK.PoseEditor
             PoseView.Changed += OnOptions;
             YanKLocalization.LanguageChanged += OnLanguage;
             IdleMasterLink.PreviewAsked += HandOver;
+            EditorApplication.quitting += PoseKeeper.Quit;
             YanKUpdateChecker.CheckOnWindowOpen();
             // On the next update: after a script reload other windows may still be giving the avatar back.
             _resume = true;
@@ -86,23 +119,29 @@ namespace YanK.PoseEditor
             PoseView.Changed -= OnOptions;
             YanKLocalization.LanguageChanged -= OnLanguage;
             IdleMasterLink.PreviewAsked -= HandOver;
+            EditorApplication.quitting -= PoseKeeper.Quit;
             EndStage();
             _autosave?.Flush();
         }
 
         private void OnDestroy()
         {
-            // Closed by the user, who was asked about what isn't saved.
-            _autosave?.Discard();
             if (_doc == null) return;
-            Undo.ClearUndo(_doc);
-            DestroyImmediate(_doc);
+            var over = PoseKeeper.Maximized(this);
+            if (over == _maximized) over = null;
+            if (over != null) _autosave?.Keep();
+            // Whether the user has closed it shows with the next update.
+            PoseKeeper.Keep(_doc, over);
         }
 
         private void Resume()
         {
             _resume = false;
             if (_editing && _stage == null) StartStage();
+            if (IsBuilt) return;
+            // A tab behind another one is only built once it shows, but Unity asks about its poses all the same.
+            hasUnsavedChanges = _doc.Edited;
+            if (hasUnsavedChanges) saveChangesMessage = T("ypeUnsaved", "Poses that are not saved to a clip:") + "\n" + string.Join("\n", _doc.actors.FindAll(d => d.edited).ConvertAll(NameOf));
         }
 
         /// <summary>A humanoid avatar standing in a scene.</summary>
@@ -122,6 +161,8 @@ namespace YanK.PoseEditor
             if (_resume) Resume();
             if (Tools.current != _shownTool) RefreshTools();
             _autosave.Tick();
+            if (_maximized != null && !_maximized.maximized) _maximized = null;
+            if (_maximized == null && focusedWindow != null && focusedWindow != this && focusedWindow.maximized) _maximized = focusedWindow;
             if (_stage == null) return;
             // First: it lets go of the avatars that were deleted.
             _stage.Tick();
@@ -157,6 +198,7 @@ namespace YanK.PoseEditor
             _stage.Changed += Refresh;
             _stage.Changed += _autosave.Touch;
             _stage.Selected += OnPicked;
+            _stage.Selected += KeepSelection;
             _stage.ActorsChanged += RefreshState;
             _stage.Compared += RefreshFoot;
             if (!_stage.Preview.Start())
@@ -165,9 +207,11 @@ namespace YanK.PoseEditor
                 StopEditing();
                 return;
             }
+            FitAvatars();
             _stage.Refresh();
             if (!PoseHandles.Moves && !PoseHandles.Turns) Tools.current = Tool.Move;
             if (_wasActive == Actor.Id && _wasSelected.Count > 0) _stage.Select(Actor, _wasSelected);
+            KeepSelection();
             BeginScene();
             RefreshState();
         }
@@ -176,9 +220,7 @@ namespace YanK.PoseEditor
         {
             if (_stage == null) return;
             EndScene();
-            _wasSelected.Clear();
-            if (Actor != null && _stage.Primary != PoseStage.EyeTarget) _wasSelected.AddRange(_stage.Selection);
-            _wasActive = Actor != null ? Actor.Id : -1;
+            KeepSelection();
             TakeGroups(null);
             _stage.Dispose();
             _stage = null;
@@ -186,6 +228,14 @@ namespace YanK.PoseEditor
             Tools.hidden = false;
             EditorApplication.QueuePlayerLoopUpdate();
             SceneView.RepaintAll();
+        }
+
+        /// <summary>Each time it changes: a layout file is written while the stage is still there.</summary>
+        private void KeepSelection()
+        {
+            _wasSelected.Clear();
+            if (Actor != null && _stage.Primary != PoseStage.EyeTarget) _wasSelected.AddRange(_stage.Selection);
+            _wasActive = Actor != null ? Actor.Id : -1;
         }
 
         /// <param name="why">For the user to read when it wasn't them who switched it off.</param>
@@ -229,12 +279,17 @@ namespace YanK.PoseEditor
 
         private void OnUndoRedo()
         {
+            // Before anything asks what is unsaved, and also without a stage.
+            _doc.Settle();
             // It is back.
             if (_problem != null && _problem == NoAvatar && Avatar != null) Say(null);
+            // The same characters may have other avatars.
+            _unsaved = null;
             if (_stage != null)
             {
                 bool mixing = _wasMixing;
                 _stage.Sync();
+                FitAvatars();
                 if (_stage.Actors.Count == 0) EndStage();
                 else
                 {
@@ -250,6 +305,8 @@ namespace YanK.PoseEditor
                 return;
             }
             RefreshState();
+            // What was saved may be unsaved again.
+            _autosave.Touch();
         }
 
         private void OnScene(SceneView view)
@@ -271,7 +328,8 @@ namespace YanK.PoseEditor
         {
             if (_stage == null)
             {
-                if (Avatar == null && !_emptied && FromSelection() is Animator animator) SetAvatar(animator);
+                // In Play Mode the avatars of the scene may only be gone until it ends.
+                if (Avatar == null && !_emptied && (Data == null || !Playing) && FromSelection() is Animator animator) SetAvatar(animator);
                 return;
             }
             var active = UnityEditor.Selection.activeTransform;

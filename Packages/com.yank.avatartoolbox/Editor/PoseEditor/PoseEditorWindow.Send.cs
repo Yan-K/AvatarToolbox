@@ -120,7 +120,12 @@ namespace YanK.PoseEditor
                 if (PoseSent.Open(out string path) is PoseSent sent)
                 {
                     for (int i = 0; i < made.Length; i++)
-                        if (made[i] != null) (clips[i], made[i]) = (sent.Keep(For(i), made[i]), null);
+                    {
+                        if (made[i] == null) continue;
+                        (clips[i], made[i]) = (sent.Keep(For(i), made[i]), null);
+                        // A character can have been given a clip of that file.
+                        _doc.Wrote(clips[i], ours[i].pose, false);
+                    }
                     sent.Save();
                 }
                 else said.Add(string.Format(T("ypeSendNoFile", "Can't write \"{0}\""), path));

@@ -23,6 +23,13 @@ namespace YanK.PoseEditor
     {
         /// <summary>Given once and never again, so it names the same character through every Undo.</summary>
         public int id;
+        /// <summary>
+        /// Another number each time a pose is loaded (<see cref="PoseStageDocument.NextNumber"/>). It goes along with Undo, and so tells
+        /// which of the poses loaded one after the other was saved to a clip. 0 = none yet.
+        /// </summary>
+        public int source;
+        /// <summary>The number of the last <see cref="Writing"/> that all here goes by already. After an Undo to before it, an older one's (<see cref="PoseStageDocument.Settle"/>).</summary>
+        public int writing;
         public Animator animator;
         /// <summary>It has a pose. Until then the pose is to be read from the scene.</summary>
         public bool loaded;
@@ -101,6 +108,31 @@ namespace YanK.PoseEditor
         public int drag;
         /// <summary>What was moved each time. Not part of any Undo.</summary>
         [NonSerialized] internal readonly List<SceneStep> Steps = new List<SceneStep>();
+        [SerializeField] private PoseWritten _written;
+        /// <summary>The same. Undo takes the reference back too, to none in the steps of a time before there was one.</summary>
+        [NonSerialized] private PoseWritten _writtenHere;
+
+        /// <summary>What was written to clips. Not part of any Undo.</summary>
+        private PoseWritten Written
+        {
+            get
+            {
+                if (_written == null) _written = _writtenHere;
+                if (_written == null)
+                {
+                    _written = CreateInstance<PoseWritten>();
+                    _written.hideFlags = HideFlags.HideAndDontSave;
+                }
+                return _writtenHere = _written;
+            }
+        }
+
+        private void OnEnable() => _writtenHere = Written;
+
+        private void OnDestroy()
+        {
+            if (_writtenHere != null) DestroyImmediate(_writtenHere);
+        }
 
         public PoseActorData Find(int id)
         {
@@ -144,7 +176,14 @@ namespace YanK.PoseEditor
         {
             actors = saved;
             active = activeId;
-            foreach (var data in saved) _lastId = Mathf.Max(_lastId, data.id);
+            foreach (var data in saved)
+            {
+                _lastId = Mathf.Max(_lastId, data.id);
+                // Those of another session, or of a version without them, would stand for something else here.
+                data.source = NextNumber();
+                data.lost.source = NextNumber();
+                data.writing = 0;
+            }
         }
 
         /// <summary>Puts a character in another's place. What hangs on the last one, or looks at it, goes over to the next.</summary>
@@ -158,6 +197,50 @@ namespace YanK.PoseEditor
                     if (data.pins[i].held && data.pins[i].actor == last.id) data.pins[i].actor = next.id;
                 if (data.eyeActor == last.id) data.eyeActor = next.id;
             }
+        }
+
+        // ── What is in the clips ──
+
+        /// <summary>For <see cref="PoseActorData.source"/>: never the same again, whatever Undo takes back.</summary>
+        public int NextNumber() => Written.Next();
+
+        /// <summary>
+        /// A clip was written, and the characters go by it from now on: <paramref name="by"/> has it as its own, and any other with the
+        /// same clip has lost what was in it. <paramref name="pose"/>: null when only parts of one were written.
+        /// </summary>
+        public void Wrote(AnimationClip clip, PoseData pose, bool apart, PoseActorData by = null)
+        {
+            // Its pose is from a version without them.
+            if (by != null && by.source == 0) by.source = NextNumber();
+            Written.Add(new Writing { number = NextNumber(), source = by != null ? by.source : 0, clip = clip, apart = apart, whole = pose != null, pose = pose != null ? pose.Clone() : new PoseData() });
+            Settle();
+        }
+
+        /// <summary>
+        /// Has the characters go by what is in their clips. Undo takes back what is said of a file here, but not the file: so this
+        /// comes after every Undo and Redo. Where nothing was written meanwhile it changes nothing.
+        /// </summary>
+        public void Settle()
+        {
+            foreach (var data in actors) Settle(data);
+        }
+
+        private void Settle(PoseActorData data)
+        {
+            var last = Written.Of(data.source, data.clip);
+            if (last == null || last.number == data.writing) return;
+            bool mine = last.source != 0 && last.source == data.source;
+            data.writing = last.number;
+            data.clip = last.clip;
+            data.frame = 0;
+            data.own = mine;
+            data.apart = last.apart;
+            data.edited = IsUnsaved(data.edited, data.pose);
+            if (data.mix.on) data.mix.edited = IsUnsaved(data.mix.edited, data.mix.from);
+            if (last.whole) data.saved.CopyFrom(last.pose);
+
+            // What was unsaved doesn't become saved by what another one wrote.
+            bool IsUnsaved(bool was, PoseData pose) => was && !mine || !last.Holds(pose);
         }
     }
 }

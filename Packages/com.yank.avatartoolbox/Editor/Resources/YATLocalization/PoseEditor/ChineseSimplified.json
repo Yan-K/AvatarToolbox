@@ -80,6 +80,7 @@
     "ypeBoneRightUpperLeg": "右大腿",
     "ypeBoneSpine": "脊椎",
     "ypeBoneUpperChest": "上胸部",
+    "ypeBonesDiffer": "Avatar 的骨骼与人形设置不符",
     "ypeBoth": "两者",
     "ypeBothEyes": "双眼",
     "ypeBothTip": "同时使用 IK 和 FK (Y)",

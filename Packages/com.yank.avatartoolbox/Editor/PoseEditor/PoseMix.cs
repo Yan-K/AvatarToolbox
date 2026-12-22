@@ -172,21 +172,21 @@ namespace YanK.PoseEditor
         public List<KeptCurve> kept = new List<KeptCurve>();
         public Pin[] pins = new Pin[4];
         public AnimationClip clip;
-        public int frame;
+        public int source, frame;
         public bool own, aimEyes, gazed;
 
         public void Take(PoseActorData data)
         {
             on = true;
             Copy(data.pose, pose, data.start, start, data.kept, kept, data.pins, pins);
-            (clip, frame, own, aimEyes, gazed) = (data.clip, data.frame, data.own, data.aimEyes, data.gazed);
+            (source, clip, frame, own, aimEyes, gazed) = (data.source, data.clip, data.frame, data.own, data.aimEyes, data.gazed);
         }
 
         public void GiveTo(PoseActorData data)
         {
             on = false;
             Copy(pose, data.pose, start, data.start, kept, data.kept, pins, data.pins);
-            (data.clip, data.frame, data.own, data.aimEyes, data.gazed) = (clip, frame, own, aimEyes, gazed);
+            (data.source, data.writing, data.clip, data.frame, data.own, data.aimEyes, data.gazed) = (source, 0, clip, frame, own, aimEyes, gazed);
             data.edited = true;
         }
 

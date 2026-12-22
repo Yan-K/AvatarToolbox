@@ -133,6 +133,9 @@ namespace YanK.PoseEditor
             else if (Data != null && clip == null)
             {
                 Undo.RegisterCompleteObjectUndo(_doc, "Pose Clip");
+                // Like a new pose: what the last one was saved to isn't its clip any more.
+                Data.source = _doc.NextNumber();
+                Data.writing = 0;
                 Data.clip = null;
                 Data.frame = 0;
                 Data.own = false;
@@ -143,7 +146,7 @@ namespace YanK.PoseEditor
 
         private void LoadFrame(int frame)
         {
-            if (Actor != null && Data.clip != null) Actor.LoadClip(Data.clip, frame, "Pose Frame");
+            if (Actor != null) Actor.LoadFrame(frame);
         }
 
         // ── Saving ──
@@ -183,10 +186,11 @@ namespace YanK.PoseEditor
             }
             // Undo puts other objects in their places while the name is typed.
             var ids = fresh.Select(d => d.id).ToArray();
+            var ends = EndingsOf(fresh);
             AskName(Suggest(fresh), name =>
             {
                 var files = new List<(int id, string path)>();
-                for (int i = 0; i < ids.Length; i++) files.Add((ids[i], PathOf(ids.Length == 1 ? name : name + " " + Letter(i))));
+                for (int i = 0; i < ids.Length; i++) files.Add((ids[i], PathOf(name + ends[i])));
                 if (!MayTake(files) || !Write(over.Concat(files).ToList(), distances)) return false;
                 then?.Invoke();
                 return true;
@@ -210,7 +214,18 @@ namespace YanK.PoseEditor
         /// <summary>The file for the name being typed.</summary>
         private string PathOf(string name) => _nameFolder + "/" + name + ".anim";
 
-        private static string Letter(int i) => i < 26 ? ((char)('A' + i)).ToString() : (i + 1).ToString();
+        /// <summary>What comes after the name in the files of several new poses: whose each one is. No two are alike, also where capitals don't count. Nothing for a single one.</summary>
+        private string[] EndingsOf(IReadOnlyList<PoseActorData> characters)
+        {
+            var ends = new List<string>();
+            foreach (var data in characters)
+            {
+                string end = characters.Count > 1 ? (" " + Clean(NameOf(data))).TrimEnd() : string.Empty, free = end;
+                for (int i = 2; ends.Contains(free, StringComparer.OrdinalIgnoreCase); i++) free = end + " (" + i + ")";
+                ends.Add(free);
+            }
+            return ends.ToArray();
+        }
 
         /// <summary>The clips that can be saved over, one for each character; the others need a new one. <paramref name="send"/>: to be sent, so one with the distances in it stays as it is.</summary>
         private static List<(int id, string path)> OwnFiles(IReadOnlyList<PoseActorData> characters, out List<PoseActorData> fresh, bool send = false)
@@ -312,21 +327,34 @@ namespace YanK.PoseEditor
             Say(null);
             // The bones are needed, which are only there while Edit is on.
             bool borrowed = _stage == null;
-            if (borrowed) StartStage();
-            var missing = files.Where(f => _stage?.Find(f.id) == null).Select(f => _doc.Find(f.id) is PoseActorData data ? NameOf(data) : T("ypeMissingAvatar", "Missing Avatar")).ToList();
-            foreach (var (id, path) in files)
+            var missing = new List<string>();
+            try
             {
-                if (!(_stage?.Find(id) is PoseActor actor)) continue;
-                var clip = _stage.Save(actor, path, distances);
-                Folder = FolderOf(path);
-                if (files.Count == 1) EditorGUIUtility.PingObject(clip);
+                if (borrowed) StartStage();
+                foreach (var (id, path) in files)
+                {
+                    AnimationClip clip = null;
+                    // One that fails doesn't keep the others from being saved.
+                    try { if (_stage?.Find(id) is PoseActor actor) clip = _stage.Save(actor, path, distances); }
+                    catch (Exception e) { Debug.LogException(e); }
+                    if (clip == null)
+                    {
+                        missing.Add(_doc.Find(id) is PoseActorData data ? NameOf(data) : T("ypeMissingAvatar", "Missing Avatar"));
+                        continue;
+                    }
+                    Folder = FolderOf(path);
+                    if (files.Count == 1) EditorGUIUtility.PingObject(clip);
+                }
+                _stage?.Refresh();
             }
-            _stage?.Refresh();
-            if (borrowed)
+            finally
             {
-                EndStage();
-                RefreshState();
-                _autosave.Touch();
+                if (borrowed)
+                {
+                    EndStage();
+                    RefreshState();
+                    _autosave.Touch();
+                }
             }
             if (missing.Count > 0) Say(string.Format(T("ypeNotSaved", "Not saved: {0}"), string.Join(", ", missing)));
             return missing.Count == 0;
@@ -334,14 +362,15 @@ namespace YanK.PoseEditor
 
         // ── A name for a new pose ──
 
-        /// <summary>A name that is free in the folder: the clip's, or the avatar's.</summary>
+        /// <summary>A name that is free in the folder: the clip's, or the avatar's; for several one that is free for each of them (<see cref="EndingsOf"/>).</summary>
         private string Suggest(IReadOnlyList<PoseActorData> characters, string folder = null, string parts = null)
         {
             folder = folder ?? NewFolder;
             string name = characters.Count > 1 ? "Pose" : characters[0].clip != null ? characters[0].clip.name : characters[0].animator != null ? characters[0].animator.name + " Pose" : "Pose";
             name = Clean(parts == null ? name : name + " " + parts);
-            string last = characters.Count > 1 ? " " + Letter(0) : string.Empty, free = name;
-            for (int i = 1; File.Exists(folder + "/" + free + last + ".anim"); i++) free = name + " " + i;
+            string free = name;
+            var ends = EndingsOf(characters);
+            for (int i = 1; Array.Exists(ends, end => File.Exists(folder + "/" + free + end + ".anim")); i++) free = name + " " + i;
             return free;
         }
 

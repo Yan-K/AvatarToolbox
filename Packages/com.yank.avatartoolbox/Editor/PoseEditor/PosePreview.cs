@@ -44,8 +44,6 @@ namespace YanK.PoseEditor
 
         private AnimationModeDriver _driver;
         private readonly Dictionary<PoseRig, Held> _held = new Dictionary<PoseRig, Held>();
-        /// <summary>What avatars that were deleted meanwhile stood like. Undoing that may bring them back in the pose they were deleted in.</summary>
-        private readonly Dictionary<PoseRig, Held> _deleted = new Dictionary<PoseRig, Held>();
         /// <summary>The Animators held still, with their own setting (<see cref="HoldAnimators"/>).</summary>
         private readonly Dictionary<Animator, AnimatorCullingMode> _animators = new Dictionary<Animator, AnimatorCullingMode>();
 
@@ -104,6 +102,9 @@ namespace YanK.PoseEditor
                 Object.DestroyImmediate(_driver);
             }
             _driver = null;
+            foreach (var pair in _held)
+                if (pair.Key.Animator == null) Remember(pair.Key, pair.Value);
+            PoseDeleted.Settle();
             _held.Clear();
             _animators.Clear();
         }
@@ -160,7 +161,7 @@ namespace YanK.PoseEditor
             if (rig.Animator == null)
             {
                 _held.Remove(rig);
-                _deleted[rig] = held;
+                Remember(rig, held);
                 return false;
             }
             bool active = IsActive;
@@ -168,17 +169,25 @@ namespace YanK.PoseEditor
             return active && Start();
         }
 
-        /// <summary>An avatar that was deleted while it was posed is here again: it stands as before the preview.</summary>
-        public void GiveBack(Animator animator)
+        /// <summary>An avatar was deleted while it was posed. Undoing that may bring it back in this pose, also once this preview is over.</summary>
+        private static void Remember(PoseRig rig, Held held)
         {
-            foreach (var rig in _deleted.Keys)
+            var stood = new PoseDeleted.Stood { animator = rig.Animator };
+            foreach (var pair in held.Links)
             {
-                if (rig.Animator != animator) continue;
-                PutBack(_deleted[rig]);
-                _deleted.Remove(rig);
-                return;
+                var (position, rotation) = pair.Value;
+                stood.links.Add(new PoseDeleted.Turned { at = pair.Key.Source, position = position, rotation = rotation });
             }
+            foreach (var pair in held.Shapes)
+            {
+                var (renderer, index) = pair.Key;
+                stood.shapes.Add(new PoseDeleted.Shaped { on = renderer, index = index, first = pair.Value.First, own = pair.Value.Was, shown = pair.Value.Shown });
+            }
+            PoseDeleted.Keep(stood);
         }
+
+        /// <summary>An avatar that was deleted while it was posed is here again: it stands as before the preview.</summary>
+        public void GiveBack(Animator animator) => PoseDeleted.GiveBack(animator);
 
         /// <summary>AnimationMode has done this already, unless something else sampled in it meanwhile.</summary>
         private void PutBack()
@@ -302,6 +311,6 @@ namespace YanK.PoseEditor
             }
         }
 
-        private static bool Has(SkinnedMeshRenderer renderer, int index) => renderer != null && renderer.sharedMesh != null && index < renderer.sharedMesh.blendShapeCount;
+        internal static bool Has(SkinnedMeshRenderer renderer, int index) => renderer != null && renderer.sharedMesh != null && index < renderer.sharedMesh.blendShapeCount;
     }
 }

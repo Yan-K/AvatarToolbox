@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -70,7 +71,59 @@ namespace YanK.PoseEditor
         /// <summary>A still pose of the whole body in a file of its own: saving over it loses no animation, and makes no hand's clip one that moves everything.</summary>
         public static bool CanOverwrite(AnimationClip clip) =>
             clip != null && AssetDatabase.IsMainAsset(clip) && AssetDatabase.IsOpenForEdit(clip) && (clip.hideFlags & HideFlags.NotEditable) == 0
-            && AssetDatabase.GetAssetPath(clip).EndsWith(".anim", StringComparison.OrdinalIgnoreCase) && Frames(clip) == 0 && !IsPart(clip);
+            && AssetDatabase.GetAssetPath(clip).EndsWith(".anim", StringComparison.OrdinalIgnoreCase) && !IsReadOnly(AssetDatabase.GetAssetPath(clip)) && Frames(clip) == 0 && !IsPart(clip);
+
+        private static bool IsReadOnly(string path) => File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0;
+
+        // ── The curves of the clip read last ──
+
+        /// <summary>Getting a curve copies all its keys, and while a frame is dragged the clip is read at every step. So its curves are kept for that long: up to this many keys (128 MB), and this many seconds after the last step.</summary>
+        private const int kMostKeys = 1 << 22;
+        private const double kKept = 3;
+        private static AnimationClip s_opened;
+        private static int s_openedAt, s_keys;
+        private static double s_openedLast;
+        /// <summary>Without its curve: one there was no room for, or not read yet.</summary>
+        private static readonly List<(EditorCurveBinding binding, AnimationCurve curve)> s_curves = new List<(EditorCurveBinding, AnimationCurve)>();
+        private static readonly List<(EditorCurveBinding binding, ObjectReferenceKeyframe[] keys)> s_objects = new List<(EditorCurveBinding, ObjectReferenceKeyframe[])>();
+
+        private static void Open(AnimationClip clip)
+        {
+            s_openedLast = EditorApplication.timeSinceStartup;
+            int at = EditorUtility.GetDirtyCount(clip);
+            if (clip == s_opened && at == s_openedAt) return;
+            Close();
+            foreach (var binding in AnimationUtility.GetCurveBindings(clip)) s_curves.Add((binding, null));
+            foreach (var binding in AnimationUtility.GetObjectReferenceCurveBindings(clip)) s_objects.Add((binding, AnimationUtility.GetObjectReferenceCurve(clip, binding)));
+            s_opened = clip;
+            s_openedAt = at;
+            EditorApplication.update += CloseLater;
+        }
+
+        private static void Close()
+        {
+            EditorApplication.update -= CloseLater;
+            s_opened = null;
+            s_keys = 0;
+            s_curves.Clear();
+            s_objects.Clear();
+        }
+
+        private static void CloseLater()
+        {
+            if (EditorApplication.timeSinceStartup - s_openedLast > kKept) Close();
+        }
+
+        private static AnimationCurve CurveAt(int i)
+        {
+            var (binding, curve) = s_curves[i];
+            if (curve != null) return curve;
+            curve = AnimationUtility.GetEditorCurve(s_opened, binding);
+            if (curve == null || s_keys + curve.length > kMostKeys) return curve;
+            s_keys += curve.length;
+            s_curves[i] = (binding, curve);
+            return curve;
+        }
 
         // ── Reading ──
 
@@ -90,9 +143,11 @@ namespace YanK.PoseEditor
             var turns = new Dictionary<string, Vector4>(StringComparer.Ordinal);
             var eulers = new Dictionary<string, Vector3>(StringComparer.Ordinal);
 
-            foreach (var binding in AnimationUtility.GetCurveBindings(clip))
+            Open(clip);
+            for (int i = 0; i < s_curves.Count; i++)
             {
-                var curve = AnimationUtility.GetEditorCurve(clip, binding);
+                var binding = s_curves[i].binding;
+                var curve = CurveAt(i);
                 if (curve == null || curve.length == 0) continue;
                 float value = curve.Evaluate(time);
                 if (binding.type == typeof(Animator) && string.IsNullOrEmpty(binding.path))
@@ -148,9 +203,8 @@ namespace YanK.PoseEditor
                     path = binding.path, type = binding.type.AssemblyQualifiedName, property = binding.propertyName, isDiscrete = binding.isDiscreteCurve, value = value,
                 });
             }
-            foreach (var binding in AnimationUtility.GetObjectReferenceCurveBindings(clip))
+            foreach (var (binding, keys) in s_objects)
             {
-                var keys = AnimationUtility.GetObjectReferenceCurve(clip, binding);
                 if (keys == null || keys.Length == 0) continue;
                 Object reference = keys[0].value;
                 foreach (var key in keys)
@@ -305,24 +359,42 @@ namespace YanK.PoseEditor
             AssetDatabase.WriteImportSettingsIfDirty(AssetDatabase.GetAssetPath(clip));
         }
 
-        /// <summary>Saves to <paramref name="path"/>; a clip already there keeps its identity, so everything that uses it gets the new pose.</summary>
+        /// <summary>
+        /// Saves to <paramref name="path"/>; a clip already there keeps its identity, so everything that uses it gets the new pose, and
+        /// its Animation Events. Null when the file can't be written.
+        /// </summary>
         public static AnimationClip Save(AnimationClip clip, string path)
         {
-            clip.name = System.IO.Path.GetFileNameWithoutExtension(path);
+            clip.name = Path.GetFileNameWithoutExtension(path);
             var there = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
+            var before = File.GetLastWriteTimeUtc(path);
             if (there == null)
             {
-                AssetDatabase.CreateAsset(clip, path);
-                there = clip;
+                try { AssetDatabase.CreateAsset(clip, path); }
+                catch (UnityException e) { Debug.LogWarning("Pose Editor: " + e.Message); }
+                if (AssetDatabase.Contains(clip)) there = clip;
+                else
+                {
+                    Object.DestroyImmediate(clip);
+                    return null;
+                }
             }
             else
             {
-                EditorUtility.CopySerialized(clip, there);
+                bool closed = IsReadOnly(path);
+                if (!closed)
+                {
+                    var events = AnimationUtility.GetAnimationEvents(there);
+                    if (events.Length > 0) AnimationUtility.SetAnimationEvents(clip, events);
+                    EditorUtility.CopySerialized(clip, there);
+                    EditorUtility.SetDirty(there);
+                }
                 Object.DestroyImmediate(clip);
-                EditorUtility.SetDirty(there);
+                if (closed) return null;
             }
             AssetDatabase.SaveAssetIfDirty(there);
-            return there;
+            // Unity doesn't tell when it couldn't write, but then the clip still waits for it.
+            return EditorUtility.IsDirty(there) && File.GetLastWriteTimeUtc(path) == before ? null : there;
         }
     }
 }

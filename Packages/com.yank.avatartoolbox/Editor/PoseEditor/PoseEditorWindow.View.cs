@@ -197,6 +197,7 @@ namespace YanK.PoseEditor
             _clipField.RegisterValueChangedCallback(e => LoadClip(e.newValue as AnimationClip));
             _frameBox = new FrameBox();
             _frameBox.Picked += LoadFrame;
+            _frameBox.Ended += () => _stage?.End();
             _starts = MakeButton("reset", T("ypeReset", "Reset"), () => DropResetMenu(_starts));
             _starts.Add(Arrow());
             return Top(_clipField, _frameBox, _starts);

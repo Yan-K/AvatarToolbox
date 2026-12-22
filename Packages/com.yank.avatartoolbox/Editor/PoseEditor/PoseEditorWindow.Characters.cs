@@ -148,8 +148,8 @@ namespace YanK.PoseEditor
                 tab.Add(tab.Name = Text(null, "pe-name"));
                 tab.RegisterCallback<ClickEvent>(_ => Activate(tab.Id));
             }
-            if (data != null && data.hidden) inner.Add(Mark(Eye(false)));
-            if (data != null && data.locked) inner.Add(Mark(new Image { image = EditorGUIUtility.IconContent("InspectorLock").image, scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore }));
+            if (data != null && data.hidden) inner.Add(Mark(Eye(false), () => ShowHandles(tab.Id)));
+            if (data != null && data.locked) inner.Add(Mark(new Image { image = EditorGUIUtility.IconContent("InspectorLock").image, scaleMode = ScaleMode.ScaleToFit }, () => Unlock(tab.Id)));
             inner.Add(tab.Edited);
             var close = tab.Close = Flat("plus", () =>
             {
@@ -157,10 +157,7 @@ namespace YanK.PoseEditor
                 else SetAdding(false);
             }, null, 10f);
             close.AddToClassList("pe-character__close");
-            // Not a click on the field or tab under it.
-            close.RegisterCallback<PointerDownEvent>(e => e.StopPropagation());
-            close.RegisterCallback<MouseDownEvent>(e => e.StopPropagation());
-            close.RegisterCallback<ClickEvent>(e => e.StopPropagation());
+            KeepClicks(close);
             inner.Add(close);
             tab.RegisterCallback<PointerUpEvent>(e =>
             {
@@ -177,10 +174,42 @@ namespace YanK.PoseEditor
             return tab;
         }
 
-        private static Image Mark(Image image)
+        /// <summary>A click on it takes away what it stands for.</summary>
+        private static Image Mark(Image image, Action clicked)
         {
             image.AddToClassList("pe-character__mark");
+            image.pickingMode = PickingMode.Position;
+            image.AddManipulator(new Clickable(clicked));
+            KeepClicks(image);
             return image;
+        }
+
+        /// <summary>A click on it isn't one on the field or tab under it.</summary>
+        private static void KeepClicks(VisualElement element)
+        {
+            element.RegisterCallback<PointerDownEvent>(e => e.StopPropagation());
+            element.RegisterCallback<MouseDownEvent>(e => e.StopPropagation());
+            element.RegisterCallback<ClickEvent>(e => e.StopPropagation());
+        }
+
+        private void ShowHandles(int id)
+        {
+            if (_stage?.Find(id) is PoseActor actor) actor.SetHidden(false);
+            else ChangeWithoutStage(id, "Show Character", data => data.hidden = false);
+        }
+
+        private void Unlock(int id)
+        {
+            if (_stage?.Find(id) is PoseActor actor) actor.SetLocked(false);
+            else ChangeWithoutStage(id, "Unlock Character", data => data.locked = false);
+        }
+
+        private void ChangeWithoutStage(int id, string undo, Action<PoseActorData> change)
+        {
+            if (!(_doc.Find(id) is PoseActorData data)) return;
+            Undo.RegisterCompleteObjectUndo(_doc, undo);
+            change(data);
+            RefreshState();
         }
 
         private static void StopRight<TEvent>(TEvent e) where TEvent : MouseEventBase<TEvent>, new()
@@ -276,7 +305,7 @@ namespace YanK.PoseEditor
             RefreshState();
         }
 
-        /// <summary>Another avatar in the same place: a loaded or edited pose goes over to it, an untouched scene pose doesn't.</summary>
+        /// <summary>Another avatar in the same place, in one Undo step: a loaded or edited pose goes over to it with all that belongs to it, an untouched scene pose doesn't.</summary>
         private void SetAvatar(Animator avatar)
         {
             if (avatar == Avatar) return;
@@ -309,17 +338,43 @@ namespace YanK.PoseEditor
                 StartStage();
                 return;
             }
-            var next = _doc.Create(avatar);
-            _doc.Replace(last, next);
+            // Its bones have other numbers, and it has another name.
+            _wasSelected.Clear();
+            _unsaved = null;
+            Undo.IncrementCurrentGroup();
+            Undo.RegisterCompleteObjectUndo(_doc, "Change Avatar");
+            Put(last, avatar);
             StartStage();
-            if (_stage?.Find(next.id) is PoseActor actor && (last.clip != null || last.edited))
+        }
+
+        /// <summary>
+        /// Has a character stand on another avatar. No bones are needed for that, so it also works in Play Mode; the pose is fitted
+        /// to the avatar once there is a stage.
+        /// </summary>
+        private void Put(PoseActorData data, Animator avatar)
+        {
+            data.animator = avatar;
+            // Only what the last one stood like in the scene.
+            if (data.clip == null && !data.edited) data.loaded = false;
+            _toFit.RemoveAll(f => f.id == data.id);
+            _toFit.Add(new Fitting { id = data.id, animator = avatar });
+        }
+
+        /// <summary>Before anything else is done with the poses of characters that were given other avatars.</summary>
+        private void FitAvatars()
+        {
+            bool placed = false;
+            for (int i = _toFit.Count - 1; i >= 0; i--)
             {
-                actor.Load(last.pose, last.kept, last.clip, last.frame, null);
-                if (last.edited) actor.Data.saved.CopyFrom(last.saved);
-                (actor.Data.edited, actor.Data.reset) = (last.edited, last.reset);
-                Refresh();
+                // Undo may have taken it back, and Redo may bring it again.
+                if (!(_stage.Find(_toFit[i].id) is PoseActor actor) || actor.Rig.Animator != _toFit[i].animator) continue;
+                _toFit.RemoveAt(i);
+                // Hands and feet may hang on each other's bones.
+                if (!placed)
+                    foreach (var each in _stage.Actors) each.Rig.Set(each.Pose);
+                placed = true;
+                actor.Fit();
             }
-            Undo.ClearUndo(_doc);
         }
 
         /// <summary>Puts avatars beside those that are here already.</summary>
@@ -332,15 +387,21 @@ namespace YanK.PoseEditor
                 if (avatars.Count > 0 && _doc.actors.Find(d => d.animator == avatars[0]) is PoseActorData here) Activate(here.id);
                 return;
             }
-            var bad = next.Find(a => PoseRig.Problem(a) != null);
-            string problem = bad != null ? bad.name + ": " + PoseRig.Problem(bad) : null;
+            string problem = null;
+            next.RemoveAll(a =>
+            {
+                string why = PoseRig.Problem(a);
+                if (why != null) problem = problem ?? a.name + ": " + why;
+                return why != null;
+            });
             Say(problem);
-            next.RemoveAll(a => PoseRig.Problem(a) != null);
             if (next.Count == 0) return;
             _emptied = _adding = false;
             if (_stage != null)
             {
-                _stage.Add(next);
+                _stage.Add(next, true);
+                // One whose copy couldn't be made all the same.
+                if (problem == null && _stage.Error != null) Say(_stage.Error);
                 return;
             }
             foreach (var avatar in next) _doc.Add(avatar);

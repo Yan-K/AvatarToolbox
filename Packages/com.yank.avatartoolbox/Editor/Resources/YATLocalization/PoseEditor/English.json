@@ -80,6 +80,7 @@
     "ypeBoneRightUpperLeg": "Right Upper Leg",
     "ypeBoneSpine": "Spine",
     "ypeBoneUpperChest": "Upper Chest",
+    "ypeBonesDiffer": "The avatar's bones don't match its Humanoid setup",
     "ypeBoth": "Both",
     "ypeBothEyes": "Both Eyes",
     "ypeBothTip": "Both (Y)",

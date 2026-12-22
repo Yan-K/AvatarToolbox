@@ -257,6 +257,8 @@ namespace YanK.PoseEditor
             data.start.CopyFrom(pose);
             data.kept.Clear();
             if (kept != null) data.kept.AddRange(kept);
+            data.source = Stage.Doc.NextNumber();
+            data.writing = 0;
             data.clip = clip;
             data.frame = frame;
             data.own = data.apart = false;
@@ -278,6 +280,18 @@ namespace YanK.PoseEditor
             if (Data.loaded && !found.IsWhole) Complete(pose, found, kept);
             change?.Invoke(pose);
             Load(pose, kept, clip, frame, undo);
+        }
+
+        /// <summary>Loads another frame of the clip the pose is from. One Undo step while a frame is dragged, until <see cref="PoseStage.End"/>.</summary>
+        public void LoadFrame(int frame)
+        {
+            if (Data.clip == null) return;
+            if (!Stage.GoesOn(this, "frame", 0))
+            {
+                Stage.Start(this, "frame", 0, "Pose Frame");
+                Data.KeepLost();
+            }
+            LoadClip(Data.clip, frame, null);
         }
 
         /// <summary>Fills in what a clip doesn't tell from how the character is now, as if the clip were played on top of it.</summary>

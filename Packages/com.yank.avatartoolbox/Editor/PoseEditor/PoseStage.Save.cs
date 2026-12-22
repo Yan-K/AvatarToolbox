@@ -16,33 +16,37 @@ namespace YanK.PoseEditor
         /// <summary>
         /// Saves a character's pose to a file, which is its clip from then on. <paramref name="distances"/>: with the distance of
         /// its avatar to the first character's in it, so that all are right to each other once their avatars stand on one point,
-        /// in whatever scene. Never for Idle Master, which takes the avatars where they stand: there it would count twice.
+        /// in whatever scene. Never for Idle Master, which takes the avatars where they stand: there it would count twice. Null when
+        /// the file can't be written; then the character stays as it is.
         /// </summary>
         public AnimationClip Save(PoseActor actor, string path, bool distances = false)
         {
             var data = actor.Data;
             bool apart = distances && IsApart(actor);
-            data.clip = PoseClip.Save(Write(actor, apart ? FromFirst(actor) : data.pose, null), path);
-            PoseClip.MarkDistances(data.clip, apart);
-            data.frame = 0;
-            data.own = true;
-            data.apart = apart;
-            data.edited = false;
+            var clip = PoseClip.Save(Write(actor, apart ? FromFirst(actor) : data.pose, null), path);
+            if (clip == null) return null;
+            PoseClip.MarkDistances(clip, apart);
+            Doc.Wrote(clip, data.pose, apart, data);
             // What was mixed is the clip's now: it can't be cancelled any more behind it.
             actor.EndMix();
-            return data.clip;
+            return clip;
         }
 
         /// <summary>
         /// Saves only some parts of a character's pose, such as a hand, to a file: played over another animation the clip leaves the
-        /// rest alone. The character's own clip stays the one it was, and what is unsaved stays unsaved. Null when there are no parts.
+        /// rest alone. The character's own clip stays the one it was, and what is unsaved stays unsaved. Null when there are no parts,
+        /// or the file can't be written.
         /// </summary>
         public AnimationClip SaveParts(PoseActor actor, string path, PoseMask parts, bool distances = false)
         {
             if (parts == null || parts.IsEmpty) return null;
             bool apart = distances && IsApart(actor);
             var clip = PoseClip.Save(Write(actor, apart ? FromFirst(actor) : actor.Pose, parts), path);
-            PoseClip.MarkDistances(clip, apart && parts.HipsPosition != 0f);
+            if (clip == null) return null;
+            apart &= parts.HipsPosition != 0f;
+            PoseClip.MarkDistances(clip, apart);
+            Doc.Wrote(clip, null, apart);
+            Changed?.Invoke();
             return clip;
         }
 

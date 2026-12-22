@@ -24,6 +24,8 @@ namespace YanK.PoseEditor
         public readonly PosePreview Preview = new PosePreview();
         private readonly List<PoseActor> _actors = new List<PoseActor>();
         private readonly List<int> _selection = new List<int>();
+        /// <summary>The same, to look one up: every joint asks in every event.</summary>
+        private readonly HashSet<int> _selected = new HashSet<int>();
         /// <summary>The characters the edit under way changes, the one edited first (<see cref="Touch"/>).</summary>
         private readonly List<PoseActor> _touched = new List<PoseActor>();
         private string _act, _name;
@@ -99,6 +101,7 @@ namespace YanK.PoseEditor
         public PoseStage(PoseStageDocument doc)
         {
             Doc = doc;
+            doc.Settle();
             _applied = doc.applied;
             Match();
         }
@@ -140,9 +143,10 @@ namespace YanK.PoseEditor
         public bool IsValid => _actors.Count > 0 && _actors.TrueForAll(a => a.Rig.IsValid);
 
         /// <summary>Adds an avatar as it stands in the scene and works on it. Null, and <see cref="Error"/>, when it can't be posed or is here already.</summary>
-        public PoseActor Add(Animator animator)
+        /// <param name="fits">The caller has asked <see cref="PoseRig.Problem"/> already.</param>
+        public PoseActor Add(Animator animator, bool fits = false)
         {
-            Error = PoseRig.Problem(animator);
+            Error = fits ? null : PoseRig.Problem(animator);
             if (animator == null || Error != null || Doc.actors.Exists(d => d.animator == animator)) return null;
             Record("Add Character");
             int id = Doc.Add(animator).id;
@@ -151,12 +155,12 @@ namespace YanK.PoseEditor
         }
 
         /// <summary>Adds several avatars in one Undo step; the last one becomes the active one. Returns how many it added; <see cref="Error"/>: what was wrong with the first that can't be posed.</summary>
-        public int Add(IEnumerable<Animator> animators)
+        public int Add(IEnumerable<Animator> animators, bool fit = false)
         {
             int added = 0;
             string error = null;
             foreach (var animator in animators)
-                if (Add(animator) != null) added++;
+                if (Add(animator, fit) != null) added++;
                 else error = error ?? Error;
             Error = error;
             return added;
@@ -256,6 +260,7 @@ namespace YanK.PoseEditor
             // In the middle of a drag: one whose step is still there goes on. Undone, what comes next is a step of its own, from the
             // pose as it is now.
             string act = IsDragging && Doc.drag == _drag ? _act : null;
+            Doc.Settle();
             FollowScene();
             var was = Active;
             bool changed = Match();
@@ -308,7 +313,7 @@ namespace YanK.PoseEditor
 
         public Link PrimaryLink => Primary >= 0 ? Active.Rig.Links[Primary] : null;
 
-        public bool IsSelected(PoseActor actor, int index) => actor == Active && _selection.Contains(index);
+        public bool IsSelected(PoseActor actor, int index) => actor == Active && _selected.Contains(index);
 
         /// <summary>Selects a joint (a link's index or <see cref="EyeTarget"/>), and makes its character the active one.</summary>
         public void Select(PoseActor actor, int index, Picking how = Picking.Only)
@@ -354,6 +359,8 @@ namespace YanK.PoseEditor
             if (other) Doc.active = actor.Id;
             _selection.Clear();
             _selection.AddRange(next);
+            _selected.Clear();
+            _selected.UnionWith(next);
             SceneView.RepaintAll();
             if (other) ActorsChanged?.Invoke();
             Selected?.Invoke();
@@ -483,10 +490,9 @@ namespace YanK.PoseEditor
             Repaint();
         }
 
-        /// <summary>The same for one character, and what hangs on it.</summary>
+        /// <summary>The same for one character, and what hangs on it. An edit under way goes on: a frame that is dragged is loaded again and again.</summary>
         internal void Refresh(PoseActor actor)
         {
-            End();
             _carried = false;
             _headsDue |= _headFollows > 0f || actor.Pose.IsLed;
             Restore(actor);

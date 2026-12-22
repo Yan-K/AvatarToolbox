@@ -16,7 +16,7 @@ namespace YanK.PoseEditor
     {
         /// <summary>Seconds without a change before it writes, and the longest it waits while one change follows the other.</summary>
         internal const double Quiet = 2, Longest = 30;
-        private const string kKey = "YanK.PoseEditor.Autosave", kSession = kKey + ".Session";
+        private const string kKey = "YanK.PoseEditor.Autosave", kSession = kKey + ".Session", kOwner = kKey + ".Owner";
         private const string kNow = "Autosave.json", kLeft = "Left.json";
 
         /// <summary>Where a character's avatar is, to find it again in another session.</summary>
@@ -60,11 +60,19 @@ namespace YanK.PoseEditor
         internal static int Writes { get; private set; }
 
         private readonly PoseStageDocument _doc;
+        private readonly string _name;
         private bool _waiting, _warned;
         private double _first, _last;
         private string _written;
 
-        public PoseAutosave(PoseStageDocument doc) => _doc = doc;
+        public PoseAutosave(PoseStageDocument doc)
+        {
+            _doc = doc;
+            _name = doc.name;
+        }
+
+        /// <summary>The file has this document's poses, not those of another window's, which may only be away for a while (<see cref="PoseKeeper"/>).</summary>
+        private bool IsOwn => SessionState.GetString(kOwner + Folder, _name) == _name;
 
         /// <summary>The user's switch. Off, nothing is written.</summary>
         public static bool On
@@ -120,7 +128,7 @@ namespace YanK.PoseEditor
             if (!HasWork) Forget();
             if (!On || !HasWork) return;
             string text = EditorJsonUtility.ToJson(Describe(_doc));
-            if (text == _written && File.Exists(PathOf(kNow))) return;
+            if (text == _written && IsOwn && File.Exists(PathOf(kNow))) return;
             try
             {
                 Begin();
@@ -130,6 +138,7 @@ namespace YanK.PoseEditor
                 File.WriteAllText(next, text);
                 if (File.Exists(PathOf(kNow))) File.Replace(next, PathOf(kNow), null);
                 else File.Move(next, PathOf(kNow));
+                SessionState.SetString(kOwner + Folder, _name);
                 _written = text;
                 Writes++;
             }
@@ -139,6 +148,13 @@ namespace YanK.PoseEditor
                 if (!_warned) Debug.LogWarning("Pose Editor: the poses could not be autosaved. " + e.Message);
                 _warned = true;
             }
+        }
+
+        /// <summary>The window goes, but its poses come back: they are in the file meanwhile, whether they changed since it was written or not.</summary>
+        public void Keep()
+        {
+            _waiting = true;
+            Flush();
         }
 
         /// <summary>The poses were given up: the window was closed or its changes discarded.</summary>
@@ -151,7 +167,7 @@ namespace YanK.PoseEditor
         private void Forget()
         {
             Begin();
-            Delete(kNow);
+            if (IsOwn) Delete(kNow);
             _written = null;
         }
 
