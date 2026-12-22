@@ -33,7 +33,7 @@ namespace YanK.PhysicsConverter
             ["stretchMotion"] = "stretchResponse",
         };
 
-        // Numbers that have had the same name in every version; the others are in Names.
+        // Numbers that have had the same name in every version; the others are in YaspNames.
         private static readonly string[] kNumbers =
         {
             "stiffness", "gravity", "gravityFalloff", "steadiness", "wind", "limitPitchDegrees", "limitYawDegrees", "limitRollDegrees", "radius",
@@ -50,61 +50,10 @@ namespace YanK.PhysicsConverter
             Expected = new[] { "dataVersion", "chain", "animator", "angleParameter", "stretchParameter", "grabbedParameter", "posedParameter" },
         };
 
-        /// <summary>
-        /// The names one type has. YASP renamed some fields before its first release without reading the old names, so a copy from
-        /// before keeps the old ones in its type and in what it saved. A field is read and written under the newest name that the
-        /// type has.
-        /// </summary>
-        private sealed class Names
-        {
-            // The newest name first.
-            private static readonly Dictionary<string, string[]> kOlder = new Dictionary<string, string[]>
-            {
-                ["returnStrength"] = new[] { "return", "pull" },
-                ["sway"] = new[] { "spring" },
-                ["inertia"] = new[] { "momentum" },
-                ["angleLimitDegrees"] = new[] { "maxBendDegrees" },
-                ["sideAngleLimitDegrees"] = new[] { "maxSideBendDegrees" },
-                ["stretchLimit"] = new[] { "maxStretch" },
-                ["squashLimit"] = new[] { "maxSquish" },
-                ["stretchResponse"] = new[] { "stretchMotion" },
-                ["resetOnDisable"] = new[] { "resetWhenDisabled" },
-                ["squashParameter"] = new[] { "squishParameter" },
-            };
-
-            private static readonly Dictionary<System.Type, Names> s_types = new Dictionary<System.Type, Names>();
-            /// <summary>When no type is known: the newest names.</summary>
-            public static readonly Names Newest = new Names(null);
-
-            private readonly System.Type _type;
-            private readonly Dictionary<string, string> _paths = new Dictionary<string, string>();
-            /// <summary>The <see cref="ChainRules"/> with these names, made when first needed.</summary>
-            public IReadOnlyList<MirrorRule> Rules;
-
-            private Names(System.Type type) { _type = type; }
-
-            public static Names Of(System.Type type)
-            {
-                if (type == null) return Newest;
-                if (!s_types.TryGetValue(type, out var names)) s_types.Add(type, names = new Names(type));
-                return names;
-            }
-
-            /// <summary>The path of a field by its newest name. <paramref name="parent"/>: the path it is in, with the dot.</summary>
-            public string Path(string name, string parent = "")
-            {
-                if (_type == null || !kOlder.TryGetValue(name, out var older)) return parent + name;
-                if (!_paths.TryGetValue(parent + name, out string path))
-                {
-                    path = new[] { name }.Concat(older).Select(n => parent + n).FirstOrDefault(p => TypeCheck.Missing(_type, new[] { p }).Count == 0) ?? parent + name;
-                    _paths.Add(parent + name, path);
-                }
-                return path;
-            }
-        }
-
         // Those of the component being read, or of the type being added.
-        private Names _names = Names.Newest;
+        private YaspNames _names = YaspNames.Newest;
+        // The rules with the names of each type, made when first needed.
+        private readonly Dictionary<YaspNames, IReadOnlyList<MirrorRule>> _rules = new Dictionary<YaspNames, IReadOnlyList<MirrorRule>>();
 
         private static PhysBoneNames NewChainNames() => new PhysBoneNames
         {
@@ -187,7 +136,7 @@ namespace YanK.PhysicsConverter
         // which collides with nothing, as 0 does), and copied as it is that would not read back.
         private static System.Func<FieldValue, FieldValue> Within(float min, float max = float.MaxValue) => v => FieldValue.Of(Mathf.Clamp(v.Float, min, max));
 
-        protected override IReadOnlyList<MirrorRule> ChainRules => _names.Rules ??= NewChainRules();
+        protected override IReadOnlyList<MirrorRule> ChainRules => _rules.TryGetValue(_names, out var rules) ? rules : _rules[_names] = NewChainRules();
 
         private MirrorRule[] NewChainRules() => new[]
         {
@@ -249,7 +198,7 @@ namespace YanK.PhysicsConverter
 
         protected override bool Runs(Component component, Transform root, ReadContext context)
         {
-            _names = Names.Of(component.GetType());
+            _names = YaspNames.Of(component.GetType());
             using (var data = new SerializedObject(component))
             {
                 int version = data.FindProperty("dataVersion")?.intValue ?? kDataVersion, model = data.FindProperty("settings.model")?.intValue ?? kModel;
@@ -271,7 +220,7 @@ namespace YanK.PhysicsConverter
                 using (var data = new SerializedObject(output))
                 {
                     if (data.FindProperty("chain")?.objectReferenceValue != component) continue;
-                    var names = Names.Of(output.GetType());
+                    var names = YaspNames.Of(output.GetType());
                     for (int i = 0; i < kParameters.Length; i++)
                     {
                         string path = names.Path(kParameters[i]), name = data.FindProperty(path)?.stringValue;

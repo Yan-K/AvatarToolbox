@@ -14,7 +14,11 @@ namespace YanK.PhysicsConverter
         /// <summary>The kinds, in the order of <see cref="ConstraintKind"/>.</summary>
         protected static readonly ConstraintKind[] Kinds = (ConstraintKind[])Enum.GetValues(typeof(ConstraintKind));
 
-        protected readonly ConstraintNames Names;
+        /// <summary>
+        /// The same for every version of a system, but for one that has renamed fields: that sets those of the component being read
+        /// or of the type being added, one at a time.
+        /// </summary>
+        protected ConstraintNames Names { get; set; }
 
         /// <param name="names">For a system other than Unity, VRChat and ImitatedConstraint; null for those.</param>
         protected ConstraintAdapter(SystemId id, string displayName, int maxPerTarget, ConstraintNames names = null)

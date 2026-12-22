@@ -16,7 +16,7 @@ namespace YanK.PhysicsConverter
 
         protected override IReadOnlyList<string> SpringNames { get; } = new[] { "inertia", "spring" };
 
-        protected override void Adding(System.Type type) => _names = Names.Of(type);
+        protected override void Adding(System.Type type) => _names = YaspNames.Of(type);
 
         // As the Inspector of YASP calls them: without the unit, and Return Strength only Return.
         protected override string Label(string name)
@@ -93,7 +93,7 @@ namespace YanK.PhysicsConverter
             if (type == null) return;
             var set = sheet.Set;
             var animator = set.Host.GetComponentInParent<Animator>(true);
-            var names = Names.Of(type);
+            var names = YaspNames.Of(type);
             var output = context.Ops.AddComponent(ObjectRef.To(set.Host), type);
             context.Ops.SetEnabled(output, set.Enabled);
             context.Ops.Set(output, "chain", FieldValue.Of(sheet.Component));

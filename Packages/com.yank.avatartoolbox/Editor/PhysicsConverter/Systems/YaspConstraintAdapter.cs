@@ -16,11 +16,13 @@ namespace YanK.PhysicsConverter
         /// <summary>The number of the system.</summary>
         public const SystemId YaspConstraints = SystemId.YaspConstraint;
 
-        private const string kChain = "YanK.Yasp.YaspChain", kVersion = "dataVersion", kAnimated = "targetIsAnimated";
+        private const string kChain = "YanK.Yasp.YaspChain", kVersion = "dataVersion", kActivated = "activatedObjects";
         // What this tool knows. Data of a newer version could mean something else.
         private const int kDataVersion = 1;
 
-        private static readonly ConstraintNames kNames = new ConstraintNames
+        private static readonly Dictionary<YaspNames, ConstraintNames> s_names = new Dictionary<YaspNames, ConstraintNames>();
+
+        private static ConstraintNames NamesIn(YaspNames version) => s_names.TryGetValue(version, out var names) ? names : s_names[version] = new ConstraintNames
         {
             Active = "active", Weight = "weight", Locked = "locked",
             PositionAtRest = "restPosition", PositionOffset = "positionOffset", PositionAxes = "positionAxes",
@@ -28,7 +30,8 @@ namespace YanK.PhysicsConverter
             ScaleAtRest = "restScale", ScaleOffset = "scaleOffset", ScaleAxes = "scaleAxes",
             AimAxis = "aimAxis", UpAxis = "upAxis", WorldUp = "upMode", WorldUpVector = "upVector",
             UpObject = "upObject", UseUpObject = "useUpObject", Roll = "rollDegrees",
-            Target = "target", LocalSpace = "inLocalSpace", FreezeToWorld = "holdInWorld", RebakeOffsets = "rebakeWhenReleased", Smoothing = "smoothingSeconds",
+            Target = version.Path("constrainedObject"), LocalSpace = "inLocalSpace", FreezeToWorld = "holdInWorld", RebakeOffsets = version.Path("rebakeOnRelease"),
+            Smoothing = "smoothingSeconds",
             Sources = new[] { "sources." },
             AxisSuffixes = new[] { ".x", ".y", ".z" },
             LookAtHasAxes = true,
@@ -41,16 +44,29 @@ namespace YanK.PhysicsConverter
 
         // Without the place of the first source there is no telling where any of them are.
         private static readonly string[] kSources = { "sources.item0.transform" };
+        // Only what every version has; the others are in YaspNames.
         private static readonly string[] kCommon =
         {
-            kVersion, "target", "active", "weight", "locked", kAnimated, "inLocalSpace", "holdInWorld", "rebakeWhenReleased", "smoothingSeconds",
+            kVersion, "active", "weight", "locked", "inLocalSpace", "holdInWorld", "smoothingSeconds",
             "sources.count", "sources.item0.weight", "sources.item0.positionOffset", "sources.item0.rotationOffsetDegrees",
             "sources.item15.transform", "sources.more",
         };
 
-        public YaspConstraintAdapter() : base(YaspConstraints, "YASP Constraints", int.MaxValue, kNames)
+        public YaspConstraintAdapter() : base(YaspConstraints, "YASP Constraints", int.MaxValue, NamesIn(YaspNames.Newest))
         {
-            Types = Kinds.Select(kind => new TypeSpec(NameOf(kind)) { CreateIn = new[] { "YanK.Yasp" }, Essential = kSources, Expected = kCommon.Concat(Names.Of(kind)).ToArray() }).ToArray();
+            Types = Kinds.Select(kind => new TypeSpec(NameOf(kind))
+            {
+                CreateIn = new[] { "YanK.Yasp" }, Essential = kSources, Expected = kCommon.Concat(Names.Of(kind)).ToArray(), Optional = new[] { kActivated },
+            }).ToArray();
+        }
+
+        // Those of the component being read, or of the type being added.
+        private YaspNames _names = YaspNames.Newest;
+
+        private void Use(Type type)
+        {
+            _names = YaspNames.Of(type);
+            Names = NamesIn(_names);
         }
 
         public override IReadOnlyList<TypeSpec> Types { get; }
@@ -68,6 +84,7 @@ namespace YanK.PhysicsConverter
                     return null;
                 }
 
+            Use(item.Component.GetType());
             var model = (ConstraintSpec)base.Read(item, context);
             // Only the chains of YASP are known here. They are what a constraint of YASP is usually used with.
             if (MovesBone(model) && IsInChain(model.Target, context)) context.Report(OnChain(model.Target));
@@ -76,19 +93,20 @@ namespace YanK.PhysicsConverter
             return model;
         }
 
-        protected override ConstraintKind ReadKind(Component component, Fields fields) => Kinds.First(kind => NameOf(kind) == component.GetType().FullName);
+        protected override ConstraintKind ReadKind(Component component, Fields fields) => Kinds.First(kind => component.GetType().Name.EndsWith(kind + "Constraint", StringComparison.Ordinal));
 
         protected override void ReadRest(ConstraintSpec model, Fields fields, ReadContext context)
         {
             model.Locked = fields.Bool(Names.Locked, Feature.ConstraintLock, true);
             ReadPlaces(model, fields, context);
-            // It clears the places after the last source itself, and the version was checked before.
-            fields.Ignore("sources", kVersion);
+            // It clears the places after the last source itself, and the version was checked before. What was activated is only for its Inspector.
+            fields.Ignore("sources", kVersion, kActivated);
 
             // Blending with the animated pose instead of the rest pose only shows when the rest pose would.
+            string animated = _names.Path("objectIsAnimated");
             var pulling = ConstraintMath.Pulling(model).ToList();
-            if (model.Weight != 1f || model.Sources.Count > 0 && pulling.Count == 0) fields.Bool(kAnimated, Feature.AnimatedRest, false);
-            else fields.Ignore(kAnimated);
+            if (model.Weight != 1f || model.Sources.Count > 0 && pulling.Count == 0) fields.Bool(animated, Feature.AnimatedRest, false);
+            else fields.Ignore(animated);
 
             // A single source counts in full, which Unity and VRChat only do at a weight of 1. A scale keeps its weight: its offset
             // takes the weight into account in all of them.
@@ -122,7 +140,18 @@ namespace YanK.PhysicsConverter
         {
             WritePlaces(spec, writer);
             // The others blend with the rest pose.
-            writer.Set(kAnimated, FieldValue.Of(false));
+            writer.Set(_names.Path("objectIsAnimated"), FieldValue.Of(false));
+        }
+
+        /// <summary>
+        /// What the button Activate of its Inspector remembers: the object that moves, then its sources. Without it the Inspector asks to
+        /// click Activate, which would put other offsets in place of the converted ones. Not for one that was never activated.
+        /// </summary>
+        private static void WriteActivated(ConstraintSpec spec, ObjectRef component, OpWriter ops)
+        {
+            var sources = spec.Sources.Where(source => source.Transform).Select(source => source.Transform).ToList();
+            if (sources.Count == 0 || !spec.Active && !spec.Locked) return;
+            ops.SetArray(component, kActivated, sources.Prepend(spec.Target).Select(t => FieldValue.Of(ObjectRef.To(t))).ToList(), optional: true);
         }
 
         public override void Plan(SourceItem item, PlanContext context)
@@ -143,9 +172,12 @@ namespace YanK.PhysicsConverter
             if (OnSameTarget(model, context).Any(other => other.model.Host != model.Host))
                 context.Report(new Issue(IssueLevel.Approximate, "ypcOrder", "{0} may run these in a different order", Id));
 
-            var component = context.Ops.AddComponent(ObjectRef.To(model.Host), context.TypeOf(NameOf(spec.Kind)));
+            var type = context.TypeOf(NameOf(spec.Kind));
+            Use(type);
+            var component = context.Ops.AddComponent(ObjectRef.To(model.Host), type);
             context.Drives(component, spec.Target, spec.Kind);
             Write(spec, component, context.Ops);
+            WriteActivated(spec, component, context.Ops);
 
             context.Handled(Feature.ConstraintTarget, Feature.LocalSpace, Feature.FreezeToWorld, Feature.RebakeOffsets, Feature.Smoothing, Feature.ConstraintLock);
             if (model.ExtraPositionOffset == Vector3.zero) context.Handled(Feature.ComponentOffset);
