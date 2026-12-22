@@ -159,11 +159,22 @@ namespace YanK.PoseEditor
         public override void SaveChanges()
         {
             var edited = _doc.actors.Where(d => d.edited).ToList();
+            var ids = edited.Select(d => d.id).ToArray();
             var over = OwnFiles(edited, out var fresh);
             if (!MayReplace(over) || over.Count > 0 && !Write(over, Distances)) return;
             foreach (var data in fresh)
                 if (!AskFile(data, out var file) || !Write(new List<(int id, string path)> { file }, Distances)) return;
-            if (!_doc.Edited) base.SaveChanges();
+            // Not the others: one with a clip that was just written over only counts as unsaved since then.
+            if (_doc.IsEdited(ids)) return;
+            _autosave.Discard();
+            base.SaveChanges();
+            // Unity looks at that right away. Where something else kept the window open, it shows again what isn't saved.
+            EditorApplication.delayCall += () =>
+            {
+                if (this == null) return;
+                Refresh();
+                _autosave.Touch();
+            };
         }
 
         public override void DiscardChanges()

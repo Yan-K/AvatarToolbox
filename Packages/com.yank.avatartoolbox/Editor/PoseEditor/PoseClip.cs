@@ -372,7 +372,8 @@ namespace YanK.PoseEditor
             {
                 try { AssetDatabase.CreateAsset(clip, path); }
                 catch (UnityException e) { Debug.LogWarning("Pose Editor: " + e.Message); }
-                if (AssetDatabase.Contains(clip)) there = clip;
+                // While Unity holds back imports, as when it closes several windows at once, the AssetDatabase doesn't know the file yet.
+                if (EditorUtility.IsPersistent(clip) || File.GetLastWriteTimeUtc(path) != before) there = clip;
                 else
                 {
                     Object.DestroyImmediate(clip);

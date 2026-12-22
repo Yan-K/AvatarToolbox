@@ -154,6 +154,14 @@ namespace YanK.PoseEditor
             }
         }
 
+        /// <summary>Whether one of these characters has unsaved changes. Others can have some since these were saved: those with a clip that was written over.</summary>
+        public bool IsEdited(IReadOnlyList<int> ids)
+        {
+            foreach (int id in ids)
+                if (Find(id) is PoseActorData data && data.edited) return true;
+            return false;
+        }
+
         /// <summary>A character to start with: its feet pinned, its pose still to be read.</summary>
         public PoseActorData Create(Animator animator)
         {
@@ -183,6 +191,8 @@ namespace YanK.PoseEditor
                 data.source = NextNumber();
                 data.lost.source = NextNumber();
                 data.writing = 0;
+                // Their clips may have been saved anew since.
+                data.own = data.lost.own = false;
             }
         }
 
@@ -231,9 +241,10 @@ namespace YanK.PoseEditor
             if (last == null || last.number == data.writing) return;
             bool mine = last.source != 0 && last.source == data.source;
             data.writing = last.number;
+            // One that was deleted leaves the character without a clip.
             data.clip = last.clip;
             data.frame = 0;
-            data.own = mine;
+            data.own = mine && last.clip != null;
             data.apart = last.apart;
             data.edited = IsUnsaved(data.edited, data.pose);
             if (data.mix.on) data.mix.edited = IsUnsaved(data.mix.edited, data.mix.from);

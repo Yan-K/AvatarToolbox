@@ -59,12 +59,11 @@ namespace YanK.PoseEditor
 
         public void Add(Writing writing)
         {
-            // A file that is gone has no pose any more.
-            _writings.RemoveAll(w => w.clip == null);
             _writings.Add(writing);
             for (int i = _writings.Count - 2; i >= 0; i--)
             {
-                // Only the last one of each clip and of each character's pose is asked for.
+                // Only the last one of each clip and of each character's pose is asked for. That also goes for a file that was
+                // deleted: without it one from before would be taken for the last, and version control can bring the file back.
                 var each = _writings[i];
                 bool clip = _writings.FindIndex(i + 1, w => w.clip == each.clip) >= 0, source = each.source == 0 || _writings.FindIndex(i + 1, w => w.source == each.source) >= 0;
                 if (clip && source) _writings.RemoveAt(i);
@@ -72,14 +71,16 @@ namespace YanK.PoseEditor
         }
 
         /// <summary>
-        /// What is in the clip of a pose now: the one it was saved to last, or else <paramref name="clip"/>. Null when that wasn't
-        /// written from here since the pose was loaded.
+        /// What is in the clip of a pose now: the one it was saved to last, also if that was deleted since, or else
+        /// <paramref name="clip"/>. Null when that wasn't written from here since the pose was loaded.
         /// </summary>
         public Writing Of(int source, AnimationClip clip)
         {
-            var own = source != 0 ? _writings.FindLast(w => w.source == source && w.clip != null) : null;
+            var own = source != 0 ? _writings.FindLast(w => w.source == source) : null;
             if (own != null) clip = own.clip;
-            return clip != null ? _writings.FindLast(w => w.clip == clip && w.number > source) : null;
+            else if (clip == null) return null;
+            // Two that were deleted are still told apart.
+            return _writings.FindLast(w => w.clip == clip && w.number > source);
         }
     }
 }

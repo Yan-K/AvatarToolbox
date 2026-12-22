@@ -90,6 +90,8 @@ namespace YanK.PoseEditor
             }
             _maximized = PoseKeeper.Maximized(this);
             _autosave = new PoseAutosave(_doc);
+            // Its last window may have given its file up (SaveChanges).
+            if (kept != null) _autosave.Touch();
             _left = PoseAutosave.Left;
             if (kept == null && Avatar == null && FromSelection() is Animator picked)
             {
