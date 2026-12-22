@@ -17,24 +17,28 @@ namespace YanK.PoseEditor
         public readonly float Scale, Below, Offset;
         public readonly int Digits;
         public readonly string Unit;
+        /// <summary>What is written in place of 0; null: the number like any other.</summary>
+        public readonly string Zero;
 
-        public NumberStyle(float scale, float offset, int digits, string unit) : this(scale, scale, offset, digits, unit) { }
+        public NumberStyle(float scale, float offset, int digits, string unit, string zero = null) : this(scale, scale, offset, digits, unit, zero) { }
 
-        private NumberStyle(float below, float scale, float offset, int digits, string unit)
+        private NumberStyle(float below, float scale, float offset, int digits, string unit, string zero)
         {
             Below = below;
             Scale = scale;
             Offset = offset;
             Digits = digits;
             Unit = unit;
+            Zero = zero;
         }
 
         /// <summary>−1 … 1 as degrees, with another angle at either end.</summary>
-        public static NumberStyle Angle(float left, float right) => new NumberStyle(left, right, 0f, 0, "°");
+        public static NumberStyle Angle(float left, float right) => new NumberStyle(left, right, 0f, 0, "°", null);
 
         public string Write(float value)
         {
             double number = Math.Round(value * (value < 0f ? Below : Scale) + Offset, Digits);
+            if (number == 0d && Zero != null) return Zero;
             // No "-0".
             return (number == 0d ? 0d : number).ToString("F" + Digits, CultureInfo.InvariantCulture) + Unit;
         }
@@ -43,6 +47,7 @@ namespace YanK.PoseEditor
         {
             value = 0f;
             text = (text ?? string.Empty).Trim();
+            if (Zero != null && text.Equals(Zero, StringComparison.OrdinalIgnoreCase)) text = "0";
             if (Unit.Length > 0 && text.EndsWith(Unit, StringComparison.Ordinal)) text = text.Substring(0, text.Length - Unit.Length);
             if (!float.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out float number) || float.IsNaN(number) || float.IsInfinity(number)) return false;
             number -= Offset;

@@ -119,7 +119,7 @@ namespace YanK.PoseEditor
             {
                 if (e.button != 0) return;
                 this.CapturePointer(e.pointerId);
-                PoseEditorWindow.Editing?.Compare(true);
+                PoseEditorWindow.Editing?.Compare(true, held: true);
                 e.StopPropagation();
             });
             RegisterCallback<PointerUpEvent>(e =>

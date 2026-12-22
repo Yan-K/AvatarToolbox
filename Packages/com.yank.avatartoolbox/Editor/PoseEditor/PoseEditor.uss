@@ -557,10 +557,22 @@
     -unity-font-style: bold;
 }
 
+/* It belongs to the button before it. */
+.pe-title__arrow {
+    width: 14px;
+}
+
 /* As high as the bone with the most rows: picking another one moves nothing. */
 .pe-selected__rows {
     flex-shrink: 0;
     height: 80px;
+}
+
+.pe-selected__toggle {
+    flex-shrink: 0;
+    align-items: center;
+    height: 20px;
+    margin: 0;
 }
 
 /* ── A slider's row ── */
@@ -623,6 +635,11 @@
     margin-top: 2px;
     border-top-width: 1px;
     border-top-color: var(--pe-border);
+}
+
+/* "Loaded". */
+.pe-more > .pe-slide__end {
+    width: 46px;
 }
 
 .pe-block--fingers .pe-slide__end {
@@ -898,6 +915,12 @@
     margin-left: 4px;
 }
 
+/* In the narrowest windows: the words need the room. */
+.pe-foot--tight > .pe-button,
+.pe-foot--tight > .pe-segment > .pe-button {
+    padding: 0 4px;
+}
+
 .pe-foot__send {
     flex-shrink: 1;
     min-width: 0;
@@ -1042,6 +1065,11 @@
 
 .pe-panel__slide > .pe-slide__end {
     width: 0;
+}
+
+/* Also for a word in place of the number. */
+.pe-panel__slide > .pe-number {
+    width: 52px;
 }
 
 .pe-panel__colors {

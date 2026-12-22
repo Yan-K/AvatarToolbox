@@ -26,14 +26,19 @@ namespace YanK.PoseEditor
         /// <summary>Whether the character had a mix when the page was last brought up to date; and whether the figure shows its parts.</summary>
         [NonSerialized] private bool _wasMixing, _mixOnMap;
         [NonSerialized] private VisualElement _mixBlock, _mixBody, _mixChosen;
+        [NonSerialized] private Label _mixTitle;
         [NonSerialized] private PoseIcon _mixFold, _mixFolded;
         [NonSerialized] private ListView _mixList;
         [NonSerialized] private PoseField _mixField;
         [NonSerialized] private PoseRow _mixRow;
         /// <summary>What the list shows a row for: only how many matters, the rows ask the character.</summary>
         private readonly List<int> _mixItems = new List<int>();
+        /// <summary>What each row shows now, the clip's by how often it was changed. Empty: the rows have to be filled again.</summary>
+        private readonly List<(string name, AnimationClip clip, int at, int frame, bool mirrored, float weight)> _mixShown = new List<(string, AnimationClip, int, int, bool, float)>();
         private readonly List<(Button button, BodyPart parts)> _mixChips = new List<(Button, BodyPart)>();
-        private readonly Dictionary<HumanBodyBones, float> _mixAmounts = new Dictionary<HumanBodyBones, float>();
+        /// <summary>What the figure shows, while <see cref="_mixMapped"/>; and the one that is made next.</summary>
+        private Dictionary<HumanBodyBones, float> _mixAmounts = new Dictionary<HumanBodyBones, float>(), _mixNext = new Dictionary<HumanBodyBones, float>();
+        [NonSerialized] private bool _mixMapped;
 
         /// <summary>The figure picks parts of the mix, not bones.</summary>
         private bool MixPicks => _mixOpen && Actor != null && Actor.MixLayers.Count > 0;
@@ -44,7 +49,7 @@ namespace YanK.PoseEditor
             opener.AddToClassList("pose-extras__opener");
             opener.Add(_mixFold = new PoseIcon("down", 11f));
             opener.Add(_mixFolded = new PoseIcon("right", 11f));
-            opener.Add(Text(T("ypeMix", "Mix"), "pose-extras__title"));
+            opener.Add(_mixTitle = Text(null, "pose-extras__title"));
 
             _mixItems.Clear();
             _mixList = new ListView(_mixItems, kMixRow, () => new MixRow(this), (row, i) => ((MixRow)row).Set(i))
@@ -63,8 +68,12 @@ namespace YanK.PoseEditor
             {
                 _mixLayer = to;
                 Actor?.MoveMix(from, to);
-                // Whatever came of it, once the list has let go.
-                _mixList.schedule.Execute(RefreshMix);
+                // Whatever came of it, once the list has let go: the rows are others now, also where they show the same.
+                _mixList.schedule.Execute(() =>
+                {
+                    _mixShown.Clear();
+                    RefreshMix();
+                });
             };
 
             _mixField = new PoseField(typeof(AnimationClip), false, T("ypeMixAdd", "Add Clip"));
@@ -128,6 +137,16 @@ namespace YanK.PoseEditor
             Show(_mixBody, _mixOpen);
             Show(_mixFold, _mixOpen);
             Show(_mixFolded, !_mixOpen);
+            NameMix();
+            // A list that didn't show may not have filled all of its rows.
+            _mixShown.Clear();
+        }
+
+        /// <summary>Folded, the title says how many are in it.</summary>
+        private void NameMix()
+        {
+            int count = !_mixOpen && Actor != null ? Actor.MixLayers.Count : 0;
+            _mixTitle.text = count > 0 ? T("ypeMix", "Mix") + " " + count : T("ypeMix", "Mix");
         }
 
         /// <summary>Done: what was mixed stays, or all goes back to before it. Undo brings the list back either way.</summary>
@@ -386,21 +405,41 @@ namespace YanK.PoseEditor
             int count = Actor != null ? Actor.MixLayers.Count : 0;
             // Without Edit there is nothing to choose from; the choice is for when it is on again.
             if (Actor != null) _mixLayer = Mathf.Clamp(_mixLayer, 0, Mathf.Max(0, count - 1));
+            NameMix();
             Show(_mixList, count > 0);
             Show(_mixChosen, count > 0);
             // A row in the hand is the list's own, until it is let go.
             if (!_mixList.HasPointerCapture(PointerId.mousePointerId))
             {
-                if (_mixItems.Count != count)
+                bool changed = _mixItems.Count != count;
+                if (changed)
                 {
                     _mixItems.Clear();
                     for (int i = 0; i < count; i++) _mixItems.Add(i);
                     _mixList.style.height = Mathf.Min(count, kMixRows) * kMixRow;
                 }
-                _mixList.RefreshItems();
+                if (TakeShown(count) || changed) _mixList.RefreshItems();
                 MarkMixRow();
             }
             RefreshMixParts();
+        }
+
+        /// <summary>Notes what the rows have to show, and returns whether that is something else than before.</summary>
+        private bool TakeShown(int count)
+        {
+            bool changed = _mixShown.Count > count;
+            if (changed) _mixShown.RemoveRange(count, _mixShown.Count - count);
+            for (int i = 0; i < count; i++)
+            {
+                var layer = Actor.MixLayers[i];
+                var clip = layer.tag.kind == SourceKind.Clip ? layer.tag.clip : null;
+                var now = (NameOf(layer.tag), clip, clip != null ? EditorUtility.GetDirtyCount(clip) : 0, layer.tag.frame, layer.mirrored, layer.weight);
+                if (i == _mixShown.Count) _mixShown.Add(now);
+                else if (_mixShown[i].Equals(now)) continue;
+                else _mixShown[i] = now;
+                changed = true;
+            }
+            return changed;
         }
 
         /// <summary>The figure, the parts and the slider, for the row chosen.</summary>
@@ -410,7 +449,7 @@ namespace YanK.PoseEditor
             {
                 if (!_mixOnMap) return;
                 // It is for the bones again.
-                _mixOnMap = false;
+                _mixOnMap = _mixMapped = false;
                 _map.SetAmounts(null);
                 var primary = SelectedBones();
                 _map.SetSelection(_bones, primary);
@@ -420,7 +459,7 @@ namespace YanK.PoseEditor
             // Read anew each time: Undo puts another one in its place.
             var layer = Actor.MixLayers[_mixLayer];
             PoseMask strength = layer.strength, has = layer.goal.has;
-            _mixAmounts.Clear();
+            _mixNext.Clear();
             _bones.Clear();
             for (int b = 0; b < Humanoid.BoneCount; b++)
             {
@@ -428,10 +467,15 @@ namespace YanK.PoseEditor
                 float amount = strength.Get(bone) * has.Get(bone);
                 if (amount == 0f) continue;
                 _bones.Add(bone);
-                _mixAmounts[bone] = amount * layer.weight;
+                _mixNext[bone] = amount * layer.weight;
             }
-            _map.SetAmounts(_mixAmounts);
-            _map.SetSelection(_bones, HumanBodyBones.LastBone);
+            if (!_mixMapped || !Same(_mixNext, _mixAmounts))
+            {
+                _mixMapped = true;
+                (_mixAmounts, _mixNext) = (_mixNext, _mixAmounts);
+                _map.SetAmounts(_mixAmounts);
+                _map.SetSelection(_bones, HumanBodyBones.LastBone);
+            }
             foreach (var (button, parts) in _mixChips)
             {
                 bool there = has.Get(parts) > 0f;
@@ -439,6 +483,14 @@ namespace YanK.PoseEditor
                 button.EnableInClassList("pe-chip--in", there && (parts == BodyPart.All ? strength.IsWhole : strength.Get(parts) > 0f));
             }
             _mixRow.Set(layer.weight);
+        }
+
+        private static bool Same(Dictionary<HumanBodyBones, float> one, Dictionary<HumanBodyBones, float> other)
+        {
+            if (one.Count != other.Count) return false;
+            foreach (var pair in one)
+                if (!other.TryGetValue(pair.Key, out float amount) || amount != pair.Value) return false;
+            return true;
         }
     }
 }

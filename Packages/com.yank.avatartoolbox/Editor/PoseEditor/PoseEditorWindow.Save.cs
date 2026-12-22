@@ -19,10 +19,11 @@ namespace YanK.PoseEditor
         private GenericMenu SaveMenu()
         {
             var menu = new GenericMenu();
-            bool posing = Actor != null && !Comparing;
+            // It also opens without a pose, for those a crash left.
+            bool posing = HasPose && Actor != null && !Comparing;
             if (_allButton.ClassListContains("pe-hidden") && _doc.actors.Count > 1)
             {
-                Add(menu, Item(T("ypeSaveAllItem", "Save All")), () => Save(_doc.actors.Where(d => d.edited).ToArray()), _doc.Edited);
+                Add(menu, Item(T("ypeSaveAllItem", "Save All")), () => Save(_doc.actors.Where(d => d.edited).ToArray()), HasPose && _doc.Edited);
                 menu.AddSeparator(string.Empty);
             }
 
@@ -37,6 +38,11 @@ namespace YanK.PoseEditor
                 menu.AddSeparator(string.Empty);
                 // Without Edit nobody knows yet whether the avatars stand apart.
                 Add(menu, Item(T("ypeSaveDistances", "Include Distance Between Characters")), () => Distances = !Distances, _stage == null || _stage.HasDistances, Distances);
+            }
+            if (PoseAutosave.Kept is PoseAutosave.LeftOver left)
+            {
+                menu.AddSeparator(string.Empty);
+                Add(menu, Item(string.Empty, string.Format(T("ypeRestoreLeft", "Restore Unsaved Poses ({0})"), TimeOf(left))), RestoreLeft);
             }
             return menu;
         }

@@ -15,7 +15,7 @@ namespace YanK.PoseEditor
         private const string kFolderKey = "YanK.PoseEditor.Folder", kDefaultFolderKey = "YanK.PoseEditor.DefaultFolder", kDistancesKey = "YanK.PoseEditor.Distances";
 
         [NonSerialized] private Button _saveButton, _allButton, _saveAs, _saveMore, _applyButton, _folderButton;
-        [NonSerialized] private VisualElement _saveDot, _saves, _footMain, _footName;
+        [NonSerialized] private VisualElement _saveDot, _footMain, _footName;
         [NonSerialized] private TextField _nameField;
         /// <summary>What to do with the name being typed.</summary>
         [NonSerialized] private Action<string> _named;
@@ -32,13 +32,12 @@ namespace YanK.PoseEditor
             _saveAs = MakeButton(null, T("ypeSaveAs", "Save As…"), () => SaveAs(Data));
             _saveMore = MakeButton("down", null, () => Drop(SaveMenu(), _saveMore), T("ypeSaveMoreTip", "Other ways to save"), 9f);
             _saveMore.AddToClassList("pe-segment__arrow");
-            _saves = Segment(_saveButton, _allButton, _saveAs, _saveMore);
             _applyButton = MakeButton(null, string.Empty, () => ApplyToScene(Actor));
             OnRight(_applyButton, () =>
             {
                 if (_doc.actors.Count > 1) Drop(ApplyMenu(), _applyButton);
             });
-            _footMain = Box("pe-foot__line", _saves, _applyButton, Space(), BuildSend());
+            _footMain = Box("pe-foot__line", Segment(_saveButton, _allButton, _saveAs, _saveMore), _applyButton, Space(), BuildSend());
             // The buttons are new ones, so they are told anew.
             _unsaved = null;
 
@@ -71,7 +70,11 @@ namespace YanK.PoseEditor
         {
             if (!IsBuilt) return;
             bool several = _doc != null && _doc.actors.Count > 1;
-            _saves.SetEnabled(HasPose);
+            _saveButton.SetEnabled(HasPose);
+            _allButton.SetEnabled(HasPose && _doc.Edited);
+            _saveAs.SetEnabled(HasPose);
+            // The poses a crash left can be restored without one here.
+            _saveMore.SetEnabled(HasPose || PoseAutosave.HasKept);
             _applyButton.SetEnabled(HasPose && Actor != null && !Comparing);
             _applyButton.tooltip = T("ypeApplySceneTip", "Puts the pose on the avatar in the scene, where it stays when Edit is off") + (several ? "\n" + T("ypeApplyAllTip", "Right-click: all characters") : string.Empty);
             Show(_saveDot, several);
@@ -90,7 +93,8 @@ namespace YanK.PoseEditor
             bool narrow = width < (several ? 480f : 424f), tight = width < (several ? 388f : 376f);
             // Then it is in the menu.
             Show(_allButton, several && !narrow);
-            _applyButton.Q<Label>().text = tight ? T("ypeApply", "Apply") : T("ypeApplySceneShort", "Apply to Scene");
+            _footMain.EnableInClassList("pe-foot--tight", tight);
+            _applyButton.Q<Label>().text = tight ? T("ypeToScene", "To Scene") : T("ypeApplySceneShort", "Apply to Scene");
             if (!IdleMasterLink.IsHere) return;
             _sendButton.Q<Label>().text = narrow ? T("ypeSendShort", "Idle Master") : T("ypeSend", "Send to Idle Master");
             Show(_sendButton.Q<PoseIcon>(), !tight);
@@ -105,7 +109,7 @@ namespace YanK.PoseEditor
                 if (data.edited) unsaved += data.id + ",";
             if (unsaved == _unsaved) return;
             _unsaved = unsaved;
-            _allButton.SetEnabled(unsaved.Length > 0);
+            _allButton.SetEnabled(HasPose && unsaved.Length > 0);
             if (unsaved.Length > 0) saveChangesMessage = T("ypeUnsaved", "Poses that are not saved to a clip:") + "\n" + string.Join("\n", _doc.actors.Where(d => d.edited).Select(NameOf));
         }
 

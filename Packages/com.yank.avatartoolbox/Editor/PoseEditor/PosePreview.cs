@@ -219,6 +219,73 @@ namespace YanK.PoseEditor
             }
         }
 
+        // ── A copy made meanwhile ──
+
+        /// <summary>
+        /// What another tool has just copied, if this preview has a hand in it: a posed avatar, one whose Animator is held still, or
+        /// what such a one is in. Null otherwise. The copy still has all its objects, and its name with something added.
+        /// </summary>
+        public Transform OriginalOf(Transform copy)
+        {
+            if (!IsActive) return null;
+            string name = copy.name;
+            Transform found = null;
+            int least = int.MaxValue;
+            foreach (var rig in _held.Keys) Look(rig.Animator);
+            foreach (var animator in _animators.Keys) Look(animator);
+            return found;
+
+            void Look(Animator animator)
+            {
+                for (var at = animator != null ? animator.transform : null; at != null; at = at.parent)
+                {
+                    // One with the very same name is an earlier copy, unless this isn't a copy at all but the avatar.
+                    if (at != copy && (at.name.Length >= name.Length || !name.StartsWith(at.name, System.StringComparison.Ordinal))) continue;
+                    int apart = Apart(at, copy);
+                    // Of several alike the one that stands like it; "Avatar (1)" also begins like "Avatar".
+                    if (apart < 0 || apart > least || apart == least && at.name.Length <= found.name.Length) continue;
+                    found = at;
+                    least = apart;
+                }
+            }
+        }
+
+        /// <summary>How many of the objects below them stand differently; -1 when those aren't the same ones.</summary>
+        private static int Apart(Transform one, Transform other)
+        {
+            if (one.childCount != other.childCount) return -1;
+            int apart = 0;
+            for (int i = 0; i < one.childCount; i++)
+            {
+                Transform a = one.GetChild(i), b = other.GetChild(i);
+                int below = a.name == b.name ? Apart(a, b) : -1;
+                if (below < 0) return -1;
+                apart += below;
+                if (a.localPosition != b.localPosition || a.localRotation != b.localRotation) apart++;
+            }
+            return apart;
+        }
+
+        /// <summary>Has the copy stand as its original does now that the preview is over. Where the whole of it stands is its own.</summary>
+        public static void Align(Transform original, Transform copy)
+        {
+            if (original.TryGetComponent(out Animator animator) && copy.TryGetComponent(out Animator copied) && copied.cullingMode != animator.cullingMode)
+                copied.cullingMode = animator.cullingMode;
+            if (original.TryGetComponent(out SkinnedMeshRenderer renderer) && copy.TryGetComponent(out SkinnedMeshRenderer other))
+                for (int i = 0; Has(renderer, i) && Has(other, i); i++)
+                {
+                    float own = renderer.GetBlendShapeWeight(i);
+                    if (other.GetBlendShapeWeight(i) != own) other.SetBlendShapeWeight(i, own);
+                }
+            for (int i = 0; i < original.childCount && i < copy.childCount; i++)
+            {
+                Transform from = original.GetChild(i), to = copy.GetChild(i);
+                if (!to.localPosition.Equals(from.localPosition)) to.localPosition = from.localPosition;
+                if (!to.localRotation.Equals(from.localRotation)) to.localRotation = from.localRotation;
+                Align(from, to);
+            }
+        }
+
         /// <summary>Ends a preview that lost its window (a crash or reload in between).</summary>
         public static void StopLeftovers()
         {

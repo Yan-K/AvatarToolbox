@@ -10,14 +10,15 @@ namespace YanK.PoseEditor
     /// <summary>
     /// Writes unsaved poses to a file in the project's Library once no one has touched them for a moment, so that a crash
     /// doesn't take them along. Poses that were saved or given up leave no file; one that is there when the editor starts anew
-    /// is what a crash left, and stays until the user took it or declined (<see cref="Left"/>).
+    /// is what a crash left (<see cref="Left"/>), and stays until the user took it or another crash left newer ones.
     /// </summary>
     internal sealed class PoseAutosave
     {
         /// <summary>Seconds without a change before it writes, and the longest it waits while one change follows the other.</summary>
         internal const double Quiet = 2, Longest = 30;
         private const string kKey = "YanK.PoseEditor.Autosave", kSession = kKey + ".Session", kOwner = kKey + ".Owner";
-        private const string kNow = "Autosave.json", kLeft = "Left.json";
+        /// <summary>This session's; what a crash left and the user is asked about; the same after they closed the question. Never more than one of the last two.</summary>
+        private const string kNow = "Autosave.json", kLeft = "Left.json", kClosed = "LeftClosed.json";
 
         /// <summary>Where a character's avatar is, to find it again in another session.</summary>
         [Serializable]
@@ -173,22 +174,34 @@ namespace YanK.PoseEditor
 
         // ── After a crash ──
 
-        /// <summary>The poses a session before this one left, or null.</summary>
-        public static LeftOver? Left
+        /// <summary>The poses a session before this one left and the user is still to be asked about, or null.</summary>
+        public static LeftOver? Left => Look(kLeft);
+
+        /// <summary>The same, also after the user closed the question (<see cref="Decline"/>).</summary>
+        public static LeftOver? Kept => Look(kLeft) ?? Look(kClosed);
+
+        /// <summary>Whether there is a file for <see cref="Kept"/>, without reading it.</summary>
+        public static bool HasKept
         {
             get
             {
-                var content = Load();
-                if (content == null) return null;
-                var names = new List<string>();
-                var missing = new List<string>();
-                foreach (var place in content.places)
-                {
-                    names.Add(place.name);
-                    if (Find(place) == null) missing.Add(place.name);
-                }
-                return new LeftOver(File.GetLastWriteTime(PathOf(kLeft)), names, missing);
+                Begin();
+                return File.Exists(PathOf(kLeft)) || File.Exists(PathOf(kClosed));
             }
+        }
+
+        private static LeftOver? Look(string file)
+        {
+            var content = Load(file);
+            if (content == null) return null;
+            var names = new List<string>();
+            var missing = new List<string>();
+            foreach (var place in content.places)
+            {
+                names.Add(place.name);
+                if (Find(place) == null) missing.Add(place.name);
+            }
+            return new LeftOver(File.GetLastWriteTime(PathOf(file)), names, missing);
         }
 
         /// <summary>
@@ -197,7 +210,8 @@ namespace YanK.PoseEditor
         /// </summary>
         public static bool Restore(PoseStageDocument doc)
         {
-            var content = Load();
+            string file = kLeft;
+            var content = Load(file) ?? Load(file = kClosed);
             if (content == null) return false;
             for (int i = 0; i < content.actors.Count; i++)
             {
@@ -210,15 +224,17 @@ namespace YanK.PoseEditor
                 data.edited = true;
             }
             doc.Put(content.actors, content.active);
-            Delete(kLeft);
+            Delete(file);
             return true;
         }
 
-        /// <summary>Forgets the poses that were left: the user doesn't want them.</summary>
+        /// <summary>The user closed the question: they aren't asked about these poses again, but can still restore them (<see cref="Kept"/>).</summary>
         public static void Decline()
         {
             Begin();
-            Delete(kLeft);
+            if (!File.Exists(PathOf(kLeft))) return;
+            Delete(kClosed);
+            Move(kLeft, kClosed);
         }
 
         /// <summary>First thing in a session of the editor: what is there from the last one is moved aside, out of the way of this one's.</summary>
@@ -228,16 +244,16 @@ namespace YanK.PoseEditor
             SessionState.SetBool(kSession + Folder, true);
             if (!File.Exists(PathOf(kNow))) return;
             Delete(kLeft);
-            try { File.Move(PathOf(kNow), PathOf(kLeft)); }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Debug.LogWarning("Pose Editor: " + e.Message); }
+            Delete(kClosed);
+            Move(kNow, kLeft);
         }
 
-        private static Content Load()
+        private static Content Load(string file)
         {
             Begin();
-            if (!File.Exists(PathOf(kLeft))) return null;
+            if (!File.Exists(PathOf(file))) return null;
             var content = new Content();
-            try { EditorJsonUtility.FromJsonOverwrite(File.ReadAllText(PathOf(kLeft)), content); }
+            try { EditorJsonUtility.FromJsonOverwrite(File.ReadAllText(PathOf(file)), content); }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { return null; }
             return content.version == 1 && content.actors.Count > 0 && content.actors.Count == content.places.Count ? content : null;
         }
@@ -250,6 +266,13 @@ namespace YanK.PoseEditor
         private static void Delete(string file)
         {
             try { if (File.Exists(PathOf(file))) File.Delete(PathOf(file)); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Debug.LogWarning("Pose Editor: " + e.Message); }
+        }
+
+        /// <summary>It keeps the time it was written.</summary>
+        private static void Move(string file, string to)
+        {
+            try { File.Move(PathOf(file), PathOf(to)); }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Debug.LogWarning("Pose Editor: " + e.Message); }
         }
 

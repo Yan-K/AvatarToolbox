@@ -161,7 +161,7 @@ namespace YanK.PoseEditor
                     break;
                 default:
                     var slider = (PoseSlider)setting;
-                    var style = new NumberStyle(1f, 0f, slider.Max - slider.Min < 10f ? 1 : 0, slider.Unit == "%" || slider.Unit == "×" ? slider.Unit : " " + slider.Unit);
+                    var style = new NumberStyle(1f, 0f, slider.Max - slider.Min < 10f ? 1 : 0, slider.Unit == "%" || slider.Unit == "×" ? slider.Unit : " " + slider.Unit, PoseView.WordForZero(slider));
                     var row = new PoseRow(new VisualElement(), null, slider.Min, slider.Max, slider.Min, style);
                     row.AddToClassList("pe-panel__slide");
                     row.Changed += value => slider.Value = (float)Math.Round(value, style.Digits);
@@ -177,7 +177,8 @@ namespace YanK.PoseEditor
 
         private VisualElement Line(PoseSwitch each)
         {
-            var box = new Toggle { tooltip = each.Tip };
+            // While the loaded poses show, the window says so.
+            var box = new Toggle { tooltip = each == PoseEditorWindow.StartSwitch ? null : each.Tip };
             box.RegisterValueChangedCallback(e =>
             {
                 each.Set(e.newValue);

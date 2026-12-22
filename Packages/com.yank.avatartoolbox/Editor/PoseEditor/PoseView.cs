@@ -57,7 +57,7 @@ namespace YanK.PoseEditor
         private static readonly PoseSlider s_handleSize = Add(new PoseSlider(G.Look, "HandleSize", 1f, 0.4f, 2f, "×", () => T("ypeHandleSize", "Arrow and Ring Size")));
         private static readonly PoseSlider s_opacity = Add(new PoseSlider(G.Look, "Opacity", 100f, 10f, 100f, "%", () => T("ypeOpacity", "Opacity")));
         private static readonly PoseSlider s_coveredOpacity = Add(new PoseSlider(G.Look, "CoveredOpacity", 35f, 0f, 100f, "%", () => T("ypeOpacityBehind", "Opacity When Behind")));
-        private static readonly PoseSlider s_otherStrands = Add(new PoseSlider(G.Look, "OtherStrands", 25f, 0f, 100f, "%", () => T("ypeOtherStrands", "Other Chains")));
+        private static readonly PoseSlider s_otherStrands = Add(new PoseSlider(G.Look, "OtherStrands", 25f, 0f, 100f, "%", () => T("ypeOtherStrands", "Other Chains Opacity")));
         private static readonly PoseSlider s_nearMouse = Add(new PoseSlider(G.Look, "NearMouse", 0f, 0f, 400f, "px", () => T("ypeNearMouse", "Show Near Mouse")));
 
         // ── What shows ──
@@ -222,6 +222,9 @@ namespace YanK.PoseEditor
         /// <summary>It has nothing to say for now: the panel hides it.</summary>
         public static bool IsIdle(PoseSetting setting) => setting == s_chainsFollowBy && !s_chainsFollow.Value;
 
+        /// <summary>What a slider says in place of 0 where that is no amount but no limit; null: the number.</summary>
+        public static string WordForZero(PoseSetting setting) => setting == s_nearMouse ? T("ypeAlways", "Always") : null;
+
         public static bool Limits { get => s_limits.Value; set => s_limits.Value = value; }
         /// <summary>Dragging the knee of a pinned foot takes the hips along.</summary>
         public static bool HipsFollow { get => s_hipsFollow.Value; set => s_hipsFollow.Value = value; }
@@ -230,8 +233,11 @@ namespace YanK.PoseEditor
         public static void ResetShouldersFollow() => s_shouldersFollow.Reset();
         /// <summary>How softly extra bones bend when they are pulled: 0 as even as they can, 1 stiff at the root and loose at the tip.</summary>
         public static float Softness => s_softness.Value / 100f;
+        public static PoseSlider SoftnessBy => s_softness;
         /// <summary>How far around the chains beside a pulled one go along: 0 none … 1 all of them, the farther ones always less.</summary>
         public static float ChainsFollow => s_chainsFollow.Value ? s_chainsFollowBy.Value / 100f : 0f;
+        /// <summary>Whether they do at all.</summary>
+        public static PoseToggle ChainsFollowing => s_chainsFollow;
         /// <summary>The head turns along with eyes that look at something. How far: <see cref="HeadFollowsBy"/>.</summary>
         public static bool HeadFollows { get => s_headFollows.Value; set => s_headFollows.Value = value; }
         public static PoseSlider HeadFollowsBy => s_headFollowsBy;

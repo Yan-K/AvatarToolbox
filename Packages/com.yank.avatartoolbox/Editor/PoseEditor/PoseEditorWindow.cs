@@ -40,6 +40,8 @@ namespace YanK.PoseEditor
         [NonSerialized] private PoseHandles _handles;
         [NonSerialized] private PoseAutosave _autosave;
         [NonSerialized] private bool _resume;
+        /// <summary>Edit only makes way for a build, and comes back after it.</summary>
+        [NonSerialized] private bool _building;
         /// <summary>A window that is maximized while this one is there all the same: not the reason for this one to go.</summary>
         [NonSerialized] private EditorWindow _maximized;
 
@@ -103,6 +105,9 @@ namespace YanK.PoseEditor
             PoseView.Changed += OnOptions;
             YanKLocalization.LanguageChanged += OnLanguage;
             IdleMasterLink.PreviewAsked += HandOver;
+            BuildLink.Starting += OnBuildStarting;
+            BuildLink.Over += OnBuildOver;
+            BuildLink.Copied += OnAvatarCopied;
             EditorApplication.quitting += PoseKeeper.Quit;
             YanKUpdateChecker.CheckOnWindowOpen();
             // On the next update: after a script reload other windows may still be giving the avatar back.
@@ -119,6 +124,9 @@ namespace YanK.PoseEditor
             PoseView.Changed -= OnOptions;
             YanKLocalization.LanguageChanged -= OnLanguage;
             IdleMasterLink.PreviewAsked -= HandOver;
+            BuildLink.Starting -= OnBuildStarting;
+            BuildLink.Over -= OnBuildOver;
+            BuildLink.Copied -= OnAvatarCopied;
             EditorApplication.quitting -= PoseKeeper.Quit;
             EndStage();
             _autosave?.Flush();
@@ -153,6 +161,34 @@ namespace YanK.PoseEditor
         {
             if (change == PlayModeStateChange.ExitingEditMode) EndStage();
             else if (change == PlayModeStateChange.EnteredEditMode) Resume();
+            RefreshState();
+        }
+
+        /// <summary>The VRChat SDK is about to copy an avatar: they all stand as in the scene until it is done.</summary>
+        private void OnBuildStarting()
+        {
+            if (_stage == null && !_resume) return;
+            _building = true;
+            _resume = false;
+            EndStage();
+            RefreshState();
+        }
+
+        private void OnBuildOver()
+        {
+            if (!_building) return;
+            _building = false;
+            _resume = true;
+        }
+
+        /// <summary>NDMF only tells once it has copied an avatar, so the copy is put right too. The bake is over by the next update.</summary>
+        private void OnAvatarCopied(GameObject copy)
+        {
+            var original = _stage?.Preview.OriginalOf(copy.transform);
+            if (original == null) return;
+            EndStage();
+            PosePreview.Align(original, copy.transform);
+            _resume = true;
             RefreshState();
         }
 

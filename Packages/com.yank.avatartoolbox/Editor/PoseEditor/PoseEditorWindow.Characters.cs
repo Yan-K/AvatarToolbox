@@ -21,13 +21,14 @@ namespace YanK.PoseEditor
             public PoseField Field;
             public Label Name;
             public VisualElement Edited, Dot, Close;
+            /// <summary>What it was made for: with the field, and with which marks.</summary>
+            public bool Open, Hidden, Locked;
         }
 
         [NonSerialized] private ScrollView _characters;
         [NonSerialized] private Button _addButton;
         [NonSerialized] private VisualElement _empty;
         private readonly List<CharacterTab> _characterTabs = new List<CharacterTab>();
-        [NonSerialized] private string _tabsForm;
         /// <summary>The user took the last character off: what they click in the Hierarchy next isn't meant for the window.</summary>
         [NonSerialized] private bool _emptied;
 
@@ -63,10 +64,8 @@ namespace YanK.PoseEditor
         /// </summary>
         private void BuildTabsOfCharacters()
         {
-            string form = TabsForm;
-            if (form != _tabsForm || _characterTabs.Count == 0 || _characterTabs[0].parent == null)
+            if (!TabsFit || _characterTabs[0].parent == null)
             {
-                _tabsForm = form;
                 _characters.Clear();
                 _characterTabs.Clear();
                 if (!IsEmpty)
@@ -99,9 +98,26 @@ namespace YanK.PoseEditor
             RefreshCharacters();
         }
 
-        /// <summary>What the tabs are made of.</summary>
-        private string TabsForm => (IsEmpty ? string.Empty : string.Concat(_doc.actors.Select(FormOf))) + (ShowsEmpty ? "1" : string.Empty);
-        private string FormOf(PoseActorData data) => (IsOpen(data) ? "1" : "0") + (data.hidden ? "h" : "") + (data.locked ? "l" : "");
+        /// <summary>
+        /// The tabs are made as they have to be now, whoever each one is for: that of the empty page also does for its first
+        /// character. Asked with every change of a pose, so nothing is made for it.
+        /// </summary>
+        private bool TabsFit
+        {
+            get
+            {
+                int count = IsEmpty ? 0 : _doc.actors.Count;
+                // There is always one: without characters that of the empty page.
+                if (_characterTabs.Count != count + (ShowsEmpty ? 1 : 0)) return false;
+                for (int i = 0; i < _characterTabs.Count; i++)
+                {
+                    var tab = _characterTabs[i];
+                    var data = i < count ? _doc.actors[i] : null;
+                    if (tab.Open != IsOpen(data) || tab.Hidden != (data != null && data.hidden) || tab.Locked != (data != null && data.locked)) return false;
+                }
+                return true;
+            }
+        }
 
         /// <summary>Its is the tab with the field: the character worked on, or null for the empty page.</summary>
         private bool IsOpen(PoseActorData data) => data == null || data == Data && !_adding;
@@ -119,7 +135,7 @@ namespace YanK.PoseEditor
 
         private CharacterTab MakeTab(PoseActorData data, bool alone)
         {
-            var tab = new CharacterTab { Edited = Box("pe-character__edited"), Dot = Box("pe-dot") };
+            var tab = new CharacterTab { Edited = Box("pe-character__edited"), Dot = Box("pe-dot"), Open = IsOpen(data), Hidden = data != null && data.hidden, Locked = data != null && data.locked };
             tab.AddToClassList("pe-character");
             tab.EnableInClassList("pe-character--on", IsOpen(data));
             tab.EnableInClassList("pe-character--alone", alone);
@@ -258,7 +274,7 @@ namespace YanK.PoseEditor
         {
             if (_characterTabs.Count == 0 || _characterTabs.Count != (IsEmpty ? 0 : _doc.actors.Count) + (ShowsEmpty ? 1 : 0)) return;
             // Undo hides and locks too.
-            if (TabsForm != _tabsForm)
+            if (!TabsFit)
             {
                 BuildTabsOfCharacters();
                 return;

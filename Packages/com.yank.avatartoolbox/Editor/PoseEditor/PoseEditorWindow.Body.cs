@@ -30,7 +30,7 @@ namespace YanK.PoseEditor
         [NonSerialized] private Button[] _sideButtons;
         [NonSerialized] private SideDots _selectedDots;
         [NonSerialized] private Label _selectedTitle;
-        [NonSerialized] private Button _selectedReset, _selectedPin, _selectedFlat;
+        [NonSerialized] private Button _selectedReset, _selectedPin, _selectedHold, _selectedFlat;
         [NonSerialized] private PoseRow _more;
         [NonSerialized] private ExtraList _extras;
         [NonSerialized] private ExtraGroups _groups;
@@ -45,6 +45,7 @@ namespace YanK.PoseEditor
         private PosePageView BuildBody()
         {
             _map = new BodyMap(Picture);
+            _mixMapped = false;
             _map.Picked += (bone, how) =>
             {
                 if (MixPicks) PickPart(bone, how);
@@ -197,17 +198,25 @@ namespace YanK.PoseEditor
             _selectedDots = new SideDots();
             _selectedTitle = Text(null, "pe-title__text");
             _selectedPin = Flat("pin", () => TogglePin(SelectedLimb), T("ypePinTip", "Keeps the hand or foot in place while the body moves"));
+            _selectedHold = Flat("down", () =>
+            {
+                if (Actor == null || SelectedLimb < 0) return;
+                var menu = new GenericMenu();
+                HoldItems(menu, SelectedLimb, string.Empty);
+                Drop(menu, _selectedHold);
+            }, null, 9f);
+            _selectedHold.AddToClassList("pe-title__arrow");
             _selectedFlat = Flat("ground", () =>
             {
                 if (SelectedLimb >= 2) Actor.FlattenFoot(SelectedLimb);
             }, T("ypeFlatFootTip", "Foot flat on the ground"));
             _selectedReset = Flat("reset", () => Actor?.Reset(_stage.SelectedParts), T("ypeResetBoneTip", "Back to how it was loaded"));
             _selectedRows = Box("pe-selected__rows");
-            _more = new PoseRow(new Label(T("ypeStart", "Start")), new Label(T("ypeMore", "More")), -1f, 1f, 0f, NumberStyle.Amount, true, true) { tooltip = T("ypeMoreTip", "Nearer to the loaded pose, or further away from it") };
+            _more = new PoseRow(new Label(T("ypeStart", "Loaded")), new Label(T("ypeMore", "More")), -1f, 1f, 0f, NumberStyle.Amount, true, true) { tooltip = T("ypeMoreTip", "Nearer to the loaded pose, or further away from it") };
             _more.AddToClassList("pe-more");
             _more.Changed += value => Actor?.Exaggerate(_stage.SelectedParts, value);
             Ends(_more);
-            _selectedBlock = Block(Box("pe-title", _selectedDots, _selectedTitle, _selectedPin, _selectedFlat, _selectedReset), _selectedRows, _more);
+            _selectedBlock = Block(Box("pe-title", _selectedDots, _selectedTitle, _selectedPin, _selectedHold, _selectedFlat, _selectedReset), _selectedRows, _more);
             _selectedBlock.AddToClassList("pe-block--first");
             return _selectedBlock;
         }
@@ -273,7 +282,11 @@ namespace YanK.PoseEditor
         private void SelectInBody()
         {
             var primary = SelectedBones();
-            if (!MixPicks) _map.SetSelection(_bones, primary);
+            if (!MixPicks)
+            {
+                _map.SetSelection(_bones, primary);
+                _mixMapped = false;
+            }
             if (_stage != null) _extras.SetSelection(_stage.Selection);
             foreach (var button in _sideButtons) button.SetEnabled(_stage == null || _stage.HasSides);
 
@@ -284,6 +297,7 @@ namespace YanK.PoseEditor
             int limb = SelectedLimb, more = _stage != null ? _stage.Selection.Count - 1 : 0;
             _selectedTitle.text = link != null ? link.Label + (more > 0 ? " +" + more : string.Empty) : target ? T("ypeEyeTarget", "Eye Target") : T("ypeWholeBody", "Whole Body");
             Show(_selectedPin, limb >= 0);
+            Show(_selectedHold, limb >= 0);
             Show(_selectedFlat, limb >= 2 && link.Bone == Humanoid.Limbs[limb].End);
             Show(_selectedReset, !target);
             _more.SetEnabled(!target);
@@ -292,7 +306,10 @@ namespace YanK.PoseEditor
             if (Actor != null && _stage.Primary == PoseStage.Nothing) AddWhole();
             else if (target) AddVector(T("ypePosition", "Position"), () => Data.eyeTarget, v => Actor.MoveEyeTarget(v));
             else if (link != null && !link.IsHuman)
+            {
                 AddVector(T("ypeRotation", "Rotation"), () => Signed(link.Copy.localRotation), v => Actor.Rotate(link, (link.Copy.parent.rotation * Quaternion.Euler(v)).normalized));
+                if (Actor.CanMove(link)) AddPull();
+            }
             else if (link != null && link.Bone == HumanBodyBones.Hips)
             {
                 // The body's frame: upright is 0, whichever way the rig's bone points.
@@ -325,6 +342,26 @@ namespace YanK.PoseEditor
             AddVector(T("ypeRotation", "Rotation"), () => Signed(Data.pose.bodyRotation), v => Move(() => (new Vector3(hips.x, 0f, hips.z), (Quaternion.Euler(v) * Quaternion.Inverse(turn)).normalized)));
         }
 
+        /// <summary>How a strand bends when it is pulled, and whether those beside it come along: the same two options as in the eye's panel.</summary>
+        private void AddPull()
+        {
+            var softness = PoseView.SoftnessBy;
+            var row = Wide(softness.Label, softness.Min, softness.Max, softness.Min, new NumberStyle(1f, 0f, 0, softness.Unit));
+            row.Changed += value => softness.Value = Mathf.Round(value);
+            row.ResetRequested += softness.Reset;
+            _selectedRows.Add(row);
+            var follow = PoseView.ChainsFollowing;
+            var box = new Toggle { text = follow.Label };
+            box.AddToClassList("pe-selected__toggle");
+            box.RegisterValueChangedCallback(e => follow.Value = e.newValue);
+            _selectedRows.Add(box);
+            _refreshSelected += () =>
+            {
+                row.Set(softness.Value);
+                box.SetValueWithoutNotify(follow.Value);
+            };
+        }
+
         /// <summary>Both sides' dots where Symmetry makes the rows below work on both.</summary>
         private void ColorSelected()
         {
@@ -343,7 +380,10 @@ namespace YanK.PoseEditor
         /// <summary>A reset is for one side also where the sliders below move both: then it has that side's colour. −1: the usual one.</summary>
         private static void ColorReset(Button reset, int side)
         {
-            reset.style.color = side >= 0 ? PoseColors.Of(side) : new StyleColor(StyleKeyword.Null);
+            var color = side >= 0 ? PoseColors.Of(side) : new StyleColor(StyleKeyword.Null);
+            // Asked with every change of a pose. The colour, not the side: the user can choose others.
+            if (reset.style.color == color) return;
+            reset.style.color = color;
             reset.Q<PoseIcon>().MarkDirtyRepaint();
         }
 

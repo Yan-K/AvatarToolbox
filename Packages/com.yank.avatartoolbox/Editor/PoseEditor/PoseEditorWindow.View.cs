@@ -24,11 +24,14 @@ namespace YanK.PoseEditor
         [NonSerialized] private PoseViewPanel _viewPanel;
         [NonSerialized] private Tool _shownTool = Tool.None;
 
-        // A line that lies on the page's lower end, so that nothing moves when it comes and goes: a problem, the poses a crash left, or the pose that was loaded over.
+        // A line that lies on the page's lower end, so that nothing moves when it comes and goes: the loaded poses are showing, a problem, the poses a crash left, or the
+        // pose that was loaded over.
         [NonSerialized] private VisualElement _notice;
         [NonSerialized] private Label _noticeText;
         [NonSerialized] private Button _noticeButton;
         [NonSerialized] private string _problem;
+        /// <summary>The problem came up while the loaded poses were showing.</summary>
+        [NonSerialized] private bool _toldMeanwhile;
         [NonSerialized] private PoseAutosave.LeftOver? _left;
 
         /// <summary>The window is there, with everything in it.</summary>
@@ -56,8 +59,8 @@ namespace YanK.PoseEditor
             _pageViews = new[] { BuildBody(), BuildHands(), BuildFace() };
             foreach (var page in _pageViews) _pages.Add(page);
             _pages.Add(BuildEmpty());
-            BuildNotice(_pages);
-            root.Add(_pages);
+            // Over the pages, not in them: it can be used while they can't.
+            root.Add(Box("pe-pages", _pages, BuildNotice()));
             _foot = BuildFoot();
             root.Add(_foot);
 
@@ -161,6 +164,8 @@ namespace YanK.PoseEditor
 
         private static void SetOn(VisualElement button, bool on)
         {
+            // Asked with every change of a pose.
+            if (button.ClassListContains("pe-on") == on) return;
             button.EnableInClassList("pe-on", on);
             // They are painted in the colour of the text.
             button.Query<PoseIcon>().ForEach(icon => icon.MarkDirtyRepaint());
@@ -241,7 +246,7 @@ namespace YanK.PoseEditor
             }
             else
             {
-                _viewPanel = new PoseViewPanel(_viewButton, OnlySwitch);
+                _viewPanel = new PoseViewPanel(_viewButton, OnlySwitch, StartSwitch);
                 _viewPanel.Closed += ToggleViewPanel;
                 rootVisualElement.Add(_viewPanel);
             }
@@ -250,21 +255,25 @@ namespace YanK.PoseEditor
 
         // ── The line that says something ──
 
-        private void BuildNotice(VisualElement pages)
+        private VisualElement BuildNotice()
         {
             _noticeText = Text(null, "pe-notice__text");
             _noticeButton = MakeButton(null, string.Empty, OnNotice);
             _notice = Box("pe-notice", _noticeText, _noticeButton, Flat("plus", Dismiss, T("ypeDismiss", "Dismiss"), 11f));
             _notice[2].AddToClassList("pe-notice__close");
-            pages.Add(_notice);
+            return _notice;
         }
 
         /// <summary>Tells the user of a problem, until the next thing that works or until they close it; null takes it away.</summary>
         private void Say(string problem)
         {
             _problem = problem;
+            _toldMeanwhile = problem != null && Comparing;
             RefreshNotice();
         }
+
+        /// <summary>The line says that the loaded poses are showing: over all it said before, but not over a problem that came up since. Not while a key or button is held for them.</summary>
+        private bool TellsOfStart => Comparing && !_held && !(_toldMeanwhile && _problem != null);
 
         /// <summary>A pose whose clip brought the distance to the first character along is that far off twice, and the user hasn't said yet that it should be.</summary>
         private bool CountsTwice => Actor != null && _leftTwice != (Data.id, Data.clip) && _stage.CountsTwice(Actor);
@@ -273,15 +282,30 @@ namespace YanK.PoseEditor
         private void RefreshNotice()
         {
             if (!IsBuilt) return;
+            var button = _noticeButton.Q<Label>();
+            bool start = TellsOfStart;
+            // Then the line stays as it was, and can't be used either.
+            _notice.SetEnabled(!Comparing || !_held);
+            // Closing it would only hide why nothing can be used.
+            Show(_notice[2], !start);
+            if (start)
+            {
+                Show(_notice, true);
+                _notice.RemoveFromClassList("pe-notice--problem");
+                Show(_noticeButton, true);
+                _noticeText.text = T("ypeShowingLoaded", "Showing the loaded pose");
+                button.text = T("ypeBackToEdit", "Back");
+                _notice.tooltip = null;
+                return;
+            }
             bool plain = _problem == null && _left == null && Actor != null && !_adding, twice = plain && CountsTwice, lost = plain && !twice && Actor.HasLost;
             Show(_notice, _problem != null || _left != null || twice || lost);
             _notice.EnableInClassList("pe-notice--problem", _problem != null);
             Show(_noticeButton, _problem == null);
-            var button = _noticeButton.Q<Label>();
             if (_problem != null) _noticeText.text = _problem;
             else if (_left is PoseAutosave.LeftOver left)
             {
-                _noticeText.text = string.Format(T("ypeLeftOver", "Unsaved poses, {0}"), left.Saved.ToString(left.Saved.Date == DateTime.Today ? "t" : "g"));
+                _noticeText.text = string.Format(T("ypeLeftOver", "Unsaved poses, {0}"), TimeOf(left));
                 button.text = T("ypeRestore", "Restore");
             }
             else if (twice)
@@ -297,20 +321,34 @@ namespace YanK.PoseEditor
             _notice.tooltip = _problem ?? (_left is PoseAutosave.LeftOver over ? string.Join("\n", over.Names) : null);
         }
 
+        /// <summary>When the poses a crash left were written; today only the hour.</summary>
+        private static string TimeOf(PoseAutosave.LeftOver left) => left.Saved.ToString(left.Saved.Date == DateTime.Today ? "t" : "g");
+
         private void OnNotice()
         {
-            if (_left != null)
-            {
-                _left = null;
-                Undo.RegisterCompleteObjectUndo(_doc, "Restore Poses");
-                PoseAutosave.Restore(_doc);
-                _editing = true;
-                if (_stage != null) _stage.Sync();
-                else StartStage();
-                RefreshState();
-            }
+            if (TellsOfStart) Compare(false);
+            else if (_left != null) RestoreLeft();
             else if (CountsTwice) _stage.CountOnce(Actor);
             else if (Actor != null && Actor.HasLost) Actor.BringBack();
+        }
+
+        /// <summary>The poses a crash left take the place of all that are here. A step of its own: Undo brings those back, unsaved ones too.</summary>
+        private void RestoreLeft()
+        {
+            _left = null;
+            _problem = null;
+            _adding = _emptied = false;
+            // Others may be unsaved.
+            _unsaved = null;
+            Undo.IncrementCurrentGroup();
+            Undo.RegisterCompleteObjectUndo(_doc, "Restore Poses");
+            PoseAutosave.Restore(_doc);
+            _editing = true;
+            if (_stage != null) _stage.Sync();
+            else StartStage();
+            RefreshState();
+            // Their file is gone. Without an avatar there is no stage to tell of the change.
+            _autosave.Touch();
         }
 
         private void Dismiss()

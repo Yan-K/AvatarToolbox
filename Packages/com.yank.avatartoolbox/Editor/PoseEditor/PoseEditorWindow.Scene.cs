@@ -58,6 +58,8 @@ namespace YanK.PoseEditor
         [NonSerialized] private (bool on, bool taken) _shownIsolation;
         /// <summary>The window the key for the starting pose was pressed in, while it is down.</summary>
         [NonSerialized] private EditorWindow _heldIn;
+        /// <summary>The starting poses only show while that key or the toolbar's button is held down. Letting go is the way back, so nothing is said about it.</summary>
+        [NonSerialized] private bool _held;
 
         /// <summary>For the button that has to be held down, with the key as the user has set it.</summary>
         internal static string HoldTip => T("ypeHoldStartTip", "Hold to see the poses as they were loaded") + KeyOf(kStartKey);
@@ -90,6 +92,7 @@ namespace YanK.PoseEditor
             _isolation.Stop();
             _shownIsolation = default;
             _heldIn = null;
+            _held = false;
             if (Editing == this) Editing = null;
             SceneChanged?.Invoke();
         }
@@ -144,16 +147,26 @@ namespace YanK.PoseEditor
         private bool Comparing => _stage != null && _stage.ShowsStart;
 
         /// <param name="heldIn">The window a key is held down in: leaving it ends it. Without one it lasts until it is switched off, or the user clicks into the Scene view.</param>
-        internal void Compare(bool on, EditorWindow heldIn = null)
+        /// <param name="held">The mouse is held down for it.</param>
+        internal void Compare(bool on, EditorWindow heldIn = null, bool held = false)
         {
             if (_stage == null || on && !_stage.ShowStart()) return;
             _heldIn = on ? heldIn : null;
+            _held = on && (held || heldIn != null);
             if (!on) _stage.ShowPose();
+            // Also where they showed already: it may stay now, or no longer.
+            RefreshNotice();
         }
 
         private void OnCompared()
         {
-            if (!_stage.ShowsStart) _heldIn = null;
+            if (!_stage.ShowsStart)
+            {
+                _heldIn = null;
+                _held = false;
+            }
+            _toldMeanwhile = false;
+            RefreshNotice();
             RefreshScene();
         }
 

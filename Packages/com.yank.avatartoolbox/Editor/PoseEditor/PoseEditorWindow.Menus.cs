@@ -73,7 +73,7 @@ namespace YanK.PoseEditor
             {
                 bool leg = limb >= 2, on = Data.pins[limb].on;
                 Add(menu, Item(leg ? T("ypePinFoot", "Pin Foot") : T("ypePinHand", "Pin Hand")), () => TogglePin(limb), true, on);
-                HoldItems(menu, limb);
+                HoldItems(menu, limb, T("ypePinTo", "Pin To") + "/");
                 if (Actor.PointerOf(limb, out _))
                 {
                     string way = (leg ? T("ypeKneeWay", "Knee Direction") : T("ypeElbowWay", "Elbow Direction")) + "/";
@@ -111,10 +111,9 @@ namespace YanK.PoseEditor
             }
         }
 
-        /// <summary>The nearest bones a hand or foot can be held on, then all bones of every character.</summary>
-        private void HoldItems(GenericMenu menu, int limb)
+        /// <summary>The nearest bones a hand or foot can be held on, then all bones of every character. <paramref name="path"/>: the menu they are in, with a slash; empty: in this one.</summary>
+        private void HoldItems(GenericMenu menu, int limb, string path)
         {
-            string path = T("ypePinTo", "Pin To") + "/";
             bool held = Actor.HeldOn(limb, out var on, out var bone);
             void Place(string under, PoseActor actor, Link link, string name) => Add(menu, Item(under, name), () =>
             {
