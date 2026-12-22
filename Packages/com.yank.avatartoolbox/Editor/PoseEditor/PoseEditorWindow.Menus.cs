@@ -162,12 +162,12 @@ namespace YanK.PoseEditor
             (T("ypePartsLegs", "Legs"), BodyPart.WholeLeftLeg | BodyPart.WholeRightLeg), (T("ypeShowExtraBones", "Extra Bones"), BodyPart.Extras),
         };
 
-        /// <summary>All of it to the loaded pose: the other ones are the buttons beside. Or first which part, then to which pose.</summary>
+        /// <summary>The whole pose to one of those it can start in; or first which part, then to which pose.</summary>
         private GenericMenu ResetMenu()
         {
             var menu = new GenericMenu();
             if (_stage == null) return menu;
-            Add(menu, Item(T("ypeLoadedPose", "Loaded Pose")), () => Actor?.Reset(PoseMask.All));
+            ResetItems(menu, string.Empty, () => PoseMask.All);
             menu.AddSeparator(string.Empty);
             if (_stage.Primary != PoseStage.Nothing) ResetItems(menu, T("ypeSelectedBones", "Selected") + "/", () => _stage.SelectedParts);
             foreach (var (name, parts) in Parts)
@@ -177,6 +177,12 @@ namespace YanK.PoseEditor
             }
             return menu;
         }
+
+        /// <summary>For the buttons of it, here and on the Scene view's toolbar.</summary>
+        internal void DropResetMenu(VisualElement under) => Drop(ResetMenu(), under);
+
+        /// <summary>There is a pose to reset, and it shows.</summary>
+        internal bool CanReset => Actor != null && !Comparing;
 
         /// <summary>What is selected goes to the other side from this one (0 left, 1 right), with IK all that moves with it; everything when nothing is.</summary>
         private void CopySide(int from)

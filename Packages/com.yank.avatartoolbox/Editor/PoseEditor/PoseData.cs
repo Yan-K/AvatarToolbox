@@ -61,6 +61,14 @@ namespace YanK.PoseEditor
             return copy;
         }
 
+        /// <summary>The same muscles and body but for what is lost when a pose is read off an avatar: no joint turned by half a degree, nothing moved by a millimetre.</summary>
+        public bool IsClose(PoseData other)
+        {
+            for (int m = 0; m < muscles.Length; m++)
+                if (Mathf.Abs(muscles[m] - other.muscles[m]) > 0.003f) return false;
+            return (bodyPosition - other.bodyPosition).sqrMagnitude < 1e-6f && Quaternion.Angle(bodyRotation, other.bodyRotation) < 0.2f;
+        }
+
         public void SetExtra(string path, Quaternion rotation)
         {
             var extra = new Extra { path = path, rotation = rotation };

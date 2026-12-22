@@ -126,9 +126,12 @@ namespace YanK.PoseEditor
             // First: it lets go of the avatars that were deleted.
             _stage.Tick();
             // Taken over by another preview, or no avatar is left.
-            if (!_stage.IsValid || !_stage.Preview.IsActive) StopEditing();
-            else TickScene();
+            if (_stage.IsValid && _stage.Preview.IsActive) TickScene();
+            else StopEditing(_stage.Actors.Count == 0 ? NoAvatar : Taken);
         }
+
+        private static string NoAvatar => T("ypeMissingAvatarTip", "Its avatar isn't in the scene");
+        private static string Taken => T("ypeEditTaken", "Edit is off: another preview started");
 
         // ── The stage ──
 
@@ -185,19 +188,26 @@ namespace YanK.PoseEditor
             SceneView.RepaintAll();
         }
 
-        private void StopEditing()
+        /// <param name="why">For the user to read when it wasn't them who switched it off.</param>
+        private void StopEditing(string why = null)
         {
             _editing = false;
             EndStage();
             RefreshState();
+            if (why != null) Say(why);
         }
 
         private void SetEditing(bool on)
         {
             _editing = on;
             Say(null);
-            if (on) StartStage();
-            else StopEditing();
+            if (!on) StopEditing();
+            else
+            {
+                StartStage();
+                // Never without a word.
+                if (_stage == null && _problem == null) Say(Playing ? T("ypeNotInPlayMode", "Not in Play Mode") : NoAvatar);
+            }
         }
 
         /// <summary>The switches of the posing take effect at once, and what shows them follows.</summary>
@@ -210,6 +220,8 @@ namespace YanK.PoseEditor
                 _stage.Limits = PoseView.Limits;
                 _stage.HipsFollow = PoseView.HipsFollow;
                 _stage.ShouldersFollow = PoseView.ShouldersFollow;
+                _stage.Softness = PoseView.Softness;
+                _stage.ChainsFollow = PoseView.ChainsFollow;
                 _stage.HeadFollows = PoseView.HeadFollows ? PoseView.HeadFollowsBy.Value / 100f : 0f;
             }
             RefreshOptions();
@@ -217,6 +229,8 @@ namespace YanK.PoseEditor
 
         private void OnUndoRedo()
         {
+            // It is back.
+            if (_problem != null && _problem == NoAvatar && Avatar != null) Say(null);
             if (_stage != null)
             {
                 bool mixing = _wasMixing;

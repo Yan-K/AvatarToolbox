@@ -45,7 +45,7 @@ namespace YanK.PoseEditor
         /// <summary>The user wants Idle Master's preview: it needs the avatars. Merely going to its window leaves Edit on.</summary>
         private void HandOver()
         {
-            if (_stage != null) StopEditing();
+            if (_stage != null) StopEditing(Taken);
         }
 
         /// <summary>The characters that have a pose to send.</summary>

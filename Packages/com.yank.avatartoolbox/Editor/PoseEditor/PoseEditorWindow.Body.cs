@@ -12,9 +12,11 @@ namespace YanK.PoseEditor
     /// <summary>The body's page: the figure, the selected bone, what goes from one side to the other, and the extra bones. Mixing is in Mix.</summary>
     public sealed partial class PoseEditorWindow
     {
-        private const string kExtrasKey = "YanK.PoseEditor.ExtrasOpen", kShareKey = "YanK.PoseEditor.ExtrasShare";
-        /// <summary>The figure at its smallest, how high it would like to be beside an open list, and how low the user can drag it.</summary>
-        private const float kFigure = 260f, kFigureGood = 340f, kFigureLow = 140f;
+        private const string kExtrasKey = "YanK.PoseEditor.ExtrasOpen", kHeightKey = "YanK.PoseEditor.FigureHeight", kWidthKey = "YanK.PoseEditor.FigureWidth";
+        /// <summary>The figure at its smallest, how high it would like to be above an open list, and how small the user can drag it: each of its parts can still be clicked.</summary>
+        private const float kFigure = 260f, kFigureGood = 340f, kFigureLow = 200f;
+        /// <summary>The least width for what stands beside the figure: half of the narrowest page that has both side by side.</summary>
+        private const float kBeside = kWide / 2f;
         /// <summary>In a lower window the extra bones are closed until the user opens them.</summary>
         private const float kTall = 760f;
         /// <summary>Beside the figure they are open as soon as there is room for a few of them.</summary>
@@ -63,18 +65,22 @@ namespace YanK.PoseEditor
             page.Right.Add(BuildTools());
             page.Right.Add(BuildMix());
             page.Right.Add(BuildExtras());
+            page.Right.Add(_split = BuildSplit());
             return page.Watch();
         }
 
-        /// <summary>The heights of figure and list as they were last shared out, and for which page.</summary>
-        [NonSerialized] private (float width, float height, bool wide, float figure, float list) _shared;
-        /// <summary>What figure and list have together, and how much of it the user has dragged the list to (0 … 1); 0: not at all, then it is worked out.</summary>
-        [NonSerialized] private float _room, _share;
+        /// <summary>
+        /// How large the user has dragged the figure: its height with the rest below it, its part of the page's width with the
+        /// rest beside it. 0: not at all, then it is worked out.
+        /// </summary>
+        [NonSerialized] private float _figureHeight, _figureWidth;
+        /// <summary>What figure and list were given last, and for which page. Beside the rest the figure has a column of its own, and may be smaller than that is high.</summary>
+        [NonSerialized] private (float width, float height, bool wide, float figure, float list, float column, float size) _shared;
 
         /// <summary>
-        /// The figure takes what the rest leaves, the list of extra bones no more than it needs with all of its groups open, so
-        /// that opening one moves nothing. Once the user has dragged the line between them, it is as they left it. With too little
-        /// room for both the page scrolls.
+        /// The figure is as large as the user has dragged it, or takes what the rest leaves. The list of extra bones has what is
+        /// left then, no more than it needs with all of its groups open, so that opening one moves nothing. With too little room
+        /// for both the page scrolls.
         /// </summary>
         private float FitBody(float width, float height, bool wide)
         {
@@ -82,62 +88,90 @@ namespace YanK.PoseEditor
             bool open = !_mixOpen && (ExtrasWanted ?? (wide ? height - others >= kRoom : position.height >= kTall));
             if (_extras.Open != open) _extras.Open = open;
             // With Edit off there are no extra bones to list; nothing moves for that.
-            if (_groups == null && _shared.width == width && _shared.height == height && _shared.wide == wide) return Share(_shared.figure, _shared.list);
+            if (_groups == null && _shared.width == width && _shared.height == height && _shared.wide == wide) return Share();
             bool listed = !_extrasBlock.ClassListContains("pe-hidden");
             float rows = open ? _extras.FullHeight : 0f, head = listed ? kExtrasHead : 0f;
-            float all = listed ? head + rows : 0f, least = listed ? head + Mathf.Min(rows, 60f) : 0f;
-            bool splits = listed && !wide && rows > 0f, dragged = splits && _share > 0f;
-            Show(_split, splits);
-            _room = height - others;
-            float list = dragged ? Mathf.Max(least, Mathf.Min(_share * _room, _room - kFigureLow)) : Mathf.Clamp(wide ? _room : _room - kFigureGood, least, all);
-            _shared = (width, height, wide, Mathf.Max(dragged ? kFigureLow : kFigure, wide ? height : _room - list), list);
-            return Share(_shared.figure, list);
-
-            float Share(float figure, float extras)
+            float all = listed ? head + rows : 0f, least = listed ? head + Mathf.Min(rows, 60f) : 0f, room = height - others;
+            float figure, list, column = width, size = float.PositiveInfinity;
+            if (wide)
             {
-                _extrasBlock.style.height = extras;
-                _map.style.height = figure;
-                return wide ? Mathf.Max(figure, others + extras) : figure + others + extras;
+                // It grows and shrinks with its column, from how it stands in half of the page.
+                float half = width / 2f, usual = Mathf.Min(Mathf.Max(kFigure, height), BodyMap.HeightFor(half));
+                float narrowest = Mathf.Max(BodyMap.WidthFor(kFigureLow), half * kFigureLow / usual);
+                column = _figureWidth > 0f ? Mathf.Clamp(_figureWidth * width, narrowest, Mathf.Max(half, width - kBeside)) : half;
+                size = Mathf.Min(usual * column / half, BodyMap.HeightFor(column));
+                figure = Mathf.Max(height, size);
+                list = Mathf.Clamp(room, least, all);
+            }
+            else if (_figureHeight > 0f)
+            {
+                // Higher than the width allows it only gets where there would be nothing else.
+                figure = Mathf.Clamp(_figureHeight, kFigureLow, Mathf.Max(BodyMap.HeightFor(width), room - least));
+                list = Mathf.Clamp(room - figure, least, all);
+            }
+            else
+            {
+                list = Mathf.Clamp(room - kFigureGood, least, all);
+                figure = Mathf.Max(kFigure, room - list);
+            }
+            _shared = (width, height, wide, figure, list, column, size);
+            return Share();
+
+            float Share()
+            {
+                var page = Page(PosePage.Body);
+                page.Left.style.flexGrow = wide ? _shared.column : new StyleFloat(StyleKeyword.Null);
+                page.Right.style.flexGrow = wide ? width - _shared.column : new StyleFloat(StyleKeyword.Null);
+                _map.Highest = _shared.size;
+                _map.style.height = _shared.figure;
+                _extrasBlock.style.height = _shared.list;
+                return wide ? Mathf.Max(_shared.figure, others + _shared.list) : _shared.figure + others + _shared.list;
             }
         }
 
         private static float HeightOf(VisualElement element) => float.IsNaN(element.layout.height) ? 0f : element.layout.height;
 
-        /// <summary>The line between figure and list: dragged it goes where the user wants it, in windows of other heights too; a double-click has it worked out again.</summary>
+        /// <summary>The line between the figure and the rest, below it or beside it: dragged it makes the figure larger or smaller; a double-click has its size worked out again.</summary>
         private VisualElement BuildSplit()
         {
-            _share = EditorPrefs.GetFloat(kShareKey, 0f);
-            float from = 0f, list = 0f;
+            _figureHeight = EditorPrefs.GetFloat(kHeightKey, 0f);
+            _figureWidth = EditorPrefs.GetFloat(kWidthKey, 0f);
+            // The line above the extra bones there was before this one.
+            EditorPrefs.DeleteKey("YanK.PoseEditor.ExtrasShare");
+            Vector2 from = default;
+            float start = 0f;
             bool dragging = false;
             var split = Box("pe-split", Box("pe-split__grip"));
             split[0].pickingMode = PickingMode.Ignore;
-            void Take(float share)
+            float Size() => _shared.wide ? _shared.column / _shared.width : _shared.figure;
+            void Take(float size)
             {
-                _share = share;
+                if (_shared.wide) _figureWidth = size;
+                else _figureHeight = size;
                 Page(PosePage.Body).Arrange();
             }
             split.RegisterCallback<PointerDownEvent>(e =>
             {
-                // With Edit off the heights stay as they are.
+                // With Edit off all stays as it is.
                 if (e.button != 0 || _groups == null) return;
                 e.StopPropagation();
                 if (e.clickCount == 2)
                 {
-                    EditorPrefs.DeleteKey(kShareKey);
+                    EditorPrefs.DeleteKey(_shared.wide ? kWidthKey : kHeightKey);
                     Take(0f);
                     return;
                 }
                 split.CapturePointer(e.pointerId);
-                from = e.position.y;
-                list = _shared.list;
+                from = e.position;
+                start = Size();
                 dragging = false;
             });
             split.RegisterCallback<PointerMoveEvent>(e =>
             {
-                float way = from - e.position.y;
-                if (!split.HasPointerCapture(e.pointerId) || !(_room > 0f) || !dragging && Mathf.Abs(way) < 3f) return;
+                float way = _shared.wide ? e.position.x - from.x : e.position.y - from.y;
+                if (!split.HasPointerCapture(e.pointerId) || !dragging && Mathf.Abs(way) < 3f) return;
                 dragging = true;
-                Take(Mathf.Clamp((list + way) / _room, 0.001f, 1f));
+                Take(Mathf.Max(0.001f, start + (_shared.wide ? way / _shared.width : way)));
             });
             split.RegisterCallback<PointerUpEvent>(e =>
             {
@@ -150,7 +184,8 @@ namespace YanK.PoseEditor
                 if (!dragging) return;
                 dragging = false;
                 // Where the line is: the mouse may have gone on further than it could.
-                EditorPrefs.SetFloat(kShareKey, _share = _shared.list / _room);
+                Take(Size());
+                EditorPrefs.SetFloat(_shared.wide ? kWidthKey : kHeightKey, Size());
             });
             return split;
         }
@@ -390,9 +425,20 @@ namespace YanK.PoseEditor
         {
             var (left, right, sign) = EndsOf(muscle);
             VisualElement End(string text, string icon) => text != null ? new Label(text) : Box("pe-slide__icon", new PoseIcon(icon, 13f));
-            // A joint can stand past its limits: the number says so, and takes it too.
-            var row = new PoseRow(End(left, "twistL"), End(right, "twistR"), -1f, 1f, 0f, NumberStyle.Percent, reach: 0.5f);
-            row.Changed += value => Actor?.SetMuscle(muscle, sign * value);
+            // A joint can stand past its limits: the number says so, and takes it too. The eyes' own are so narrow that their slider goes past them.
+            bool wide = Humanoid.IsEye(Humanoid.BoneOf(muscle)) && Actor != null && !PoseView.Limits;
+            var (low, high) = wide ? Actor.Solver.Angles.RangeOf(muscle, MuscleAngles.EyesTyped) : (-2f, 2f);
+            float end = wide ? Mathf.Min(-low, high) : 1f;
+            var row = new PoseRow(End(left, "twistL"), End(right, "twistR"), -end, end, 0f, NumberStyle.Percent, reach: (Mathf.Max(-low, high) / end - 1f) / 2f);
+            row.Changed += value => Actor?.SetMuscle(muscle, Mathf.Clamp(sign * value, low, high));
+            if (Humanoid.IsEye(Humanoid.BoneOf(muscle)))
+            {
+                bool limits = PoseView.Limits;
+                _refreshSelected += () =>
+                {
+                    if (row.parent != null && limits != PoseView.Limits) SelectInBody();
+                };
+            }
             row.ResetRequested += () =>
             {
                 if (Actor == null) return;
@@ -472,8 +518,8 @@ namespace YanK.PoseEditor
             var ground = MakeButton("ground", T("ypeGround", "Ground"), () => Actor?.Ground(), T("ypeGroundTip", "Puts the lowest part of the body on the ground"));
             OnRight(ground, () => Drop(GroundMenu(), ground));
             _sideButtons = new[] { Side(1), Side(0) };
-            return _toolsBlock = Block(Box("pe-tools", _sideButtons[0], _sideButtons[1],
-                MakeButton("symmetry", T("ypeMirror", "Mirror"), () => Actor?.Mirror(), T("ypeMirrorTip", "Turns the whole pose left to right")), ground));
+            return _toolsBlock = Block(Box("pe-tools", MakeButton("symmetry", T("ypeMirror", "Mirror"), () => Actor?.Mirror(), T("ypeMirrorTip", "Turns the whole pose left to right")),
+                _sideButtons[0], _sideButtons[1], ground));
         }
 
         private GenericMenu GroundMenu()
@@ -526,7 +572,7 @@ namespace YanK.PoseEditor
                     if (at is Scroller || at.ClassListContains("pose-extras__head") || at.ClassListContains(BaseVerticalCollectionView.itemUssClassName)) return;
                 _stage.ClearSelection();
             }, TrickleDown.TrickleDown);
-            _extrasBlock = Block(_extras, _split = BuildSplit());
+            _extrasBlock = Block(_extras);
             _extrasBlock.AddToClassList("pe-block--extras");
             return _extrasBlock;
         }
