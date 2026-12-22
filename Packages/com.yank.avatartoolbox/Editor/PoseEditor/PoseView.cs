@@ -56,7 +56,7 @@ namespace YanK.PoseEditor
         private static readonly PoseSlider s_lineWidth = Add(new PoseSlider(G.Look, "LineWidth", 1f, 0.3f, 3f, "×", () => T("ypeLineWidth", "Line Width")));
         private static readonly PoseSlider s_handleSize = Add(new PoseSlider(G.Look, "HandleSize", 1f, 0.4f, 2f, "×", () => T("ypeHandleSize", "Arrow and Ring Size")));
         private static readonly PoseSlider s_opacity = Add(new PoseSlider(G.Look, "Opacity", 100f, 10f, 100f, "%", () => T("ypeOpacity", "Opacity")));
-        private static readonly PoseSlider s_coveredOpacity = Add(new PoseSlider(G.Look, "CoveredOpacity", 25f, 0f, 100f, "%", () => T("ypeOpacityBehind", "Opacity When Behind")));
+        private static readonly PoseSlider s_coveredOpacity = Add(new PoseSlider(G.Look, "CoveredOpacity", 35f, 0f, 100f, "%", () => T("ypeOpacityBehind", "Opacity When Behind")));
         private static readonly PoseSlider s_otherStrands = Add(new PoseSlider(G.Look, "OtherStrands", 25f, 0f, 100f, "%", () => T("ypeOtherStrands", "Other Chains")));
         private static readonly PoseSlider s_nearMouse = Add(new PoseSlider(G.Look, "NearMouse", 0f, 0f, 400f, "px", () => T("ypeNearMouse", "Show Near Mouse")));
 
@@ -106,8 +106,8 @@ namespace YanK.PoseEditor
         private static readonly PoseSwatch s_right = Add(new PoseSwatch(G.Colors, "ColorRight", 0xEC7A6E, () => T("ypeColorRight", "Right"), Sides));
         private static readonly PoseSwatch s_middle = Add(new PoseSwatch(G.Colors, "ColorMiddle", 0xF0C45A, () => T("ypeColorMiddle", "Middle"), Sides));
         private static readonly PoseToggle s_modeColors = Add(new PoseToggle(G.Colors, "ModeColors", true, () => T("ypeModeColors", "Color by IK / FK")));
-        private static readonly PoseSwatch s_ik = Add(new PoseSwatch(G.Colors, "ColorIk", 0x9CE63C, () => T("ypeIk", "IK"), Modes));
-        private static readonly PoseSwatch s_fk = Add(new PoseSwatch(G.Colors, "ColorFk", 0xE85CFF, () => T("ypeFk", "FK"), Modes));
+        private static readonly PoseSwatch s_ik = Add(new PoseSwatch(G.Colors, "ColorIk", 0x000000, () => T("ypeIk", "IK"), Modes));
+        private static readonly PoseSwatch s_fk = Add(new PoseSwatch(G.Colors, "ColorFk", 0xFFFFFF, () => T("ypeFk", "FK"), Modes));
         private static readonly PoseSwatch s_selected = Add(new PoseSwatch(G.Colors, "ColorSelected", 0xFFFFFF, () => T("ypeColorSelected", "Selected")));
         private static readonly PoseSwatch s_extra = Add(new PoseSwatch(G.Colors, "ColorExtra", 0x8CE094, () => T("ypeColorExtra", "Extra Bones")));
         private static readonly PoseSwatch[] s_actors =
@@ -208,13 +208,19 @@ namespace YanK.PoseEditor
         private static readonly PoseToggle s_symmetryExtras = new PoseToggle(G.Posing, "SymmetryExtras", true, () => T("ypeSymmetryExtras", "Symmetry for Extra Bones"));
         private static readonly PoseToggle s_hipsFollow = new PoseToggle(G.Posing, "HipsFollow", true, () => T("ypeHipsFollow", "Hips Follow Knees"));
         private static readonly PoseSlider s_shouldersFollow = new PoseSlider(G.Posing, "ShouldersFollow", 100f, 0f, 100f, "%", () => T("ypeShouldersFollow", "Shoulders Follow Hands"));
+        private static readonly PoseSlider s_softness = new PoseSlider(G.Posing, "Softness", 50f, 0f, 100f, "%", () => T("ypeSoftness", "Softness"));
+        private static readonly PoseToggle s_chainsFollow = new PoseToggle(G.Posing, "ChainsFollow", false, () => T("ypeChainsFollow", "Nearby Chains Follow"));
+        private static readonly PoseSlider s_chainsFollowBy = new PoseSlider(G.Posing, "ChainsFollowBy", 50f, 0f, 100f, "%", () => T("ypeChainsFollowBy", "Follow Range"));
         private static readonly PoseToggle s_headFollows = new PoseToggle(G.Posing, "HeadFollows", false, () => T("ypeHeadFollows", "Head Follows Eyes"));
         private static readonly PoseSlider s_headFollowsBy = new PoseSlider(G.Posing, "HeadFollowsBy", 50f, 0f, 100f, "%", () => T("ypeHeadFollows", "Head Follows Eyes"));
 
         /// <summary>They change poses, not the view: <see cref="ResetAll"/> leaves them alone. The window hands them to the stage.</summary>
-        public static readonly IReadOnlyList<PoseSetting> Posing = new PoseSetting[] { s_shouldersFollow, s_hipsFollow, s_limits, s_symmetry, s_symmetryExtras, s_headFollows, s_headFollowsBy };
+        public static readonly IReadOnlyList<PoseSetting> Posing = new PoseSetting[] { s_shouldersFollow, s_hipsFollow, s_limits, s_symmetry, s_symmetryExtras, s_softness, s_chainsFollow, s_chainsFollowBy, s_headFollows, s_headFollowsBy };
         /// <summary>Those with a control in the window itself: the panel leaves them out.</summary>
         public static bool HasControl(PoseSetting setting) => setting == s_symmetry || setting == s_headFollows || setting == s_headFollowsBy || setting == s_extras || setting == s_extraAll;
+
+        /// <summary>It has nothing to say for now: the panel hides it.</summary>
+        public static bool IsIdle(PoseSetting setting) => setting == s_chainsFollowBy && !s_chainsFollow.Value;
 
         public static bool Limits { get => s_limits.Value; set => s_limits.Value = value; }
         /// <summary>Dragging the knee of a pinned foot takes the hips along.</summary>
@@ -222,6 +228,10 @@ namespace YanK.PoseEditor
         /// <summary>How far the collarbones go along with their hands, 0 … 1.</summary>
         public static float ShouldersFollow { get => s_shouldersFollow.Value / 100f; set => s_shouldersFollow.Value = value * 100f; }
         public static void ResetShouldersFollow() => s_shouldersFollow.Reset();
+        /// <summary>How softly extra bones bend when they are pulled: 0 as even as they can, 1 stiff at the root and loose at the tip.</summary>
+        public static float Softness => s_softness.Value / 100f;
+        /// <summary>How far around the chains beside a pulled one go along: 0 none … 1 all of them, the farther ones always less.</summary>
+        public static float ChainsFollow => s_chainsFollow.Value ? s_chainsFollowBy.Value / 100f : 0f;
         /// <summary>The head turns along with eyes that look at something. How far: <see cref="HeadFollowsBy"/>.</summary>
         public static bool HeadFollows { get => s_headFollows.Value; set => s_headFollows.Value = value; }
         public static PoseSlider HeadFollowsBy => s_headFollowsBy;

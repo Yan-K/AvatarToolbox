@@ -315,7 +315,8 @@ namespace YanK.PoseEditor
             if (_stage?.Find(next.id) is PoseActor actor && (last.clip != null || last.edited))
             {
                 actor.Load(last.pose, last.kept, last.clip, last.frame, null);
-                actor.Data.edited = last.edited;
+                if (last.edited) actor.Data.saved.CopyFrom(last.saved);
+                (actor.Data.edited, actor.Data.reset) = (last.edited, last.reset);
                 Refresh();
             }
             Undo.ClearUndo(_doc);

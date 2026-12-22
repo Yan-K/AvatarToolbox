@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace YanK.PoseEditor
@@ -12,7 +13,7 @@ namespace YanK.PoseEditor
     /// </summary>
     internal sealed class PosePreview
     {
-        private const string kDriver = "Pose Editor";
+        private const string kDriver = "Pose Editor", kCulling = "m_CullingMode";
         private static readonly string[] kMoved =
         {
             "m_LocalPosition.x", "m_LocalPosition.y", "m_LocalPosition.z", "m_LocalRotation.x", "m_LocalRotation.y", "m_LocalRotation.z", "m_LocalRotation.w",
@@ -22,13 +23,31 @@ namespace YanK.PoseEditor
         private sealed class Held
         {
             public readonly Dictionary<Link, (Vector3, Quaternion)> Links = new Dictionary<Link, (Vector3, Quaternion)>();
-            public readonly Dictionary<(SkinnedMeshRenderer, int), float> Shapes = new Dictionary<(SkinnedMeshRenderer, int), float>();
+            public readonly Dictionary<(SkinnedMeshRenderer, int), Shape> Shapes = new Dictionary<(SkinnedMeshRenderer, int), Shape>();
+        }
+
+        /// <summary>
+        /// A blendshape the clip's expression moves. The user may well edit it meanwhile, or undo that: then the value is theirs
+        /// (<see cref="IsTheirs"/>), it stays until another expression comes, and the avatar keeps it.
+        /// </summary>
+        private sealed class Shape
+        {
+            /// <summary>Before the preview, which is what AnimationMode puts back.</summary>
+            public float First;
+            /// <summary>What the avatar has without the preview: now, and before the user touched what shows.</summary>
+            public float Own, Was;
+            /// <summary>What was shown last, and what the clip says if it has that curve.</summary>
+            public float Shown;
+            public float? Clip, Next;
+            public bool IsTheirs;
         }
 
         private AnimationModeDriver _driver;
         private readonly Dictionary<PoseRig, Held> _held = new Dictionary<PoseRig, Held>();
         /// <summary>What avatars that were deleted meanwhile stood like. Undoing that may bring them back in the pose they were deleted in.</summary>
         private readonly Dictionary<PoseRig, Held> _deleted = new Dictionary<PoseRig, Held>();
+        /// <summary>The Animators held still, with their own setting (<see cref="HoldAnimators"/>).</summary>
+        private readonly Dictionary<Animator, AnimatorCullingMode> _animators = new Dictionary<Animator, AnimatorCullingMode>();
 
         private Held Of(PoseRig rig)
         {
@@ -47,9 +66,15 @@ namespace YanK.PoseEditor
             _driver.hideFlags = HideFlags.HideAndDontSave;
             _driver.name = kDriver;
             AnimationMode.StartAnimationMode(_driver);
-            if (IsActive) return true;
-            Stop();
-            return false;
+            if (!IsActive)
+            {
+                Stop();
+                return false;
+            }
+            Camera.onPreCull += OnCamera;
+            RenderPipelineManager.beginCameraRendering += OnCamera;
+            HoldAnimators();
+            return true;
         }
 
         /// <summary>
@@ -65,10 +90,14 @@ namespace YanK.PoseEditor
 
         public void Stop()
         {
+            Camera.onPreCull -= OnCamera;
+            RenderPipelineManager.beginCameraRendering -= OnCamera;
             if (_driver != null)
             {
                 if (AnimationMode.InAnimationMode(_driver))
                 {
+                    // While they still show what the user made of them.
+                    foreach (var held in _held.Values) Reread(held);
                     AnimationMode.StopAnimationMode(_driver);
                     PutBack();
                 }
@@ -76,6 +105,49 @@ namespace YanK.PoseEditor
             }
             _driver = null;
             _held.Clear();
+            _animators.Clear();
+        }
+
+        // ── Unity's own hand in it ──
+
+        private void OnCamera(Camera camera) => HoldAnimators();
+        private void OnCamera(ScriptableRenderContext context, Camera camera) => HoldAnimators();
+
+        /// <summary>
+        /// Keeps Unity from posing avatars by itself. While any preview runs, an Animator with a controller is evaluated each time
+        /// its meshes come into view: placed, switched on, changed by Undo, or the Scene view turned back to it. Without play mode
+        /// its controller gives no values, so in the middle of drawing the avatar drops into the default pose, its hips on the
+        /// ground. It does that to every such avatar in the scene, also those that aren't posed here, and nothing would put them
+        /// back. One set to Always Animate doesn't wait to be seen, and is left alone. Asked before each camera draws: an avatar
+        /// may have come since. AnimationMode keeps the setting out of the scene's file and puts it back.
+        /// </summary>
+        public void HoldAnimators()
+        {
+            if (!IsActive) return;
+#if UNITY_6000_7_OR_NEWER
+            var all = Object.FindObjectsByType<Animator>();
+#else
+            var all = Object.FindObjectsByType<Animator>(FindObjectsSortMode.None);
+#endif
+            foreach (var animator in all) Hold(animator);
+            // Those in a preview scene aren't found.
+            foreach (var rig in _held.Keys)
+                if (rig.Animator != null) Hold(rig.Animator);
+        }
+
+        private void Hold(Animator animator)
+        {
+            var mode = animator.cullingMode;
+            if (mode == AnimatorCullingMode.AlwaysAnimate || !animator.isActiveAndEnabled || animator.runtimeAnimatorController == null) return;
+            if (!_animators.ContainsKey(animator))
+            {
+                var property = new SerializedObject(animator).FindProperty(kCulling);
+                AnimationMode.AddPropertyModification(EditorCurveBinding.DiscreteCurve(string.Empty, typeof(Animator), kCulling),
+                    new PropertyModification { target = animator, propertyPath = kCulling, value = ((int)mode).ToString() }, property != null && property.prefabOverride);
+            }
+            // Set by the user meanwhile: then that is what it gets back.
+            _animators[animator] = mode;
+            animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         }
 
         /// <summary>
@@ -112,6 +184,8 @@ namespace YanK.PoseEditor
         private void PutBack()
         {
             foreach (var held in _held.Values) PutBack(held);
+            foreach (var pair in _animators)
+                if (pair.Key != null && pair.Key.cullingMode != pair.Value) pair.Key.cullingMode = pair.Value;
         }
 
         private static void PutBack(Held held)
@@ -127,7 +201,12 @@ namespace YanK.PoseEditor
             foreach (var pair in held.Shapes)
             {
                 var (renderer, index) = pair.Key;
-                if (renderer != null && renderer.GetBlendShapeWeight(index) != pair.Value) renderer.SetBlendShapeWeight(index, pair.Value);
+                if (!Has(renderer, index) || renderer.GetBlendShapeWeight(index) == pair.Value.Own) continue;
+                renderer.SetBlendShapeWeight(index, pair.Value.Own);
+                if (pair.Value.Own == pair.Value.First) continue;
+                // Unity took the edit for a part of the preview: only now it is one of the scene.
+                EditorUtility.SetDirty(renderer);
+                if (PrefabUtility.IsPartOfPrefabInstance(renderer)) PrefabUtility.RecordPrefabInstancePropertyModifications(renderer);
             }
         }
 
@@ -175,26 +254,54 @@ namespace YanK.PoseEditor
                 AnimationMode.AddEditorCurveBinding(link.Source.gameObject, EditorCurveBinding.FloatCurve(string.Empty, typeof(Transform), property));
         }
 
-        /// <summary>The source clip's expression.</summary>
+        /// <summary>The source clip's expression. A shape the user has changed since it was shown stays as it is.</summary>
         public void ShowShapes(PoseRig rig, List<KeptCurve> kept)
         {
             if (!IsActive) return;
-            var held = Of(rig).Shapes;
-            foreach (var pair in held)
-                if (pair.Key.Item1 != null) pair.Key.Item1.SetBlendShapeWeight(pair.Key.Item2, pair.Value);
+            var held = Of(rig);
+            Reread(held);
+            foreach (var shape in held.Shapes.Values) shape.Next = null;
             foreach (var curve in kept)
             {
-                string shape = curve.Shape;
-                var renderer = shape != null && rig.Find(curve.path) is Link link && link.Source != null ? link.Source.GetComponent<SkinnedMeshRenderer>() : null;
-                int index = renderer != null && renderer.sharedMesh != null ? renderer.sharedMesh.GetBlendShapeIndex(shape) : -1;
+                string name = curve.Shape;
+                var renderer = name != null && rig.Find(curve.path) is Link link && link.Source != null ? link.Source.GetComponent<SkinnedMeshRenderer>() : null;
+                int index = renderer != null && renderer.sharedMesh != null ? renderer.sharedMesh.GetBlendShapeIndex(name) : -1;
                 if (index < 0) continue;
-                if (!held.ContainsKey((renderer, index)))
+                if (!held.Shapes.TryGetValue((renderer, index), out var shape))
                 {
-                    held.Add((renderer, index), renderer.GetBlendShapeWeight(index));
+                    float own = renderer.GetBlendShapeWeight(index);
+                    held.Shapes.Add((renderer, index), shape = new Shape { First = own, Own = own, Was = own, Shown = own });
                     AnimationMode.AddEditorCurveBinding(renderer.gameObject, EditorCurveBinding.FloatCurve(string.Empty, typeof(SkinnedMeshRenderer), curve.property));
                 }
-                renderer.SetBlendShapeWeight(index, curve.value);
+                shape.Next = curve.value;
+            }
+            foreach (var pair in held.Shapes)
+            {
+                var (renderer, index) = pair.Key;
+                var shape = pair.Value;
+                if (!Has(renderer, index) || shape.IsTheirs && shape.Next == shape.Clip) continue;
+                renderer.SetBlendShapeWeight(index, shape.Next ?? shape.Own);
+                shape.Was = shape.Own;
+                shape.Clip = shape.Next;
+                shape.Shown = renderer.GetBlendShapeWeight(index);
+                shape.IsTheirs = false;
             }
         }
+
+        /// <summary>Which shapes don't have the value shown last: the user, or Undo, has set those.</summary>
+        private static void Reread(Held held)
+        {
+            foreach (var pair in held.Shapes)
+            {
+                var (renderer, index) = pair.Key;
+                var shape = pair.Value;
+                if (!Has(renderer, index)) continue;
+                float now = renderer.GetBlendShapeWeight(index);
+                shape.IsTheirs = now != shape.Shown;
+                shape.Own = shape.IsTheirs ? now : shape.Was;
+            }
+        }
+
+        private static bool Has(SkinnedMeshRenderer renderer, int index) => renderer != null && renderer.sharedMesh != null && index < renderer.sharedMesh.blendShapeCount;
     }
 }

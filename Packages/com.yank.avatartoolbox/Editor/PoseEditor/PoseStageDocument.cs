@@ -36,6 +36,8 @@ namespace YanK.PoseEditor
         public PoseData pose = new PoseData();
         /// <summary>The pose as it was loaded: what Reset goes back to.</summary>
         public PoseData start = new PoseData();
+        /// <summary>The pose when nothing was unsaved last, so as it was loaded or saved. Only good while <see cref="edited"/> is on.</summary>
+        public PoseData saved = new PoseData();
         public List<KeptCurve> kept = new List<KeptCurve>();
         /// <summary>Left and right hand, left and right foot (<see cref="Humanoid.Limbs"/>).</summary>
         public Pin[] pins = new Pin[4];
@@ -47,20 +49,40 @@ namespace YanK.PoseEditor
         public Transform eyeObject;
         /// <summary>The id of the character of <see cref="eyeAim"/>.</summary>
         public int eyeActor;
+        /// <summary>
+        /// The user turned the eyes as a whole, without a target: the head may go along with them too. Not for eyes that were loaded,
+        /// mixed in or turned as bones, or a head would turn that nobody asked to.
+        /// </summary>
+        public bool gazed;
         /// <summary>Changed since it was loaded or saved.</summary>
         public bool edited;
+        /// <summary>All of it was reset, and nothing changed the pose since: a click makes it again, so it isn't worth keeping over another one.</summary>
+        public bool reset;
         /// <summary>No handles in the Scene view; the avatar itself still shows its pose.</summary>
         public bool hidden = false;
         /// <summary>Its handles show but can't be clicked.</summary>
         public bool locked = false;
         public PoseMix mix = new PoseMix();
         public LostPose lost = new LostPose();
+        /// <summary><see cref="saved"/> of <see cref="lost"/>.</summary>
+        public PoseData lostSaved = new PoseData();
+
+        /// <summary>Whether the head goes along with the eyes, if that is switched on.</summary>
+        public bool LeadsHead => aimEyes || gazed;
 
         /// <summary>
         /// Whether <see cref="clip"/>, played on the avatar where it stands, is what shows here: then it can go to Idle Master as it
         /// is. Not with unsaved changes, a frame of an animation, a clip of only some parts, or one with the distances in it.
         /// </summary>
         public bool CanSend => loaded && !edited && !apart && clip != null && PoseClip.Frames(clip) == 0 && !PoseClip.IsPart(clip);
+
+        /// <summary>Before another pose goes over this one: kept for Bring Back, if it is unsaved and more than a reset.</summary>
+        public void KeepLost()
+        {
+            if (!loaded || !edited || reset) return;
+            lost.Take(this);
+            lostSaved.CopyFrom(saved);
+        }
     }
 
     /// <summary>

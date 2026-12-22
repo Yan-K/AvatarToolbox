@@ -36,7 +36,7 @@ namespace YanK.PoseEditor
         private int _drag;
         private bool _limits;
         private float _headFollows;
-        /// <summary>How far heads follow may have changed, or poses came back from another time: those with a target are looked after again.</summary>
+        /// <summary>How far heads follow may have changed, or poses came back from another time: those that go along with their eyes are looked after again.</summary>
         private bool _headsDue;
         /// <summary>Avatars are being moved in the scene: the characters remember the poses they had before.</summary>
         private bool _carried;
@@ -53,9 +53,15 @@ namespace YanK.PoseEditor
         /// <summary>How far the collarbones go along with their hands: 0 not at all … 1.</summary>
         public float ShouldersFollow = 0f;
 
+        /// <summary>How softly the extra bones bend when they are pulled: 0 … 1.</summary>
+        public float Softness = 0.5f;
+
+        /// <summary>How far around the strands beside a pulled one go along: 0 only that one moves … 1 all of them, the farther ones less.</summary>
+        public float ChainsFollow = 0f;
+
         /// <summary>
-        /// How far the neck and the head go along when the eyes look at something far aside: 0 not at all … 1. Only while the eyes
-        /// have a target. Back at 0 the heads are as they were posed.
+        /// How far the neck and the head go along when the eyes look at something far aside, or are turned as a whole by hand: 0 not
+        /// at all … 1. Back at 0 the heads are as they were posed.
         /// </summary>
         public float HeadFollows
         {
@@ -196,6 +202,8 @@ namespace YanK.PoseEditor
                     Sync();
                     break;
                 }
+            // Also for an avatar that no camera has drawn yet.
+            Preview.HoldAnimators();
             if (_actors.Count == 0 || !Preview.IsActive || IsDragging || ShowsStart) return;
 
             _touched.Clear();
@@ -218,7 +226,7 @@ namespace YanK.PoseEditor
                 return;
             }
             foreach (var actor in _actors)
-                if (actor.EyesMoved() || _headsDue && actor.Data.aimEyes) _touched.Add(actor);
+                if (actor.EyesMoved() || _headsDue && actor.Data.LeadsHead) _touched.Add(actor);
             _headsDue = false;
             if (_touched.Count == 0) return;
             // What hangs on a head that turns is found to have moved the next time.

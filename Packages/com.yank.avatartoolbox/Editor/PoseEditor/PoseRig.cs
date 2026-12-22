@@ -68,6 +68,11 @@ namespace YanK.PoseEditor
         private readonly List<ExtraMesh> _meshes = new List<ExtraMesh>();
         /// <summary>How the avatar and the <see cref="Posed"/> links are turned in the T-pose, by index.</summary>
         private readonly Dictionary<int, Quaternion> _upright = new Dictionary<int, Quaternion>();
+        /// <summary>Where the links are in the T-pose, by index.</summary>
+        private readonly List<Vector3> _rest;
+        // Found out once each: the bones stay what they are.
+        private readonly Dictionary<int, Link> _nexts = new Dictionary<int, Link>();
+        private readonly Dictionary<int, (Link partner, int side)> _partners = new Dictionary<int, (Link, int)>();
         private HumanPose _set, _read;
 
         private static readonly MethodInfo s_postRotation = typeof(Avatar).GetMethod("GetPostRotation",
@@ -119,11 +124,11 @@ namespace YanK.PoseEditor
             TPose();
             MeasureSoles();
             MeasureHomes();
-            var rest = Links.ConvertAll(l => l.Copy.position);
+            _rest = Links.ConvertAll(l => l.Copy.position);
             _upright[0] = Quaternion.identity;
             foreach (var link in Posed) _upright[link.Index] = link.Copy.rotation;
             CaptureScene();
-            Groups = SortExtras(rest);
+            Groups = SortExtras();
             EditorApplication.hierarchyChanged += RefreshGroups;
         }
 
@@ -251,14 +256,14 @@ namespace YanK.PoseEditor
             return weighted;
         }
 
-        /// <param name="rest">Where the links are in the T-pose; the copy stands as in the scene.</param>
-        private ExtraGroups SortExtras(List<Vector3> rest)
+        /// <summary>The copy stands as in the scene.</summary>
+        private ExtraGroups SortExtras()
         {
             var bones = new ExtraBone[Links.Count];
             foreach (var link in Links)
                 bones[link.Index] = new ExtraBone
                 {
-                    Name = link.Copy.name, Path = link.Path, Parent = link.Parent?.Index ?? -1, Human = link.IsHuman, Partner = -1, Rest = rest[link.Index], Scene = link.Copy.position,
+                    Name = link.Copy.name, Path = link.Path, Parent = link.Parent?.Index ?? -1, Human = link.IsHuman, Partner = -1, Rest = _rest[link.Index], Scene = link.Copy.position,
                 };
             foreach (var link in Extras)
             {
@@ -318,6 +323,21 @@ namespace YanK.PoseEditor
                 link.Copy.localRotation = extra.rotation;
                 _turned.Add(link);
             }
+        }
+
+        /// <summary>
+        /// Whether the copy's joints are turned as the avatar's are in the scene, but for rounding. Muscles alone don't tell: read off
+        /// an avatar that a pose was put on, they share the twist of the arms differently.
+        /// </summary>
+        public bool StandsAsInScene()
+        {
+            foreach (var link in Links)
+            {
+                if (link.Source == null || link.Copy.parent == null) continue;
+                if (Quaternion.Angle(link.Copy.localRotation, link.Rotation) >= 0.2f) return false;
+                if (link.Bone == HumanBodyBones.Hips && (link.Copy.localPosition - link.Position).sqrMagnitude >= 1e-6f) return false;
+            }
+            return true;
         }
 
         /// <summary>An extra bone of the copy was turned by hand: the next <see cref="Set"/> has to put it back.</summary>
@@ -646,8 +666,22 @@ namespace YanK.PoseEditor
             return chain;
         }
 
+        /// <summary>An extra bone and those its strand goes on with, to the end.</summary>
+        public List<Link> StrandFrom(Link link)
+        {
+            var strand = new List<Link>();
+            for (; link != null; link = Next(link)) strand.Add(link);
+            return strand;
+        }
+
         /// <summary>The extra bone a strand goes on with: where it branches the longest way, or none when several are as long and each is a strand of its own.</summary>
         private Link Next(Link link)
+        {
+            if (!_nexts.TryGetValue(link.Index, out var next)) _nexts.Add(link.Index, next = FindNext(link));
+            return next;
+        }
+
+        private Link FindNext(Link link)
         {
             Link next = null;
             int longest = 0;
@@ -694,6 +728,13 @@ namespace YanK.PoseEditor
         }
 
         private Link PartnerOf(Link extra, out int side)
+        {
+            if (!_partners.TryGetValue(extra.Index, out var found)) _partners.Add(extra.Index, found = (FindPartner(extra, out side), side));
+            side = found.side;
+            return found.partner;
+        }
+
+        private Link FindPartner(Link extra, out int side)
         {
             foreach (var (from, path) in OtherSides(extra.Path))
             {
@@ -765,6 +806,13 @@ namespace YanK.PoseEditor
             rotation = Across(link.Copy.localRotation, link, UprightAbove(link), partner, UprightAbove(partner));
             return true;
         }
+
+        /// <summary>Where a link is in the T-pose.</summary>
+        public Vector3 RestOf(Link link) => _rest[link.Index];
+
+        /// <summary>How a part of the body has turned since the T-pose.</summary>
+        public Quaternion SinceTPose(Link body) =>
+            body.Copy.rotation * Quaternion.Inverse(_upright.TryGetValue(body.Index, out var upright) ? upright : UprightAbove(body) * body.Rotation);
 
         /// <summary>How what a link lies in is turned in the T-pose, with all that is no part of the body at rest.</summary>
         private Quaternion UprightAbove(Link link)

@@ -44,6 +44,7 @@ namespace YanK.PoseEditor
             list[0].AddToClassList("pe-panel__heading--first");
             foreach (var each in switches) list.Add(Line(each));
             list.Add(Line(PoseToolbar.Shown));
+            Section(list, G.Look, options);
             Section(list, G.Posing, options);
             list.Add(Heading(T("ypeGroupFiles", "Files")));
             list.Add(FolderLine());
@@ -90,8 +91,8 @@ namespace YanK.PoseEditor
             switch (group)
             {
                 case G.View: return T("ypeGroupView", "View");
-                case G.Posing: return T("ypeGroupPosing", "Posing");
                 case G.Look: return T("ypeGroupStyle", "Look");
+                case G.Posing: return T("ypeGroupPosing", "Posing");
                 case G.Show: return T("ypeGroupShow", "Show");
                 case G.Several: return T("ypeGroupSeveral", "Several Characters");
                 case G.Dragging: return T("ypeGroupDragging", "Dragging");
@@ -169,7 +170,9 @@ namespace YanK.PoseEditor
                     control = row;
                     break;
             }
-            return Line(setting.Label, control, () => !setting.IsDefault, _ => setting.Reset());
+            var line = Line(setting.Label, control, () => !setting.IsDefault, _ => setting.Reset());
+            _refresh += () => line.EnableInClassList("pe-hidden", PoseView.IsIdle(setting));
+            return line;
         }
 
         private VisualElement Line(PoseSwitch each)

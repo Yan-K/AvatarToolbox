@@ -45,7 +45,7 @@ namespace YanK.PoseEditor
         public readonly PoseSolver Solver;
         private readonly PoseData _from = new PoseData();
         private readonly Pin[] _pinsFrom = new Pin[4];
-        private (bool aims, EyeAim aim, Vector3 target, Transform item, int actor, bool edited, bool lost) _restFrom;
+        private (bool aims, EyeAim aim, Vector3 target, Transform item, int actor, bool gazed, bool edited, bool reset, bool lost) _restFrom;
         private readonly PoseMix _mixFrom = new PoseMix();
         /// <summary>Where the collarbones leaned when the edit started (<see cref="PoseSolver.Lean"/>).</summary>
         private readonly Quaternion[] _lean = new Quaternion[2];
@@ -84,9 +84,10 @@ namespace YanK.PoseEditor
         internal void Remember()
         {
             var data = Data;
+            if (!data.edited) data.saved.CopyFrom(data.pose);
             _from.CopyFrom(data.pose);
             Array.Copy(data.pins, _pinsFrom, 4);
-            _restFrom = (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.edited, data.lost.on);
+            _restFrom = (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.gazed, data.edited, data.reset, data.lost.on);
             if (data.mix.on) _mixFrom.CopyFrom(data.mix);
             else _mixFrom.on = false;
         }
@@ -98,7 +99,7 @@ namespace YanK.PoseEditor
             if (data == null) return;
             data.pose.CopyFrom(_from);
             Array.Copy(_pinsFrom, data.pins, 4);
-            (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.edited, data.lost.on) = _restFrom;
+            (data.aimEyes, data.eyeAim, data.eyeTarget, data.eyeObject, data.eyeActor, data.gazed, data.edited, data.reset, data.lost.on) = _restFrom;
             if (_mixFrom.on) data.mix.CopyFrom(_mixFrom);
             else data.mix.End();
         }
@@ -152,6 +153,7 @@ namespace YanK.PoseEditor
                 Rig.Settle(pose, Rig.Hips.position, Rig.Hips.rotation);
                 moved |= (moved & 5) << 1 | (moved & 10) >> 1;
             }
+            Data.reset = false;
             _moved = moved;
             _solved = _still;
             _still = 0;
@@ -202,13 +204,18 @@ namespace YanK.PoseEditor
         internal void SolveHead()
         {
             var data = Data;
-            if (!data.aimEyes)
+            if (!data.LeadsHead)
             {
                 // Without a target the head stays as it is.
                 data.pose.LetGo();
                 return;
             }
             if (Stage.HeadFollows <= 0f && !data.pose.IsLed) return;
+            if (!data.aimEyes)
+            {
+                Solver.LeadFree(data.pose, Stage.HeadFollows);
+                return;
+            }
             if (LookTarget(out Vector3 point)) data.eyeTarget = point;
             Solver.Lead(data.pose, data.eyeTarget, Stage.HeadFollows);
         }
@@ -244,7 +251,7 @@ namespace YanK.PoseEditor
             if (undo != null) Stage.Record(undo);
             var data = Data;
             // Loaded over again before any edit, such as frame after frame: still the one that was edited.
-            if (undo != null && data.loaded && data.edited) data.lost.Take(data);
+            if (undo != null) data.KeepLost();
             data.mix.End();
             data.pose.CopyFrom(pose);
             data.start.CopyFrom(pose);
@@ -253,7 +260,7 @@ namespace YanK.PoseEditor
             data.clip = clip;
             data.frame = frame;
             data.own = data.apart = false;
-            data.aimEyes = false;
+            data.aimEyes = data.gazed = false;
             data.edited = false;
             data.loaded = true;
             Rig.Set(Pose);
@@ -297,6 +304,8 @@ namespace YanK.PoseEditor
             foreach (var curve in data.kept)
                 if (!kept.Exists(k => k.path == curve.path && k.type == curve.type && k.property == curve.property)) kept.Add(curve);
         }
+
+        // Starting over in one of these, without the clip. The user resets to them, which is an edit (Reset); tests start here.
 
         /// <summary>The avatar as it stands in the scene. The preview gives it back for the moment it is read.</summary>
         public void LoadScene() => Load(Stage.Unposed(Rig.CaptureScene), null, null, 0, "Scene Pose");
@@ -362,7 +371,7 @@ namespace YanK.PoseEditor
                 Pose.SetExtra(link.Path, link.Copy.localRotation.normalized);
                 return;
             }
-            if (Humanoid.IsEye(link.Bone)) Data.aimEyes = false;
+            if (Humanoid.IsEye(link.Bone)) Data.aimEyes = Data.gazed = false;
             Solver.Rotate(Pose, link.Bone, rotation);
         }
 
@@ -580,7 +589,7 @@ namespace YanK.PoseEditor
             Begin("muscle", muscle, "Pose");
             Solver.SetMuscle(Pose, muscle, value);
             var bone = Humanoid.BoneOf(muscle);
-            if (Humanoid.IsEye(bone)) Data.aimEyes = false;
+            if (Humanoid.IsEye(bone)) Data.aimEyes = Data.gazed = false;
             Finish(Humanoid.SideOf(muscle), Bit(Humanoid.LimbOf(bone)));
         }
 
@@ -636,6 +645,16 @@ namespace YanK.PoseEditor
         /// <summary>Whether the target is a free point, that <see cref="MoveEyeTarget"/> can move; not a camera, an object or another character.</summary>
         public bool CanMoveEyePoint => Data.aimEyes && Data.eyeAim == EyeAim.Point;
 
+        /// <summary>The camera of the Scene view used last, or null.</summary>
+        internal static Camera SceneCamera
+        {
+            get
+            {
+                var view = SceneView.lastActiveSceneView;
+                return view != null ? view.camera : null;
+            }
+        }
+
         /// <summary>A target that moves by itself, in the avatar's space. False for a free point, and for one that is gone: the eyes stay on where it was.</summary>
         private bool LookTarget(out Vector3 point)
         {
@@ -644,8 +663,8 @@ namespace YanK.PoseEditor
             switch (data.eyeAim)
             {
                 case EyeAim.Camera:
-                    var view = SceneView.lastActiveSceneView;
-                    var camera = data.eyeObject != null ? data.eyeObject : view != null && view.camera != null ? view.camera.transform : null;
+                    var view = SceneCamera;
+                    var camera = data.eyeObject != null ? data.eyeObject : view != null ? view.transform : null;
                     if (camera == null) return false;
                     point = ToAvatar(camera.position);
                     return true;
@@ -662,13 +681,16 @@ namespace YanK.PoseEditor
             return false;
         }
 
-        /// <summary>The way both eyes look: x −1 … 1 to the avatar's right, y up.</summary>
+        /// <summary>The way both eyes look: x to the avatar's right, y up; −1 and 1 are the avatar's own limits.</summary>
         public Vector2 Gaze => PoseSolver.GazeOf(Pose);
 
         /// <summary>The way one eye looks: 0 left, 1 right.</summary>
         public Vector2 GazeOf(int side) => PoseSolver.GazeOf(Pose, side);
 
-        /// <summary>Turns both eyes, and lets go of their target.</summary>
+        /// <summary>How far that eye can be turned: no further than its limits while those are kept.</summary>
+        public (Vector2 low, Vector2 high) GazeRange(int side) => Solver.GazeRange(side);
+
+        /// <summary>Turns both eyes, and lets go of their target. The head goes along if it follows them.</summary>
         public void SetGaze(Vector2 way) => SetGaze(-1, way);
 
         /// <summary>Turns one eye (0 left, 1 right) or with −1 both, and lets go of their target.</summary>
@@ -679,7 +701,35 @@ namespace YanK.PoseEditor
             else PoseSolver.Gaze(Pose, side, way);
             Rig.Settle(Pose, Rig.Hips.position, Rig.Hips.rotation);
             Data.aimEyes = false;
+            Data.gazed = true;
             Finish(-1, 0);
+        }
+
+        /// <summary>
+        /// Turns both eyes to a point once, as if they had been dragged there: they don't keep looking at it. The head goes along if it
+        /// follows them, and then the eyes are on the point too. One Undo step; none, and false, when they look there already.
+        /// </summary>
+        public bool LookAt(Vector3 point)
+        {
+            Stage.End();
+            var to = Pose.Clone();
+            Rig.Set(to);
+            Solver.AimFree(to, point, Stage.HeadFollows);
+            float off = 0f;
+            for (int m = 0; m < Humanoid.MuscleCount; m++) off = Mathf.Max(off, Mathf.Abs(to.muscles[m] - Pose.muscles[m]));
+            if (off < 1e-3f && !Data.aimEyes)
+            {
+                Rig.Set(Pose);
+                return false;
+            }
+            Begin("look", 0, "Eyes to Camera");
+            Pose.CopyFrom(to);
+            Rig.Set(Pose);
+            Data.aimEyes = false;
+            Data.gazed = true;
+            Finish(-1, 0);
+            Stage.End();
+            return true;
         }
 
         /// <summary>A point in front of the eyes that they keep looking at, starting where they look now; false lets go of any target.</summary>
@@ -712,11 +762,21 @@ namespace YanK.PoseEditor
             Begin("aim", 0, "Eye Target");
             var data = Data;
             data.aimEyes = on;
+            data.gazed = false;
             data.eyeAim = aim;
             data.eyeObject = target;
             data.eyeActor = actor;
             if (on && aim == EyeAim.Point) data.eyeTarget = Solver.Look().GetPoint(0.6f * Rig.Scale);
             Finish(-1, 0);
+            Stage.End();
+        }
+
+        /// <summary>The eyes stay on the point their target is at now, whatever it does from then on, and wherever the character moves or turns. One Undo step.</summary>
+        public void FixEyeTarget()
+        {
+            if (!(EyePoint is Vector3 point)) return;
+            Stage.End();
+            MoveEyeTarget(point);
             Stage.End();
         }
 
@@ -942,8 +1002,8 @@ namespace YanK.PoseEditor
             return moved;
         });
 
-        /// <summary>The same for an edit that tells the limbs whose pins go along itself.</summary>
-        private void Whole(string name, Func<int> edit)
+        /// <summary>The same for an edit that tells the limbs whose pins go along itself. <paramref name="done"/>: once the pose is made, before anyone hears of it.</summary>
+        private void Whole(string name, Func<int> edit, Action done = null)
         {
             Stage.Record(name);
             Remember();
@@ -954,6 +1014,7 @@ namespace YanK.PoseEditor
             SolveEyes();
             Data.edited = true;
             Edited(false);
+            done?.Invoke();
             Stage.ShowWithFollowers(this);
         }
     }
