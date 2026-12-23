@@ -26,6 +26,7 @@ namespace YanK.PoseEditor
             var clip = PoseClip.Save(Write(actor, apart ? FromFirst(actor) : data.pose, null, PoseClip.FormatAt(path, PoseView.NewClips)), path);
             if (clip == null) return null;
             PoseClip.MarkDistances(clip, apart);
+            actor.BeforeSaved();
             Doc.Wrote(clip, data.pose, apart, data);
             // What was mixed is the clip's now: it can't be cancelled any more behind it.
             actor.EndMix();

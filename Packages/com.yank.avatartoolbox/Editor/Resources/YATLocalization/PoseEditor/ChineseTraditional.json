@@ -195,6 +195,7 @@
     "ypeKeyEditOff": "要加 Key，請先開啟「編輯」。",
     "ypeKeyImported": "這是匯入的動畫，請先複製一份再加 Key。",
     "ypeKeyNoClip": "請在 Animation 視窗或 Timeline 開啟這個角色的動畫。",
+    "ypeKeyNoPose": "這個動畫還沒有姿勢，請先按「加 Key」。",
     "ypeKeyReadOnly": "這個檔案是唯讀的。",
     "ypeKeyTrackLocked": "這條 Timeline 軌道已鎖定。",
     "ypeKneeWay": "膝蓋方向",

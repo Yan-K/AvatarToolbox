@@ -195,6 +195,7 @@
     "ypeKeyEditOff": "要添加关键帧，请先开启“编辑”。",
     "ypeKeyImported": "这是导入的动画，请先复制一份再添加关键帧。",
     "ypeKeyNoClip": "请在 Animation 窗口或 Timeline 中打开此角色的动画。",
+    "ypeKeyNoPose": "此动画还没有姿势，请先点击“添加关键帧”。",
     "ypeKeyReadOnly": "此文件为只读。",
     "ypeKeyTrackLocked": "此 Timeline 轨道已锁定。",
     "ypeKneeWay": "膝盖方向",

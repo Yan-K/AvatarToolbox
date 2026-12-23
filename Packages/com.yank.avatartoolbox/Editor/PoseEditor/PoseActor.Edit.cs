@@ -321,8 +321,9 @@ namespace YanK.PoseEditor
 
         /// <summary>
         /// Puts parts back to how they were loaded, to the T-pose, the bind pose or the scene. The clip and the start stay. What
-        /// comes out as it was loaded or saved last isn't unsaved, nor is one without a clip that stands as in the scene. An
-        /// unsaved pose that all of it goes over stays at hand (<see cref="BringBack"/>), also through more resets.
+        /// comes out as it was loaded or saved last isn't unsaved, nor is one without a clip that stands as in the scene. While a clip
+        /// is animated in the Animation window or the Timeline only what that has isn't. An unsaved pose that all of it goes over stays
+        /// at hand (<see cref="BringBack"/>), also through more resets.
         /// </summary>
         public void Reset(PoseMask parts, PoseOrigin to = PoseOrigin.Start, string undo = "Reset Pose")
         {
@@ -342,7 +343,7 @@ namespace YanK.PoseEditor
                 var data = Data;
                 data.lost.on = lost && !IsIn(data.lost.pose);
                 data.reset = whole;
-                data.edited = !IsIn(data.saved) && !(data.clip == null && (to == PoseOrigin.Scene && IsIn(source.Pose) || Rig.StandsAsInScene()));
+                data.edited = IsKeyed(data.saved) is bool keyed ? !keyed : !IsIn(data.saved) && !(data.clip == null && (to == PoseOrigin.Scene && IsIn(source.Pose) || Rig.StandsAsInScene()));
             });
         }
 

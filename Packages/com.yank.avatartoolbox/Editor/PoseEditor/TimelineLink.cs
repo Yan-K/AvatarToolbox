@@ -88,9 +88,22 @@ namespace YanK.PoseEditor
             if (onTrack == null) return null;
             // An infinite clip runs with the Timeline. The offset such a track has a field for isn't played by Unity either.
             double seconds = onPart == null ? time : onPart.ToLocalTimeUnbound(time);
+            // A clip that loops starts over: beyond its first round it is still a second of the clip that is shown, and that is to be keyed.
+            var round = onPart == null ? default : new ClipRound(seconds, RoundOf(onPart, found), onPart.ToLocalTimeUnbound(onPart.end));
+            seconds = round.Within(seconds);
             string refusal = onTrack.lockedInHierarchy ? T("ypeKeyTrackLocked", "This Timeline track is locked.") : AnimationLink.Refusal(found != null ? (Object)found : onTrack);
-            var source = new TrackSource(director, onTrack, onPart);
+            var source = new TrackSource(director, onTrack, onPart, round);
             return found != null ? new KeyTarget(source, found, seconds, refusal) : new KeyTarget(source, seconds, asset.editorSettings.frameRate, refusal);
+        }
+
+        /// <summary>The seconds after which the Timeline plays a clip again from its start; 0 = it doesn't, or the clip has no length yet and only gets one by its keys.</summary>
+        private static double RoundOf(TimelineClip part, AnimationClip clip)
+        {
+            // By the Loop setting on the track, or where that leaves it to the clip by its own Loop Time.
+            if ((part.clipCaps & ClipCaps.Looping) == 0 || clip.empty) return 0;
+            // A whole number of frames is told more exactly by them: many rounds add up.
+            double frames = clip.length * (double)clip.frameRate, whole = Math.Round(frames);
+            return clip.frameRate > 0f && Math.Abs(frames - whole) < 1e-3 ? whole / clip.frameRate : clip.length;
         }
 
         /// <summary>Lower comes first; −1 = nothing points at it.</summary>
@@ -199,13 +212,16 @@ namespace YanK.PoseEditor
             private readonly AnimationTrack _track;
             /// <summary>Null on a track with an infinite clip.</summary>
             private readonly TimelineClip _part;
+            /// <summary>The one of the part's clip that the playhead is in.</summary>
+            private readonly ClipRound _round;
             private readonly Object _asset;
 
-            public TrackSource(PlayableDirector director, AnimationTrack track, TimelineClip part)
+            public TrackSource(PlayableDirector director, AnimationTrack track, TimelineClip part, ClipRound round)
             {
                 _director = director;
                 _track = track;
                 _part = part;
+                _round = round;
                 _asset = part?.asset;
             }
 
@@ -230,7 +246,7 @@ namespace YanK.PoseEditor
             public void MoveTo(double seconds)
             {
                 // Not off the clip: there it isn't what is at the playhead any more.
-                double time = _part == null ? seconds : Math.Min(Math.Max((seconds - _part.clipIn) / _part.timeScale + _part.start, _part.start), _part.end);
+                double time = _part == null ? seconds : Math.Min(Math.Max((_round.At(seconds) - _part.clipIn) / _part.timeScale + _part.start, _part.start), _part.end);
                 AnimationLink.WithoutPreview(() => TimelineEditor.GetWindow().playbackControls.SetCurrentTime(time));
                 Repaint();
             }
@@ -296,6 +312,8 @@ namespace YanK.PoseEditor
 
             public bool Same(IKeySource other) =>
                 other is TrackSource source && source._director == _director && source._track == _track && source._asset == _asset;
+
+            public bool SameWindow(IKeySource other) => other is TrackSource;
         }
     }
 }

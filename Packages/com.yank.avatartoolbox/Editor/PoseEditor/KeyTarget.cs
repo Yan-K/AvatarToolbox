@@ -15,6 +15,42 @@ namespace YanK.PoseEditor
         /// <summary>See <see cref="KeyTarget.Written"/>.</summary>
         void Written();
         bool Same(IKeySource other);
+        /// <summary>See <see cref="KeyTarget.SameWindow"/>.</summary>
+        bool SameWindow(IKeySource other);
+    }
+
+    /// <summary>
+    /// The round a looping clip is in, where a track of the Timeline plays it several times over. The track's seconds count on
+    /// through all rounds, what is shown and keyed is a second of the clip.
+    /// </summary>
+    internal readonly struct ClipRound
+    {
+        /// <summary>Seconds that make no difference, and what is left out for a moment to be before the end of a round.</summary>
+        private const double kSlack = 1e-6, kBefore = 1e-5;
+        private readonly double _start, _length, _end;
+
+        /// <param name="seconds">Counted on by the track.</param>
+        /// <param name="length">Of one round; 0 = the clip isn't played again.</param>
+        /// <param name="end">Where the track stops playing it, counted the same way.</param>
+        public ClipRound(double seconds, double length, double end)
+        {
+            (_start, _length, _end) = (0, length, end);
+            if (!(length > 0) || seconds <= 0) return;
+            // Where one is over the next one begins, as Unity plays it. Only the last one has none behind it: that ends on its last frame.
+            _start = System.Math.Max(0, System.Math.Floor((seconds + (seconds < end - kSlack ? kSlack : -kSlack)) / length)) * length;
+        }
+
+        /// <summary>The second of the clip for one of the track's.</summary>
+        public double Within(double seconds) => seconds - _start;
+
+        /// <summary>The other way round: where the track shows a second of the clip in this same round.</summary>
+        public double At(double seconds)
+        {
+            if (!(_length > 0)) return seconds;
+            double at = _start + System.Math.Min(seconds, _length);
+            // The end itself is the beginning of the next one.
+            return seconds > _length - kSlack && at < _end - kSlack ? at - kBefore : at;
+        }
     }
 
     /// <summary>Where the keys of one avatar go: the clip and the frame that Unity's Animation window or Timeline shows for it.</summary>
@@ -74,5 +110,8 @@ namespace YanK.PoseEditor
 
         /// <summary>The same clip in the same place, whatever the frame.</summary>
         public bool Same(KeyTarget other) => other != null && IsNew == other.IsNew && Clip == other.Clip && _source.Same(other._source);
+
+        /// <summary>Found in the same window, whatever that is at now. The Timeline is one, with all its tracks.</summary>
+        public bool SameWindow(KeyTarget other) => other != null && _source.SameWindow(other._source);
     }
 }

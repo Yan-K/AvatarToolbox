@@ -151,6 +151,7 @@ namespace YanK.PoseEditor
             }
 
             public bool Same(IKeySource other) => other is WindowSource source && source._window == _window;
+            public bool SameWindow(IKeySource other) => Same(other);
         }
 
         /// <summary>

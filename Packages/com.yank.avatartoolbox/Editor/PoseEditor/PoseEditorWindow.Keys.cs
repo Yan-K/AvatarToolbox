@@ -13,7 +13,7 @@ namespace YanK.PoseEditor
         [NonSerialized] private VisualElement[] _modeParts;
         [NonSerialized] private Button _autoKey, _key;
         /// <summary>What the window shows of the target.</summary>
-        [NonSerialized] private (int id, bool any, AnimationClip clip, int frame, bool canSet, string refusal) _shownTarget;
+        [NonSerialized] private (int id, bool any, AnimationClip clip, int frame, bool canSet, string refusal, bool canAuto) _shownTarget;
 
         /// <summary>The clip and the frame above the pages are those the Animation window or the Timeline is at.</summary>
         private bool FollowsClip => !_adding && Actor?.Target?.Clip != null;
@@ -72,13 +72,16 @@ namespace YanK.PoseEditor
                 button.SetEnabled(can);
                 button.tooltip = why;
             }
+            if (!can || _stage.CanAutoKey(Actor)) return;
+            _autoKey.SetEnabled(false);
+            _autoKey.tooltip = T("ypeKeyNoPose", "This clip has no pose yet. Press Key first.");
         }
 
         /// <summary>Once per editor update while Edit is on: the other window is at another clip or time.</summary>
         private void TickTarget()
         {
             var target = Actor?.Target;
-            var now = target == null ? default : (Actor.Id, true, target.Clip, target.Frame, target.CanSetFrame, target.Refusal);
+            var now = target == null ? default : (Actor.Id, true, target.Clip, target.Frame, target.CanSetFrame, target.Refusal, _stage.CanAutoKey(Actor));
             if (now.Equals(_shownTarget)) return;
             _shownTarget = now;
             Refresh();

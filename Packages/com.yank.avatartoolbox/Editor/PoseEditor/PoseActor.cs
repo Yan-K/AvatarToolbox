@@ -301,11 +301,11 @@ namespace YanK.PoseEditor
             LoadClip(Data.clip, frame, null);
         }
 
-        /// <summary>Fills in what a clip doesn't tell from how the character is now, as if the clip were played on top of it.</summary>
-        private void Complete(PoseData read, PoseMask found, List<KeptCurve> kept)
+        /// <summary>Fills in what a clip doesn't tell from how the character is now, or in another pose, as if the clip were played on top of it.</summary>
+        private void Complete(PoseData read, PoseMask found, List<KeptCurve> kept, PoseData on = null)
         {
             var data = Data;
-            var now = data.pose;
+            var now = on ?? data.pose;
             for (int m = 0; m < Humanoid.MuscleCount; m++)
                 if (found.Get(PoseMask.Parts.OfMuscle[m]) == 0f) read.muscles[m] = now.muscles[m];
             bool place = found.HipsPosition != 0f, way = found.HipsRotation != 0f;
@@ -932,8 +932,13 @@ namespace YanK.PoseEditor
         internal bool DependsOn(PoseActor actor)
         {
             var data = Data;
-            if (data.aimEyes && data.eyeAim == EyeAim.Actor && data.eyeActor == actor.Id) return true;
-            foreach (var pin in data.pins)
+            return data.aimEyes && data.eyeAim == EyeAim.Actor && data.eyeActor == actor.Id || HangsOn(actor);
+        }
+
+        /// <summary>Whether a hand or foot is on another character: that takes more along than the eyes.</summary>
+        internal bool HangsOn(PoseActor actor)
+        {
+            foreach (var pin in Data.pins)
                 if (pin.on && pin.held && pin.actor == actor.Id) return true;
             return false;
         }

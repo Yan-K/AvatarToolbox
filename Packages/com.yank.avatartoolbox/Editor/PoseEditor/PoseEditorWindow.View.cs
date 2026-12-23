@@ -200,7 +200,13 @@ namespace YanK.PoseEditor
         private VisualElement BuildClip()
         {
             _clipField = new PoseField(typeof(AnimationClip), false, T("ypeNoClip", "No Clip"));
-            _clipField.RegisterValueChangedCallback(e => LoadClip(e.newValue as AnimationClip));
+            _clipField.RegisterValueChangedCallback(e => PickClip(e.newValue as AnimationClip));
+            _clipField.RegisterCallback<ExecuteCommandEvent>(e =>
+            {
+                if (e.commandName == "ObjectSelectorCanceled") DropPickedClip();
+            });
+            // The last field took what it waited for along.
+            _picks = false;
             _frameBox = new FrameBox();
             _frameBox.Picked += LoadFrame;
             _frameBox.Ended += () => _stage?.End();

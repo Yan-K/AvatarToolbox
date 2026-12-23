@@ -195,6 +195,7 @@
     "ypeKeyEditOff": "Turn on Edit to add keys.",
     "ypeKeyImported": "Duplicate this imported clip to add keys.",
     "ypeKeyNoClip": "Open this character's clip in the Animation window or Timeline.",
+    "ypeKeyNoPose": "This clip has no pose yet. Press Key first.",
     "ypeKeyReadOnly": "This file is read-only.",
     "ypeKeyTrackLocked": "This Timeline track is locked.",
     "ypeKneeWay": "Knee Direction",

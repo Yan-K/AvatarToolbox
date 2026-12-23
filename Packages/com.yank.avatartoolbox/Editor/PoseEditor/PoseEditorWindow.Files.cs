@@ -115,6 +115,51 @@ namespace YanK.PoseEditor
 
         // ── Loading ──
 
+        /// <summary>The clip chosen in the field, and the character it is for, while the picker is waited for.</summary>
+        [NonSerialized] private bool _picks;
+        [NonSerialized] private AnimationClip _picked;
+        [NonSerialized] private int _pickedFor;
+
+        /// <summary>
+        /// The field has another clip. The picker tells every one that is only looked at: that is good to see them, but on the frame of a
+        /// clip that is animated each would be a change of its own, with Auto Key even keys. So there it is the one the picker is closed on.
+        /// </summary>
+        private void PickClip(AnimationClip clip)
+        {
+            if (!FollowsClip || !IsPicking)
+            {
+                _picks = false;
+                LoadClip(clip);
+                return;
+            }
+            (_picked, _pickedFor) = (clip, Data.id);
+            if (_picks) return;
+            _picks = true;
+            _clipField.schedule.Execute(TakePickedClip).StartingIn(100);
+        }
+
+        private void TakePickedClip()
+        {
+            if (!_picks) return;
+            if (IsPicking)
+            {
+                _clipField.schedule.Execute(TakePickedClip).StartingIn(100);
+                return;
+            }
+            _picks = false;
+            // Back at the one that is animated: as if none was chosen.
+            if (_picked != null && Data?.id == _pickedFor && _picked != Actor?.Target?.Clip) LoadClip(_picked);
+            else Refresh();
+        }
+
+        /// <summary>The picker was closed without choosing: nothing was put on the frame yet.</summary>
+        private void DropPickedClip()
+        {
+            if (!_picks) return;
+            _picks = false;
+            Refresh();
+        }
+
         private void LoadClip(AnimationClip clip)
         {
             Say(null);

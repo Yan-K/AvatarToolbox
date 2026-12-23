@@ -235,7 +235,7 @@ namespace YanK.PoseEditor
             _headsDue = false;
             if (_touched.Count == 0) return;
             // What hangs on a head that turns is found to have moved the next time.
-            SolveHeads(0);
+            SolveHeads(0, true);
             foreach (var actor in _touched) actor.SolveEyes();
             ShowTouched();
         }
@@ -462,13 +462,18 @@ namespace YanK.PoseEditor
             }
         }
 
-        /// <summary>The heads that go along with their eyes, of the characters touched from one on. Those who look at each other need a few rounds: each head that turns takes its eyes elsewhere.</summary>
-        private void SolveHeads(int from)
+        /// <summary>
+        /// The heads that go along with their eyes, of the characters touched from one on. Those who look at each other need a few rounds:
+        /// each head that turns takes its eyes elsewhere. <paramref name="alone"/>: not for an edit. Then those straight from a clip that
+        /// is animated stay: it has them as they were keyed, and going along again they would go farther each time they are shown.
+        /// </summary>
+        private void SolveHeads(int from, bool alone = false)
         {
             bool each = false;
             for (int i = from; _headFollows > 0f && i < _touched.Count; i++) each |= _touched[i].Data.aimEyes && _touched[i].Data.eyeAim == EyeAim.Actor;
             for (int round = 0; round < (each ? 4 : 1); round++)
-                for (int i = from; i < _touched.Count; i++) _touched[i].SolveHead();
+                for (int i = from; i < _touched.Count; i++)
+                    if (!alone || !_touched[i].IsFollowing || _touched[i].Pose.IsLed) _touched[i].SolveHead();
         }
 
         /// <summary>Lists the characters an edit of one changes, itself first: those with a hand or foot on it, or their eyes, and those that hang on them.</summary>

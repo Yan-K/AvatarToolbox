@@ -22,6 +22,10 @@ namespace YanK.PoseEditor
         private string _step;
         private int _stepGroup;
         private readonly List<PoseActor> _moving = new List<PoseActor>();
+        /// <summary>What goes with the clips' poses has its Undo step (<see cref="FollowMoved"/>), or isn't to get one.</summary>
+        private bool _given;
+        /// <summary>Nothing was looked at since the characters began to follow.</summary>
+        private bool _isFirst;
         private bool _follows, _autoKey;
 
         /// <summary>What an edit has changed is keyed as soon as it is over. What was changed before stays as it is when this is switched on.</summary>
@@ -51,7 +55,7 @@ namespace YanK.PoseEditor
         /// <summary>From now on the characters follow the clips they have, and first those in <paramref name="targets"/>. Not for a stage that is only there to save with: it would save other poses.</summary>
         public void Follow(Dictionary<int, KeyTarget> targets)
         {
-            _follows = true;
+            _follows = _isFirst = true;
             foreach (var actor in _actors) actor.Target = targets.TryGetValue(actor.Id, out var target) ? target : null;
             FollowMoved();
         }
@@ -72,7 +76,7 @@ namespace YanK.PoseEditor
             if (!_follows) return;
             FindTargets();
             foreach (var actor in _actors) actor.Reconsider();
-            if (Preview.IsActive && !IsDragging) FollowMoved();
+            if (Preview.IsActive && !IsDragging) FollowMoved(true);
         }
 
         // ── Following ──
@@ -86,6 +90,9 @@ namespace YanK.PoseEditor
         private void TickKeys()
         {
             if (!_follows) return;
+            bool off = false;
+            foreach (var actor in _actors) off |= actor.IsOffClip();
+            if (off) Repaint();
             bool over = _act == null || !Lasts || EditorApplication.timeSinceStartup - _dueAt > kPause;
             if (_due.Count > 0)
             {
@@ -94,6 +101,13 @@ namespace YanK.PoseEditor
                 KeyDue();
             }
             FindTargets();
+            if (_isFirst)
+            {
+                // The other previews were ended since the targets were found. That can make it another one, but no time was moved by it.
+                _isFirst = false;
+                foreach (var actor in _actors)
+                    if (actor.Data.edited) actor.See();
+            }
             // What is done next is done to a frame, so it doesn't go on with this.
             if (over && _act != null && _actors.Exists(a => a.Target != null)) End();
             FollowMoved();
@@ -109,8 +123,8 @@ namespace YanK.PoseEditor
             return false;
         }
 
-        /// <summary>Shows the clips' poses of the characters whose time was moved or whose clip was changed.</summary>
-        private void FollowMoved()
+        /// <summary>Shows the clips' poses of the characters whose time was moved or whose clip was changed. <paramref name="undone"/>: after an Undo, which is no time to make steps.</summary>
+        private void FollowMoved(bool undone = false)
         {
             _moving.Clear();
             bool given = false;
@@ -121,12 +135,8 @@ namespace YanK.PoseEditor
                 given |= actor.Data.edited;
             }
             if (_moving.Count == 0) return;
-            if (given)
-            {
-                // What isn't keyed goes, but Undo has it: on the frame the time is at then.
-                Undo.IncrementCurrentGroup();
-                Record(kFrameStep);
-            }
+            _given = undone;
+            if (given) Give();
             else End();
             _carried = false;
             for (int i = _moving.Count - 1; i >= 0; i--)
@@ -136,7 +146,7 @@ namespace YanK.PoseEditor
                 Restore(actor);
                 _moving.RemoveAt(i);
             }
-            if (given) Undo.IncrementCurrentGroup();
+            if (_given && !undone) Undo.IncrementCurrentGroup();
 
             _touched.Clear();
             _touched.AddRange(_moving);
@@ -151,12 +161,38 @@ namespace YanK.PoseEditor
                 _touched[from++] = actor;
             }
             for (int i = 0; i < from; i++) _touched[i].HoldAll();
-            // The others go along. That is no change of the user's.
+            // The others go along. That is no change of the user's, so it isn't keyed; but no clip has the pose they come to.
+            for (int i = from; i < _touched.Count; i++)
+                if (Hangs(_touched[i])) _touched[i].GoesAlong(!undone);
             SolveFollowers(from);
+            for (int i = 0; i < from; i++) _touched[i].SolveEyes();
             _headsDue |= _headFollows > 0f;
             foreach (var actor in _moving) Restore(actor);
             ShowTouched();
         }
+
+        /// <summary>What isn't keyed goes, but Undo has it: on the frame the time is at then.</summary>
+        private void Give()
+        {
+            if (_given) return;
+            _given = true;
+            Undo.IncrementCurrentGroup();
+            Record(kFrameStep);
+        }
+
+        /// <summary>
+        /// A character is about to take its clip's pose, and what hangs on it goes along. The first time that is a step too, for what is
+        /// unsaved of those. Not again with every frame, until the user changes them.
+        /// </summary>
+        internal void TakesAlong(PoseActor actor)
+        {
+            if (_given) return;
+            Touch(actor);
+            if (_touched.Exists(a => a.IsUnkept && !_moving.Contains(a) && Hangs(a))) Give();
+        }
+
+        /// <summary>A hand or foot of one of the characters touched is on another one of them. Eyes that follow one change nothing that would have to be saved.</summary>
+        private bool Hangs(PoseActor actor) => _touched.Exists(other => other != actor && actor.HangsOn(other));
 
         // ── Keying ──
 
@@ -169,6 +205,7 @@ namespace YanK.PoseEditor
         internal void Due(PoseActor actor)
         {
             if (!_follows) return;
+            actor.Unkeep();
             if (!_due.Contains(actor.Id)) _due.Add(actor.Id);
             _dueAt = EditorApplication.timeSinceStartup;
         }
@@ -179,7 +216,7 @@ namespace YanK.PoseEditor
             if (_due.Count == 0) return;
             var due = new List<PoseActor>();
             foreach (int id in _due)
-                if (_autoKey && Find(id) is PoseActor actor && CanKey(actor)) due.Add(actor);
+                if (_autoKey && Find(id) is PoseActor actor && CanAutoKey(actor)) due.Add(actor);
             _due.Clear();
             if (due.Count == 0) return;
             End();
@@ -198,6 +235,9 @@ namespace YanK.PoseEditor
 
         /// <summary>Whether <see cref="KeyPose"/> has somewhere to write to.</summary>
         public bool CanKey(PoseActor actor) => actor != null && actor.Rig.IsValid && actor.Data.loaded && actor.Target != null && actor.Target.CanKey;
+
+        /// <summary>Whether <see cref="AutoKey"/> has. Not in a clip of something else, such as an expression: a single edit would have it pose the whole body from then on. With <see cref="KeyPose"/> the user says that it is to.</summary>
+        public bool CanAutoKey(PoseActor actor) => CanKey(actor) && !actor.IsAtOther;
 
         /// <summary>Writes the whole pose of the character worked on. And of the others that have something that isn't keyed: with poses made together, keying one of them would leave the rest behind.</summary>
         public void KeyPose()
