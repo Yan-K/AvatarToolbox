@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.1 - 2026-12-23
+- New: Skeleton Display, shows an avatar's bones in the Game view and the Scene view
+- Pose Editor: a setting shows the skeletons in the Game view
+- Pose Editor: Frame Count and Anim Loop settings for new clips, now 1 frame without loop by default
+
 ## 2.0.0 - 2026-12-23
 - New: Pose Editor, poses avatars in the Scene view, saves animation clips
 - New: Physics Converter, converts bone physics and constraints between systems
