@@ -37,7 +37,7 @@ Pose humanoid avatars in the Scene view and save each pose as a still animation 
 - Body, Hands and Face have their own pages, where you pick joints on a drawn figure and hands
 - Pose hair, skirts and tails too; nearby chains can follow the one you move
 - Mirror a pose, or mix in parts from clips, other characters or a copied pose
-- Save all or part of a pose, put it on the avatar with Apply to Scene, or send it straight to Idle Master, a separate tool for idle animations that is not released yet
+- Save all or part of a pose, put it on the avatar with Apply to Scene, or send it straight to Idle Master, a separate tool for idle animations
 
 ## Material Converter
 
