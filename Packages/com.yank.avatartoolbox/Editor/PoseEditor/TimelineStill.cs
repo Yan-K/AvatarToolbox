@@ -1,4 +1,4 @@
-#if YAT_TIMELINE && !YAT_TIMELINE_6_7
+#if YAT_TIMELINE
 using System.Collections.Generic;
 using System.Reflection;
 using UnityEditor;
@@ -15,7 +15,7 @@ namespace YanK.PoseEditor
     /// Keeps the Timeline off the scene while Pose Editor's preview runs. Only one preview can run, so the Timeline's own can't.
     /// Before 6.7 it still plays the moment its time is moved to on the scene's objects, nobody puts them back, and the scene isn't
     /// even marked as changed. What it moves is what its graph has outputs for, so meanwhile its graph has none: then it plays
-    /// nothing, whoever asks it to. From 6.7 on it doesn't play without a preview.
+    /// nothing, whoever asks it to. From 6.7 on it only does that for changes in the Timeline and in the Inspector of its tracks.
     /// </summary>
     internal static class TimelineStill
     {
@@ -115,7 +115,12 @@ namespace YanK.PoseEditor
         private static void Make(PlayableDirector director)
         {
             var seeds = new Dictionary<ParticleSystem, uint>();
-            foreach (var particles in Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+#if UNITY_6000_7_OR_NEWER
+            var all = Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Include);
+#else
+            var all = Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+#endif
+            foreach (var particles in all)
                 if (particles.useAutoRandomSeed) seeds.Add(particles, particles.randomSeed);
             director.RebuildGraph();
             foreach (var pair in seeds)

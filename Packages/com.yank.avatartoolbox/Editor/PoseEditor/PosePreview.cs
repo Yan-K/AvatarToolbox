@@ -72,7 +72,7 @@ namespace YanK.PoseEditor
             Camera.onPreCull += OnCamera;
             RenderPipelineManager.beginCameraRendering += OnCamera;
             HoldAnimators();
-#if YAT_TIMELINE && !YAT_TIMELINE_6_7
+#if YAT_TIMELINE
             TimelineStill.Begin(_driver);
 #endif
             return true;
@@ -84,7 +84,7 @@ namespace YanK.PoseEditor
         /// </summary>
         public static void StopOthers()
         {
-#if YAT_TIMELINE && !YAT_TIMELINE_6_7
+#if YAT_TIMELINE
             TimelineStill.EndPreview();
 #endif
             foreach (var other in Resources.FindObjectsOfTypeAll<AnimationModeDriver>())
@@ -98,7 +98,7 @@ namespace YanK.PoseEditor
             RenderPipelineManager.beginCameraRendering -= OnCamera;
             if (_driver != null)
             {
-#if YAT_TIMELINE && !YAT_TIMELINE_6_7
+#if YAT_TIMELINE
                 TimelineStill.End();
 #endif
                 if (AnimationMode.InAnimationMode(_driver))

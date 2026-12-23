@@ -2,7 +2,7 @@
 
 ## Unreleased
 - Pose Editor: New: follows the Animation window and the Timeline, and writes keys there with Auto Key and Key
-- Fixed: moving the Timeline while Pose Editor was in Edit left its objects moved in the scene (Unity 2022.3 and 6000.0)
+- Fixed: moving the Timeline while Pose Editor was in Edit left its objects changed in the scene
 
 ## 2.0.1 - 2026-12-23
 - New: Skeleton Display, shows an avatar's bones in the Game view and the Scene view

@@ -1,7 +1,6 @@
 #if YAT_TIMELINE
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using UnityEditor;
 using UnityEditor.Timeline;
 using UnityEngine;
@@ -176,36 +175,6 @@ namespace YanK.PoseEditor
             foreach (var track in Selection.GetFiltered<AnimationTrack>(SelectionMode.Unfiltered)) s_tracks.Add(track);
         }
 
-        // ── The Timeline's own preview afterwards ──
-
-        // Its preview driver tells it from every other preview. Same name in 1.7, 1.8 and 6.7; without it nothing is done.
-        private static readonly PropertyInfo s_preview = typeof(TimelineEditor).Assembly.GetType("UnityEditor.Timeline.WindowState")?.GetProperty("previewDriver", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-        private static bool s_waits;
-
-        /// <summary>
-        /// Pose Editor ends the Timeline's preview but not the graph it plays, which goes on with the curves it was built with. So the
-        /// first time the Timeline previews again by itself, it is told that its clips were changed, as it is after every change
-        /// made in it. Not before: that would start its preview.
-        /// </summary>
-        private static void RebuildLater()
-        {
-            if (s_waits || s_preview == null) return;
-            s_waits = true;
-            EditorApplication.update += Rebuild;
-        }
-
-        private static void Rebuild()
-        {
-            if (TimelineEditor.GetWindow() != null)
-            {
-                if (!AnimationMode.InAnimationMode() || !(s_preview.GetValue(null) is AnimationModeDriver driver) || !AnimationMode.InAnimationMode(driver)) return;
-                TimelineEditor.Refresh(RefreshReason.ContentsModified);
-            }
-            // One that is opened later builds a graph of its own.
-            s_waits = false;
-            EditorApplication.update -= Rebuild;
-        }
-
         private sealed class TrackSource : IKeySource
         {
             private readonly PlayableDirector _director;
@@ -301,11 +270,7 @@ namespace YanK.PoseEditor
                 return ObjectNames.GetUniqueName(names.ToArray(), kRecorded);
             }
 
-            public void Written()
-            {
-                Repaint();
-                RebuildLater();
-            }
+            public void Written() => Repaint();
 
             // Every other reason to refresh builds the Timeline's graph anew: see KeyTarget.Written.
             private static void Repaint() => TimelineEditor.Refresh(RefreshReason.WindowNeedsRedraw);
