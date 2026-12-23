@@ -9,6 +9,8 @@ namespace YanK
 		public enum SortMode { Name, Size, Type }
 
 		public string ExcludeExtensionsRaw = ".cs,.shader";
+		// The excluded extensions also apply to the files of packages, which would mostly come without their code then.
+		public bool ExcludeExtensionsInPackages;
 		public string ExcludeNamesRaw = "";
 		public SortMode Sort = SortMode.Name;
 		public bool Ascending = true;
@@ -23,6 +25,7 @@ namespace YanK
 		public bool IncludeDependencies = true;
 
 		private const string KeyExcludeExtensions = "YSP_ExcludeExtensions";
+		private const string KeyExcludeExtensionsInPackages = "YSP_ExcludeExtensionsInPackages";
 		private const string KeyExcludeNames = "YSP_ExcludeGlobs";
 		private const string KeySortMode = "YSP_SortMode";
 		private const string KeySortAscending = "YSP_SortAscending";
@@ -33,6 +36,7 @@ namespace YanK
 		public void Load()
 		{
 			ExcludeExtensionsRaw = EditorPrefs.GetString(KeyExcludeExtensions, ".cs,.shader");
+			ExcludeExtensionsInPackages = EditorPrefs.GetBool(KeyExcludeExtensionsInPackages, false);
 			ExcludeNamesRaw = EditorPrefs.GetString(KeyExcludeNames, "");
 			Sort = (SortMode)EditorPrefs.GetInt(KeySortMode, (int)SortMode.Name);
 			Ascending = EditorPrefs.GetBool(KeySortAscending, true);
@@ -47,6 +51,7 @@ namespace YanK
 		public void Save()
 		{
 			EditorPrefs.SetString(KeyExcludeExtensions, ExcludeExtensionsRaw ?? "");
+			EditorPrefs.SetBool(KeyExcludeExtensionsInPackages, ExcludeExtensionsInPackages);
 			EditorPrefs.SetString(KeyExcludeNames, ExcludeNamesRaw ?? "");
 			EditorPrefs.SetInt(KeySortMode, (int)Sort);
 			EditorPrefs.SetBool(KeySortAscending, Ascending);

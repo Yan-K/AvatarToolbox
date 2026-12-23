@@ -16,6 +16,8 @@ namespace YanK
 		private readonly string projectRoot;
 		private readonly bool includeContent;
 		private readonly HashSet<string> contentUnknownPaths;
+		// The names of the packages this project has from elsewhere; see InstalledPackages.
+		public readonly HashSet<string> InstalledPackageNames;
 		private readonly object contentGate = new object();
 		private readonly Dictionary<string, AssetContentFingerprint> contentByPath
 			= new Dictionary<string, AssetContentFingerprint>(System.StringComparer.OrdinalIgnoreCase);
@@ -31,7 +33,8 @@ namespace YanK
 			Dictionary<string, string> pathByGuid,
 			string projectRoot,
 			bool includeContent,
-			IEnumerable<string> contentUnknownPaths)
+			IEnumerable<string> contentUnknownPaths,
+			IEnumerable<string> installedPackageNames)
 		{
 			this.guidByPath = guidByPath;
 			this.pathByGuid = pathByGuid;
@@ -40,6 +43,7 @@ namespace YanK
 			this.contentUnknownPaths = contentUnknownPaths == null
 				? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 				: new HashSet<string>(contentUnknownPaths, StringComparer.OrdinalIgnoreCase);
+			InstalledPackageNames = new HashSet<string>(installedPackageNames, StringComparer.OrdinalIgnoreCase);
 		}
 
 		// Must be called on the main thread.
@@ -68,7 +72,8 @@ namespace YanK
 
 			string projectRoot = Directory.GetParent(Application.dataPath).FullName;
 			return new SnapshotAssetProbe(
-				guidByPath, pathByGuid, projectRoot, includeContent, contentUnknownPaths);
+				guidByPath, pathByGuid, projectRoot, includeContent, contentUnknownPaths,
+				InstalledPackages.Capture().Keys);
 		}
 
 		// Must be called on Unity's main thread and outside serialization/IMGUI.
@@ -106,10 +111,15 @@ namespace YanK
 			}
 
 			bool anySaved = false;
+			var installed = InstalledPackages.Capture();
 			foreach (string guid in targetGuids)
 			{
 				string path = AssetDatabase.GUIDToAssetPath(guid);
 				if (string.IsNullOrEmpty(path))
+					continue;
+				// Saving would write into the folder a local package comes from.
+				string packageName = InstalledPackages.NameAt(path);
+				if (packageName != null && installed.ContainsKey(packageName))
 					continue;
 				if (!AssetDatabase.IsMainAssetAtPathLoaded(path))
 					continue;

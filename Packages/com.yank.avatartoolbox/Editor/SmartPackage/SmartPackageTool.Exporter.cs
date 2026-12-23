@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using UnityEditor;
 using UnityEngine;
 
@@ -19,6 +20,8 @@ namespace YanK
 		private List<string> untickedGuids = new List<string>();
 		// For the paths in the tree, as of when it was made: a file that was moved since then is not found by its path.
 		private Dictionary<string, string> assetGuids = new Dictionary<string, string>();
+		// Those of them that Unity does not import, as what is in Samples~.
+		private HashSet<string> unimportedFiles = new HashSet<string>();
 		private PackageAssetNode rootNode;
 		private ExporterSettings settings;
 		private AssetTypeFilter assetTypeFilter = new AssetTypeFilter();
@@ -60,6 +63,8 @@ namespace YanK
 			public string AbsoluteMetaPath;
 			public string TargetPath;
 			public string ExpectedGuid;
+			// Of a file that Unity does not import; null = the one beside the file.
+			public byte[] MetaBytes;
 		}
 
 		// --- Perf caches ---
@@ -70,6 +75,8 @@ namespace YanK
 		[NonSerialized] private long cachedSelBytes;
 		[NonSerialized] private int cachedSelCount;
 		[NonSerialized] private int cachedTotalCount;
+		// The packages of which files are ticked, and those of them that go without their package.json.
+		private readonly HashSet<string> tickedPackages = new HashSet<string>(), incompletePackages = new HashSet<string>();
 		private readonly Dictionary<string, int[]> cachedTypeCounts = new Dictionary<string, int[]>();
 		private static readonly Dictionary<string, Texture> s_IconCache = new Dictionary<string, Texture>();
 
@@ -111,11 +118,17 @@ namespace YanK
 			exportedFoldersDirty = true;
 		}
 
+		private bool IsExtensionExcluded(PackageAssetNode leaf)
+		{
+			string ext = string.IsNullOrEmpty(leaf.Extension) ? string.Empty : leaf.Extension.ToLowerInvariant();
+			return excludeExtSet != null && !string.IsNullOrEmpty(ext) && excludeExtSet.Contains(ext)
+				&& (settings.ExcludeExtensionsInPackages || !ProjectPackagePath.IsInPackages(leaf.FullPath));
+		}
+
 		private bool IsLeafExcluded(PackageAssetNode leaf)
 		{
 			if (leaf == null) return false;
-			string ext = string.IsNullOrEmpty(leaf.Extension) ? string.Empty : leaf.Extension.ToLowerInvariant();
-			if (excludeExtSet != null && !string.IsNullOrEmpty(ext) && excludeExtSet.Contains(ext))
+			if (IsExtensionExcluded(leaf))
 				return true;
 			if (excludeRegex != null && excludeRegex.IsExcluded(leaf.FullPath))
 				return true;
@@ -149,7 +162,10 @@ namespace YanK
 			cachedSelCount = 0;
 			cachedTotalCount = 0;
 			cachedTypeCounts.Clear();
+			tickedPackages.Clear();
+			incompletePackages.Clear();
 			if (rootNode == null) return;
+			HashSet<string> manifests = new HashSet<string>();
 			foreach (PackageAssetNode leaf in EnumerateLeaves(rootNode))
 			{
 				if (IsLeafExcluded(leaf)) continue;
@@ -158,6 +174,12 @@ namespace YanK
 				{
 					cachedSelCount++;
 					cachedSelBytes += leaf.FileSize;
+					if (ProjectPackagePath.IsInPackages(leaf.FullPath))
+					{
+						string package = leaf.FullPath.Split('/')[1];
+						tickedPackages.Add(package);
+						if (leaf.FullPath == "Packages/" + package + "/package.json") manifests.Add(package);
+					}
 				}
 				string ext = string.IsNullOrEmpty(leaf.Extension) ? "" : leaf.Extension.ToLowerInvariant();
 				if (!cachedTypeCounts.TryGetValue(ext, out int[] arr))
@@ -168,6 +190,8 @@ namespace YanK
 				arr[0]++;
 				if (leaf.IsChecked) arr[1]++;
 			}
+			incompletePackages.UnionWith(tickedPackages);
+			incompletePackages.ExceptWith(manifests);
 		}
 
 		[NonSerialized] private int excludedByExtCount;
@@ -180,8 +204,7 @@ namespace YanK
 			if (rootNode == null) return;
 			foreach (PackageAssetNode leaf in EnumerateLeaves(rootNode))
 			{
-				string ext = string.IsNullOrEmpty(leaf.Extension) ? "" : leaf.Extension.ToLowerInvariant();
-				if (!string.IsNullOrEmpty(ext) && excludeExtSet.Contains(ext))
+				if (IsExtensionExcluded(leaf))
 					excludedByExtCount++;
 				if (excludeRegex != null && excludeRegex.IsExcluded(leaf.FullPath))
 					excludedByRegexCount++;
@@ -330,6 +353,7 @@ namespace YanK
 
 			missingDependencies = result.MissingDependencies ?? Array.Empty<string>();
 			assetGuids = result.AssetGuids;
+			unimportedFiles = result.UnimportedFiles;
 			rootNode = PackageAssetNode.BuildTree(result.AssetPaths ?? Array.Empty<string>());
 			rootNode.ComputeSize();
 			assetTypeFilter.Rebuild(EnumerateIncludedLeaves(rootNode));
@@ -450,6 +474,18 @@ namespace YanK
 				: string.Format(L("yspFolderNameReserved", "Windows doesn't allow a folder named {0}"), name);
 		}
 
+		// What becomes of the packages in the other project, if they do not arrive as such, or null.
+		private string PackageProblem()
+		{
+			EnsureSelectionStats();
+			if (tickedPackages.Count == 0) return null;
+			if (settings.CollectionMode != FolderCollectionMode.KeepStructure)
+				return L("yspPackageTakenApart", "Files from Packages will end up in Assets, not in Packages. Use Keep Structure to keep a package whole.");
+			if (incompletePackages.Count == 0) return null;
+			return string.Format(L("yspPackageNoManifest", "Without package.json, Unity won't recognize these packages unless they are already installed: {0}"),
+				string.Join(", ", incompletePackages.OrderBy(name => name, StringComparer.Ordinal)));
+		}
+
 		// --- Export ---
 
 		private void DoExport()
@@ -549,7 +585,8 @@ namespace YanK
 					errors.Add(sourcePath + ": invalid export path. " + targetError);
 					continue;
 				}
-				if (!ProjectPackagePath.TryGetAbsolutePath(
+				// A package may be a link here, and it is written into another project.
+				if (!ProjectPackagePath.IsInPackages(normalizedTarget) && !ProjectPackagePath.TryGetAbsolutePath(
 					projectRoot,
 					normalizedTarget,
 					out _,
@@ -564,7 +601,7 @@ namespace YanK
 					continue;
 				}
 
-				if (!ProjectPackagePath.TryGetAbsolutePath(
+				if (!TryGetSourcePath(
 					projectRoot,
 					sourcePath,
 					out string absAsset,
@@ -580,16 +617,22 @@ namespace YanK
 					errors.Add(sourcePath + ": asset file is missing.");
 					continue;
 				}
-				if (!File.Exists(absMeta))
+				bool isUnimported = unimportedFiles.Contains(sourcePath)
+					&& (ProjectPackagePath.IsHidden(sourcePath) || !File.Exists(absMeta));
+				if (!isUnimported && !File.Exists(absMeta))
 				{
 					errors.Add(sourcePath + ": meta file is missing.");
 					continue;
 				}
 
 				string guid;
+				byte[] unimportedMeta = null;
 				try
 				{
-					guid = GuidUtility.ExtractGuidFromMeta(File.ReadAllBytes(absMeta));
+					if (isUnimported)
+						unimportedMeta = MakeUnimportedMeta(sourcePath, absMeta, normalizedTarget, sourceByGuid, out guid);
+					else
+						guid = GuidUtility.ExtractGuidFromMeta(File.ReadAllBytes(absMeta));
 				}
 				catch (Exception ex)
 				{
@@ -614,7 +657,8 @@ namespace YanK
 					AbsoluteAssetPath = absAsset,
 					AbsoluteMetaPath = absMeta,
 					TargetPath = normalizedTarget,
-					ExpectedGuid = guid
+					ExpectedGuid = guid,
+					MetaBytes = unimportedMeta
 				});
 			}
 
@@ -630,6 +674,39 @@ namespace YanK
 			if (errors.Count > maxDisplayedErrors)
 				error += "\n- …and " + (errors.Count - maxDisplayedErrors) + " more.";
 			return false;
+		}
+
+		/// <summary>The .meta for a file that Unity does not import, and the GUID it is filed under in the package.</summary>
+		private static byte[] MakeUnimportedMeta(string sourcePath, string absMeta, string target, Dictionary<string, string> sourceByGuid, out string guid)
+		{
+			byte[] own = File.Exists(absMeta) ? File.ReadAllBytes(absMeta) : null;
+			string ownGuid = GuidUtility.ExtractGuidFromMeta(own);
+			guid = GuidUtility.ArchiveGuidFor(sourcePath);
+
+			// Unity's importer writes a file over the one that has the GUID it is filed under, wherever that is: for a file of
+			// Samples~ that would be the sample the user has taken into Assets. So it is filed under a GUID that no .meta has. It
+			// needs a .meta in any case, as the importer would make one with that very GUID.
+			if (ProjectPackagePath.IsInPackages(target))
+				return ownGuid != null ? own : GuidUtility.MakeMeta(GuidUtility.StandInGuidFor(target));
+
+			// In Assets it is an asset like any other, with its own GUID unless that is taken.
+			guid = GuidUtility.StandInGuidFor(sourcePath);
+			if (ownGuid == null)
+				return GuidUtility.MakeMeta(guid);
+			if (sourceByGuid.ContainsKey(ownGuid) || !string.IsNullOrEmpty(AssetDatabase.GUIDToAssetPath(ownGuid)))
+				return Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(own).Replace(ownGuid, guid));
+			guid = ownGuid;
+			return own;
+		}
+
+		// The files of a package are read from where Unity has them.
+		private static bool TryGetSourcePath(string projectRoot, string sourcePath, out string absolutePath, out string error)
+		{
+			if (!ProjectPackagePath.IsInPackages(sourcePath))
+				return ProjectPackagePath.TryGetAbsolutePath(projectRoot, sourcePath, out absolutePath, out error);
+			absolutePath = ProjectPackagePath.PhysicalPath(sourcePath);
+			error = null;
+			return true;
 		}
 
 		private bool DoNonDestructiveExport(List<ExportPlanItem> exportPlan, string outPath)
@@ -686,7 +763,7 @@ namespace YanK
 					return false;
 				}
 
-				if (!ProjectPackagePath.TryGetAbsolutePath(
+				if (!TryGetSourcePath(
 					projectRoot,
 					item.SourcePath,
 					out string currentAssetPath,
@@ -707,7 +784,7 @@ namespace YanK
 					error = item.SourcePath + ": asset file is missing.";
 					return false;
 				}
-				if (!File.Exists(currentMetaPath))
+				if (item.MetaBytes == null && !File.Exists(currentMetaPath))
 				{
 					error = item.SourcePath + ": meta file is missing.";
 					return false;
@@ -718,7 +795,7 @@ namespace YanK
 				try
 				{
 					assetBytes = File.ReadAllBytes(currentAssetPath);
-					metaBytes = File.ReadAllBytes(currentMetaPath);
+					metaBytes = item.MetaBytes ?? File.ReadAllBytes(currentMetaPath);
 				}
 				catch (Exception ex)
 				{
@@ -726,7 +803,8 @@ namespace YanK
 					return false;
 				}
 
-				string guid = GuidUtility.ExtractGuidFromMeta(metaBytes);
+				string metaGuid = GuidUtility.ExtractGuidFromMeta(metaBytes);
+				string guid = item.MetaBytes == null ? metaGuid : item.ExpectedGuid;
 				if (!GuidUtility.IsValidGuid(guid))
 				{
 					error = item.SourcePath + ": meta file has no valid GUID.";
@@ -741,7 +819,7 @@ namespace YanK
 				entries.Add(new UnityPackageEntry
 				{
 					Guid = guid,
-					MetaGuid = guid,
+					MetaGuid = metaGuid,
 					AssetPath = normalizedTarget,
 					AssetBytes = assetBytes,
 					MetaBytes = metaBytes,

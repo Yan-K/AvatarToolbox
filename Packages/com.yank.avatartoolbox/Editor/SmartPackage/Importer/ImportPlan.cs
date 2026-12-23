@@ -20,6 +20,9 @@ namespace YanK
 		public string TargetPath;
 		public ImportPlanAction Action;
 		public ImportConflict Conflict;
+		// The package this project has installed from elsewhere, when this item goes into its
+		// place in the project's Packages folder.
+		public string ReplacesPackage;
 	}
 
 	public sealed class ImportPlan
@@ -61,11 +64,48 @@ namespace YanK
 			public string MetaHash;
 		}
 
+		// The project without the installed version of one package: it gives way to the imported
+		// one, so its files hold no path or GUID.
+		private sealed class ProbeWithoutPackage : IAssetProbe
+		{
+			private readonly IAssetProbe project;
+			private readonly string packageName;
+
+			public ProbeWithoutPackage(IAssetProbe project, string packageName)
+			{
+				this.project = project;
+				this.packageName = packageName;
+			}
+
+			private bool Hides(string path)
+			{
+				return string.Equals(InstalledPackages.NameAt(path), packageName, StringComparison.OrdinalIgnoreCase);
+			}
+
+			public string GuidAt(string path) => Hides(path) ? null : project.GuidAt(path);
+
+			public string PathAt(string guid)
+			{
+				string path = project.PathAt(guid);
+				return Hides(path) ? null : path;
+			}
+
+			public bool ExistsAt(string path) => !Hides(path) && project.ExistsAt(path);
+			public bool IsFolderAt(string path) => !Hides(path) && project.IsFolderAt(path);
+
+			public bool TryGetContent(string path, out AssetContentFingerprint content)
+			{
+				content = default;
+				return !Hides(path) && project.TryGetContent(path, out content);
+			}
+		}
+
 		public static ImportPlan Build(
 			IEnumerable<LoadedPackage> packages,
 			IAssetProbe project,
 			ConflictPolicy policy,
-			Func<ImportPlanItem, bool> askOverwrite = null)
+			Func<ImportPlanItem, bool> askOverwrite = null,
+			ICollection<string> installedPackages = null)
 		{
 			var plan = new ImportPlan();
 			if (packages == null || project == null)
@@ -96,7 +136,7 @@ namespace YanK
 				{
 					if (entry == null || !IsSelected(entry, selectedLeaves, selectedFolders))
 						continue;
-					ResolveEntry(plan, package, entry, project, policy, askOverwrite,
+					ResolveEntry(plan, package, entry, project, policy, askOverwrite, installedPackages,
 						byGuid, byPath, descendantPaths, removedProjectGuids);
 				}
 			}
@@ -111,6 +151,7 @@ namespace YanK
 			IAssetProbe project,
 			ConflictPolicy policy,
 			Func<ImportPlanItem, bool> askOverwrite,
+			ICollection<string> installedPackages,
 			Dictionary<string, VirtualAsset> byGuid,
 			Dictionary<string, VirtualAsset> byPath,
 			Dictionary<string, string> descendantPaths,
@@ -133,6 +174,12 @@ namespace YanK
 			item.IncomingPath = incomingPath;
 			item.TargetPath = incomingPath;
 
+			if (IsInstalled(incomingPath, installedPackages))
+			{
+				item.ReplacesPackage = InstalledPackages.NameAt(incomingPath);
+				project = new ProbeWithoutPackage(project, item.ReplacesPackage);
+			}
+
 			string identityGuid = entry.IdentityGuid;
 			VirtualAsset guidHolder = FindByGuid(identityGuid, project, byGuid, byPath, descendantPaths, removedProjectGuids);
 			if (guidHolder != null)
@@ -144,11 +191,13 @@ namespace YanK
 					return;
 				}
 				item.TargetPath = normalizedTarget;
-				if (guidHolder.FromProject && !project.ExistsAt(normalizedTarget))
+				if (guidHolder.FromProject && (!project.ExistsAt(normalizedTarget) || IsInstalled(normalizedTarget, installedPackages)))
 				{
 					Block(plan, item, "The existing GUID target is not writable inside this project (it may come from PackageCache): " + normalizedTarget);
 					return;
 				}
+				// A copy of the asset elsewhere in the project is updated there.
+				item.ReplacesPackage = IsInstalled(normalizedTarget, installedPackages) ? InstalledPackages.NameAt(normalizedTarget) : null;
 				if (guidHolder.IsFolder != entry.IsFolder)
 				{
 					Block(plan, item, "The GUID target changes between a file and a folder: " + normalizedTarget);
@@ -285,6 +334,12 @@ namespace YanK
 				removedProjectGuids.Add(pathHolder.Guid);
 			}
 			Reserve(identityGuid, incomingPath, entry, byGuid, byPath, descendantPaths);
+		}
+
+		private static bool IsInstalled(string path, ICollection<string> installedPackages)
+		{
+			string packageName = installedPackages == null ? null : InstalledPackages.NameAt(path);
+			return packageName != null && installedPackages.Contains(packageName);
 		}
 
 		private static bool IsPlainProjectUpdate(VirtualAsset holder)

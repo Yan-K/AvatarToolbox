@@ -178,7 +178,7 @@ namespace YanK
 			if (FileSize > 0)
 				return FileSize;
 
-			string abs = Path.GetFullPath(FullPath);
+			string abs = ProjectPackagePath.PhysicalPath(FullPath);
 			if (File.Exists(abs))
 			{
 				FileSize = new FileInfo(abs).Length;
@@ -189,17 +189,28 @@ namespace YanK
 			return 0;
 		}
 
+		/// <summary>
+		/// The tree of files in Assets, whose root is Assets itself. With files of packages the root is the project, with Packages
+		/// in it and Assets, if there are files in it: then each is a row, which tells them apart.
+		/// </summary>
 		public static PackageAssetNode BuildTree(IEnumerable<string> assetPaths)
 		{
-			PackageAssetNode root = new PackageAssetNode
+			PackageAssetNode assets = new PackageAssetNode
 			{
 				Name = "Assets",
 				FullPath = "Assets",
 				IsFolder = true
 			};
+			PackageAssetNode packages = new PackageAssetNode
+			{
+				Name = "Packages",
+				FullPath = "Packages",
+				IsFolder = true
+			};
 
 			Dictionary<string, PackageAssetNode> index = new Dictionary<string, PackageAssetNode>();
-			index["Assets"] = root;
+			index["Assets"] = assets;
+			index["Packages"] = packages;
 
 			foreach (string raw in assetPaths)
 			{
@@ -208,11 +219,11 @@ namespace YanK
 
 				string path = raw.Replace('\\', '/');
 				string[] parts = path.Split('/');
-				if (parts.Length == 0 || parts[0] != "Assets")
+				if (parts.Length == 0 || (parts[0] != "Assets" && parts[0] != "Packages"))
 					continue;
 
-				PackageAssetNode parent = root;
-				string accum = "Assets";
+				PackageAssetNode parent = index[parts[0]];
+				string accum = parts[0];
 
 				for (int i = 1; i < parts.Length; i++)
 				{
@@ -254,6 +265,22 @@ namespace YanK
 				}
 			}
 
+			if (packages.Children.Count == 0)
+				return assets;
+
+			PackageAssetNode root = new PackageAssetNode
+			{
+				Name = "Project",
+				FullPath = string.Empty,
+				IsFolder = true
+			};
+			foreach (PackageAssetNode top in new[] { assets, packages })
+			{
+				if (top.Children.Count == 0)
+					continue;
+				top.Parent = root;
+				root.Children.Add(top);
+			}
 			return root;
 		}
 
