@@ -42,6 +42,7 @@ Pose humanoid avatars in the Scene view and save each pose as a still animation 
 - Body, Hands and Face have their own pages, where you pick joints on a drawn figure and hands
 - Pose hair, skirts and tails too; nearby chains can follow the one you move
 - Mirror a pose, or mix in parts from clips, other characters or a copied pose
+- Open a clip in the Animation window or Timeline and pose it frame by frame: Auto Key writes keys for the parts you change, Key for the whole pose
 - Save all or part of a pose, put it on the avatar with Apply to Scene, or send it straight to Idle Master, a separate tool for idle animations
 
 ## Material Converter
@@ -121,6 +122,7 @@ Export and import `.unitypackage` files, and see conflicts before anything is im
 <img src="docs/images/smart-package.png" width="640" alt="Smart Package window">
 
 - Export assets together with the files they depend on; missing ones are counted
+- Export packages from the Packages folder too; they go into the Packages folder of the project that imports them
 - Keep Structure, Auto Organize or Single Folder decides where the exported files go, and the tree shows the result
 - Search, sort and filter by type, or exclude files by extension or name (regex)
 - Import several packages at once and choose single files from them

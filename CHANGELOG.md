@@ -1,8 +1,11 @@
 # Changelog
 
 ## Unreleased
-- Pose Editor: New: follows the Animation window and the Timeline, and writes keys there with Auto Key and Key
-- Fixed: moving the Timeline while Pose Editor was in Edit left its objects changed in the scene
+- Pose Editor: follows the Animation window and Timeline, writes keys there with Auto Key and Key
+- Smart Package: exports from the Packages folder, imports over an installed package
+- Fixed: using Timeline while Pose Editor was in Edit changed the scene for good
+- Fixed: Pose Editor ignored Esc, copy and paste after a button in a message was pressed
+- Fixed: errors on Undo after pressing Edit in Pose Editor while the Animation window previewed or recorded
 
 ## 2.0.1 - 2026-12-23
 - New: Skeleton Display, shows an avatar's bones in the Game view and the Scene view
