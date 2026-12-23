@@ -22,9 +22,10 @@ namespace YanK
 		private Button addSources, addFirstSources, tickAll, tickNone, sortButton, resetExtensions, exportButton;
 		private ToolbarSearchField searchField;
 		private AssetTree exportTree;
-		private Label layoutTitle, rootTitle, rootBefore, noFiles, extensionCount, nameCount, rootProblem, exportTotals, missingLabel;
+		private Label layoutTitle, rootTitle, rootBefore, noFiles, extensionCount, nameCount, rootProblem, packageProblem, exportTotals, missingLabel;
 		private ScrollView optionScroll;
 		private TextField extensionField, rootField;
+		private Toggle excludeInPackages;
 		private VisualElement layoutBox, choiceLine, rootLine, showGroup, typeBlock, typeRows;
 		private YanKChoice layoutChoice, showChoice;
 		// The types that have a row now, in their order.
@@ -75,9 +76,18 @@ namespace YanK
 				.Distinct();
 		}
 
+		// A folder on the left of a Project window with two columns is selected without being among the objects. That is where the
+		// packages are.
+		private IEnumerable<string> NewSelection()
+		{
+			if (Selection.objects.Length > 0) return NewSources(Selection.objects);
+			return Selection.assetGUIDs.Select(guid => AssetDatabase.GUIDToAssetPath(guid))
+				.Where(path => ProjectPackagePath.IsInPackages(path) && !pendingRootPaths.Contains(path));
+		}
+
 		private void AddSelection()
 		{
-			AddSources(NewSources(Selection.objects));
+			AddSources(NewSelection());
 		}
 
 		private void AddSources(IEnumerable<string> paths)
@@ -111,7 +121,7 @@ namespace YanK
 
 		private void RefreshAddSources()
 		{
-			bool any = NewSources(Selection.objects).Any();
+			bool any = NewSelection().Any();
 			addSources.SetEnabled(any);
 			addFirstSources.SetEnabled(any);
 		}
@@ -137,7 +147,10 @@ namespace YanK
 			rootProblem = YanKUI.Text(null, "sp-problem");
 			rootProblem.AddToClassList("sp-layout__problem");
 			rootProblem.enableRichText = false;
-			layoutBox = YanKUI.Box("sp-layout", choiceLine, rootLine, rootProblem);
+			packageProblem = YanKUI.Text(null, "sp-problem");
+			packageProblem.AddToClassList("sp-layout__problem");
+			packageProblem.enableRichText = false;
+			layoutBox = YanKUI.Box("sp-layout", choiceLine, rootLine, rootProblem, packageProblem);
 			layoutBox.RegisterCallback<GeometryChangedEvent>(_ => FitLayout());
 			return layoutBox;
 		}
@@ -153,6 +166,7 @@ namespace YanK
 			choiceLine.EnableInClassList("sp-layout__line--stacked", names > room);
 			rootLine.EnableInClassList("sp-layout__line--stacked", name > room);
 			rootProblem.EnableInClassList("sp-layout__problem--stacked", name > room);
+			packageProblem.EnableInClassList("sp-layout__problem--stacked", names > room);
 		}
 
 		private void SetLayout(FolderCollectionMode mode)
@@ -361,6 +375,16 @@ namespace YanK
 			nameLine.AddToClassList("sp-options__field");
 			optionScroll.Add(YanKUI.Title(L("yspExcludeExt", "Exclude Extensions")));
 			optionScroll.Add(extensionLine);
+			optionScroll.Add(excludeInPackages = YanKUI.Check(
+				L("yspExcludeExtPackages", "Also apply to Packages"),
+				settings.ExcludeExtensionsInPackages,
+				on =>
+				{
+					settings.ExcludeExtensionsInPackages = on;
+					settings.Save();
+					RebuildMatchers();
+					RefreshExportTree();
+				}));
 			optionScroll.Add(YanKUI.Title(L("yspExcludeNamesRegex", "Exclude Names (Regex)")));
 			optionScroll.Add(nameLine);
 
@@ -457,6 +481,14 @@ namespace YanK
 			YanKUI.Show(rootProblem, problem != null);
 			rootProblem.text = problem;
 			YanKUI.Show(showGroup, !keep);
+			ShowPackageProblem();
+		}
+
+		private void ShowPackageProblem()
+		{
+			string problem = PackageProblem();
+			YanKUI.Show(packageProblem, problem != null);
+			packageProblem.text = problem;
 		}
 
 		// Other files: excluded or found otherwise.
@@ -466,6 +498,7 @@ namespace YanK
 			extensionField.SetValueWithoutNotify(settings.ExcludeExtensionsRaw);
 			resetExtensions.SetEnabled(settings.ExcludeExtensionsRaw != Prefs.DefaultExcludeExtensions);
 			ShowExcluded(extensionCount, excludedByExtCount);
+			YanKUI.Show(excludeInPackages, EnumerateLeaves(rootNode).Any(leaf => ProjectPackagePath.IsInPackages(leaf.FullPath)));
 			ShowExcluded(nameCount, excludedByRegexCount);
 			RefreshExportValues();
 		}
@@ -488,6 +521,7 @@ namespace YanK
 		private void RefreshExportTotals()
 		{
 			EnsureSelectionStats();
+			ShowPackageProblem();
 			tickAll.SetEnabled(cachedSelCount < cachedTotalCount);
 			tickNone.SetEnabled(cachedSelCount > 0);
 			RefreshTypes();

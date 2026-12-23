@@ -212,16 +212,25 @@ namespace YanK
 			record.AssetPath = normalized;
 
 			bool validMetaGuid = GuidUtility.IsValidGuid(record.MetaGuid);
-			record.IsPathManaged = ProjectPackagePath.IsPathManaged(normalized, validMetaGuid);
+			// A file without a .meta comes with one all the same, as Unity's importer needs it.
+			bool isStandIn = validMetaGuid && ProjectPackagePath.IsInPackages(normalized)
+				&& !string.Equals(record.Guid, record.MetaGuid, StringComparison.OrdinalIgnoreCase)
+				&& string.Equals(record.MetaGuid, GuidUtility.StandInGuidFor(normalized), StringComparison.OrdinalIgnoreCase);
+			bool isHidden = ProjectPackagePath.IsHidden(normalized);
+			record.IsPathManaged = isStandIn || ProjectPackagePath.IsPathManaged(normalized, validMetaGuid);
 
 			if (record.IsPathManaged)
 			{
 				// Unity exports an embedded package's root with only a pathname, and a root's
 				// .meta may omit folderAsset. Like Unity, such an entry without an asset is a folder.
-				if (!record.HasAssetMember && (!record.HasMetaMember || ProjectPackagePath.IsPackageRoot(normalized)))
+				if (!record.HasAssetMember && (!record.HasMetaMember || isHidden || ProjectPackagePath.IsPackageRoot(normalized)))
 					record.IsFolder = true;
 				if (!record.HasAssetMember && !record.IsFolder)
 					throw new InvalidDataException("Path-managed project entry has no payload and is not a folder: " + normalized);
+
+				// Samples refer to each other by the GUIDs in their .meta files.
+				if (isHidden && validMetaGuid && !isStandIn)
+					return;
 
 				// Some package writers preserve the unitypackage member shape by emitting an
 				// asset.meta for project files outside AssetDatabase. These entries have path

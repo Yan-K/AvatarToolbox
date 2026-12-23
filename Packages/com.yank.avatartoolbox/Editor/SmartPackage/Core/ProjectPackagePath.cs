@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using UnityEditor;
 
 namespace YanK
 {
@@ -169,6 +170,32 @@ namespace YanK
 			}
 		}
 
+		public static bool IsInPackages(string assetPath)
+		{
+			return assetPath != null && assetPath.StartsWith("Packages/", StringComparison.Ordinal);
+		}
+
+		/// <summary>In a package, and not shown by Unity: its name or that of a folder around it ends with "~", as Samples~.</summary>
+		public static bool IsHidden(string assetPath)
+		{
+			if (!IsInPackages(assetPath) || assetPath.IndexOf('~') < 0)
+				return false;
+			string[] parts = assetPath.Split('/');
+			for (int i = 2; i < parts.Length; i++)
+				if (parts[i].EndsWith("~", StringComparison.Ordinal))
+					return true;
+			return false;
+		}
+
+		/// <summary>
+		/// Where a file of this project lies on the disk. That of a package can be outside of the project or in its Library,
+		/// which only Unity knows.
+		/// </summary>
+		public static string PhysicalPath(string assetPath)
+		{
+			return Path.GetFullPath(IsInPackages(assetPath) ? FileUtil.GetPhysicalPath(assetPath) : assetPath);
+		}
+
 		// "Packages/<name>" itself: an embedded package's root. A file directly under Packages
 		// matches too; the planner blocks it from becoming a folder.
 		public static bool IsPackageRoot(string normalizedPath)
@@ -184,12 +211,13 @@ namespace YanK
 			// packages. Package roots and ProjectSettings have AssetDatabase GUIDs but no .meta,
 			// so they and everything else in the Unity project are imported by pathname, even
 			// if a custom packer emitted an asset.meta-shaped placeholder for them.
+			// So is what Unity hides in a package: a sample that was taken into Assets has the same GUID.
 			if (normalizedPath.Equals("Assets", StringComparison.Ordinal)
 				|| normalizedPath.StartsWith("Assets/", StringComparison.Ordinal))
 				return false;
 			if (normalizedPath.StartsWith("Packages/", StringComparison.Ordinal)
 				&& normalizedPath.IndexOf('/', "Packages/".Length) > 0)
-				return !hasValidMetaGuid;
+				return !hasValidMetaGuid || IsHidden(normalizedPath);
 			return true;
 		}
 	}

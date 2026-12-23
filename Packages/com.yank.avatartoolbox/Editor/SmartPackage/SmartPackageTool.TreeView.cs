@@ -141,10 +141,7 @@ namespace YanK
 				return visible;
 			}
 
-			string ext = node.Extension ?? string.Empty;
-			if (excludeExtSet != null && !string.IsNullOrEmpty(ext) && excludeExtSet.Contains(ext.ToLowerInvariant()))
-				return false;
-			if (excludeRegex != null && excludeRegex.IsExcluded(node.FullPath))
+			if (IsLeafExcluded(node))
 				return false;
 			string search = settings?.SearchText;
 			if (!string.IsNullOrEmpty(search) && node.Name.IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0)

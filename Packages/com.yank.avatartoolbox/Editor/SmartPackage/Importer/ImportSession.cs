@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
 using UnityEditor;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
@@ -13,7 +16,8 @@ namespace YanK
 		Succeeded,
 		NothingSelected,
 		PreflightFailed,
-		PartiallyFailed
+		PartiallyFailed,
+		Cancelled
 	}
 
 	public struct ImportFailure
@@ -69,7 +73,8 @@ namespace YanK
 			DeleteOwnedTree(path);
 		}
 
-		public static ImportRunResult Apply(IEnumerable<LoadedPackage> packages, ConflictPolicy policy)
+		// askReplace gets the warning about packages that are already installed; a dialog asks when it is null.
+		public static ImportRunResult Apply(IEnumerable<LoadedPackage> packages, ConflictPolicy policy, Func<string, bool> askReplace = null)
 		{
 			var result = new ImportRunResult();
 			if (packages == null)
@@ -83,6 +88,24 @@ namespace YanK
 				if (package != null)
 					packageList.Add(package);
 
+			string projectRoot = Directory.GetParent(Application.dataPath).FullName;
+
+			// Asked before unsaved changes are saved below: cancelling leaves everything as it is.
+			Dictionary<string, UnityEditor.PackageManager.PackageInfo> installed = InstalledPackages.Capture();
+			if (InstalledPackages.IsTargeted(packageList, installed))
+			{
+				ImportPlan outline = ImportPlanBuilder.Build(packageList, SnapshotAssetProbe.Capture(), policy,
+					installedPackages: installed.Keys);
+				if (!outline.CanApply)
+					return Blocked(result, projectRoot, outline);
+				string warning = InstalledPackages.Warning(outline, installed, projectRoot);
+				if (warning != null && !(askReplace ?? AskReplace)(warning))
+				{
+					result.Status = ImportRunStatus.Cancelled;
+					return result;
+				}
+			}
+
 			bool skipAll = false;
 			bool overwriteAll = false;
 			// Hash only the project targets touched by this final plan. This lets identical
@@ -92,10 +115,10 @@ namespace YanK
 			SnapshotAssetProbe snapshot = SnapshotAssetProbe.Capture(
 				includeContent: true,
 				contentUnknownPaths: contentUnknownPaths);
-			string projectRoot = Directory.GetParent(Application.dataPath).FullName;
 
 			// A blocked entry stops the whole run, so find that out before asking anything.
-			ImportPlan preflight = ImportPlanBuilder.Build(packageList, snapshot, policy);
+			ImportPlan preflight = ImportPlanBuilder.Build(packageList, snapshot, policy,
+				installedPackages: snapshot.InstalledPackageNames);
 			if (preflight.OrderedItems.Count > 0 && !preflight.CanApply)
 				return Blocked(result, projectRoot, preflight);
 
@@ -125,7 +148,7 @@ namespace YanK
 				else if (decision == ConflictDecision.SkipAll)
 					skipAll = true;
 				return decision == ConflictDecision.Overwrite || decision == ConflictDecision.OverwriteAll;
-			});
+			}, snapshot.InstalledPackageNames);
 
 			if (plan.OrderedItems.Count == 0)
 			{
@@ -146,12 +169,17 @@ namespace YanK
 			string backupDirectory = Path.Combine(projectRoot, "Library", "YanKSmartPackage", runName);
 			var writtenItems = new List<ImportPlanItem>();
 			var failedTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			// The packages that take the place of an installed one, and whether all their files were written.
+			var replacements = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
 			var staged = new Dictionary<LoadedPackage, Dictionary<string, StagedAssetPayload>>();
 			var packageErrors = new Dictionary<LoadedPackage, string>();
 			Stopwatch clock = Stopwatch.StartNew();
 			long nextProgress = 0;
 			try
 			{
+				string replacementRoot = ReplacementRoot(projectRoot);
+				DeleteOwnedTree(replacementRoot);
+				bool replacementRootIsNew = !Directory.Exists(replacementRoot);
 				for (int i = 0; i < plan.OrderedItems.Count; i++)
 				{
 					ImportPlanItem item = plan.OrderedItems[i];
@@ -189,6 +217,9 @@ namespace YanK
 							(float)(i + 1) / plan.OrderedItems.Count);
 					}
 
+					if (item.ReplacesPackage != null && !replacements.ContainsKey(item.ReplacesPackage))
+						replacements.Add(item.ReplacesPackage, true);
+
 					// One failed file does not stop the others; each failure is listed with why.
 					try
 					{
@@ -204,8 +235,12 @@ namespace YanK
 							payload = new StagedAssetPayload();
 						}
 						ValidatePayload(item.Entry, payload);
-						if (!ProjectPackagePath.TryGetAbsolutePath(projectRoot, item.TargetPath,
-							out string absolutePath, out string pathError))
+						if (item.ReplacesPackage != null && !replacementRootIsNew)
+							throw new IOException("Files from an earlier import could not be removed: " + replacementRoot);
+						string absolutePath, pathError;
+						if (item.ReplacesPackage != null
+							? !TryGetReplacementPath(projectRoot, item.TargetPath, out absolutePath, out pathError)
+							: !ProjectPackagePath.TryGetAbsolutePath(projectRoot, item.TargetPath, out absolutePath, out pathError))
 							throw new InvalidDataException(pathError);
 
 						if (IsIdentical(item.Entry, absolutePath))
@@ -225,15 +260,37 @@ namespace YanK
 					}
 					catch (Exception ex)
 					{
+						if (item.ReplacesPackage != null)
+							replacements[item.ReplacesPackage] = false;
 						failedTargets.Add(item.TargetPath);
 						AddFailure(result, projectRoot, item.TargetPath, ex.Message);
 						Debug.LogError("[YSP] Import failed for " + item.IncomingPath + ": " + ex);
 					}
 				}
+
+				// Half a package must not replace the installed one, so each goes in whole or not at all.
+				foreach (KeyValuePair<string, bool> replacement in replacements)
+				{
+					bool placed = replacement.Value;
+					try
+					{
+						if (placed)
+							PlaceReplacement(projectRoot, replacement.Key, backupDirectory);
+					}
+					catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+					{
+						placed = false;
+						AddFailure(result, projectRoot, "Packages/" + replacement.Key, ex.Message);
+						Debug.LogError("[YSP] Import failed for Packages/" + replacement.Key + ": " + ex);
+					}
+					if (!placed)
+						ListAsNotImported(replacement.Key, writtenItems, result, projectRoot);
+				}
 			}
 			finally
 			{
 				EditorUtility.ClearProgressBar();
+				DeleteOwnedTree(ReplacementRoot(projectRoot));
 				DeleteStaging(projectRoot, runDirectory);
 				// A failed rollback leaves its originals here, named in that file's reason.
 				DeleteIfEmpty(backupDirectory);
@@ -250,6 +307,14 @@ namespace YanK
 			return result;
 		}
 
+		private static bool AskReplace(string warning)
+		{
+			return EditorUtility.DisplayDialog(
+				L("yspInstalledTitle", "Package already installed"),
+				warning,
+				L("yspContinue", "Continue"), L("yspCancel", "Cancel"));
+		}
+
 		private static ImportRunResult Blocked(ImportRunResult result, string projectRoot, ImportPlan plan)
 		{
 			foreach (ImportPlanItem item in plan.OrderedItems)
@@ -257,6 +322,24 @@ namespace YanK
 					AddFailure(result, projectRoot, item.IncomingPath, item.Conflict.Message);
 			result.Status = ImportRunStatus.PreflightFailed;
 			return result;
+		}
+
+		// They are listed as failed instead of imported, so the counts agree with the list.
+		private static void ListAsNotImported(string packageName, List<ImportPlanItem> writtenItems, ImportRunResult result, string projectRoot)
+		{
+			Predicate<string> isInPackage = path => string.Equals(InstalledPackages.NameAt(path), packageName, StringComparison.OrdinalIgnoreCase);
+			foreach (ImportPlanItem item in writtenItems)
+			{
+				if (!isInPackage(item.TargetPath))
+					continue;
+				if (item.Action == ImportPlanAction.WriteNew)
+					result.Written--;
+				else
+					result.Updated--;
+				AddFailure(result, projectRoot, item.TargetPath, "Not imported, because another part of this package failed. The installed version stays.");
+			}
+			writtenItems.RemoveAll(item => isInPackage(item.TargetPath));
+			result.ImportedPaths.RemoveAll(isInPackage);
 		}
 
 		private static void AddFailure(ImportRunResult result, string projectRoot, string path, string reason)
@@ -422,6 +505,101 @@ namespace YanK
 			using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.SequentialScan))
 				return GuidUtility.ComputeSha256(stream);
 		}
+
+		// Where a package is put together before it takes the place of an installed one, as System.IO
+		// cannot reach its folder under Packages (see InstalledPackages). "Temp/ysp" is as long as
+		// "Packages", so no path passes Windows' 260-character limit only here.
+		private static string ReplacementRoot(string projectRoot)
+		{
+			return Path.Combine(projectRoot, "Temp", "ysp");
+		}
+
+		private static bool TryGetReplacementPath(string projectRoot, string targetPath, out string absolutePath, out string error)
+		{
+			return ProjectPackagePath.TryGetAbsolutePath(ReplacementRoot(projectRoot), targetPath.Substring("Packages/".Length), out absolutePath, out error);
+		}
+
+		private static void PlaceReplacement(string projectRoot, string packageName, string backupDirectory)
+		{
+			// Also refuses a Packages folder that is a link to somewhere else.
+			if (!ProjectPackagePath.TryGetAbsolutePath(projectRoot, "Packages", out string packages, out string error))
+				throw new IOException(error);
+			string replacement = Path.Combine(ReplacementRoot(projectRoot), packageName);
+			string target = Path.Combine(packages, packageName);
+			if (!InstalledPackages.HasFolder(projectRoot, packageName))
+			{
+				MoveFolder(replacement, target);
+				return;
+			}
+
+			// The files that are only in the folder already there stay. It is moved away to read them.
+			string original = Path.Combine(backupDirectory, packageName);
+			Directory.CreateDirectory(backupDirectory);
+			MoveFolder(target, original);
+			try
+			{
+				if ((File.GetAttributes(original) & FileAttributes.ReparsePoint) != 0)
+					throw new IOException("Symbolic links and junctions are not valid package targets: Packages/" + packageName);
+				CopyMissingFiles(original, replacement);
+				MoveFolder(replacement, target);
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+			{
+				try { MoveFolder(original, target); }
+				catch (IOException rollbackError)
+				{
+					throw new IOException(ex.Message + " The folder that was there could not be put back: " + rollbackError.Message
+						+ " (backup: " + original + ")", ex);
+				}
+				throw;
+			}
+			DeleteOwnedTree(original);
+		}
+
+		private static void CopyMissingFiles(string from, string to)
+		{
+			Directory.CreateDirectory(to);
+			foreach (string file in Directory.GetFiles(from))
+			{
+				string copy = Path.Combine(to, Path.GetFileName(file));
+				if (!File.Exists(copy) && !Directory.Exists(copy))
+					File.Copy(file, copy);
+			}
+			foreach (string folder in Directory.GetDirectories(from))
+			{
+				string copy = Path.Combine(to, Path.GetFileName(folder));
+				if (!File.Exists(copy) && (File.GetAttributes(folder) & FileAttributes.ReparsePoint) == 0)
+					CopyMissingFiles(folder, copy);
+			}
+		}
+
+		// The system's own rename: Unity redirects Directory.Move like the rest of System.IO.
+		private static void MoveFolder(string from, string to)
+		{
+			for (int attempt = 0; ; attempt++)
+			{
+#if UNITY_EDITOR_WIN
+				if (MoveFileExW(from, to, 0))
+					return;
+#else
+				if (rename(from, to) == 0)
+					return;
+#endif
+				var error = new Win32Exception(Marshal.GetLastWin32Error());
+				// A virus scanner can hold new files for a moment.
+				if (attempt == 20)
+					throw new IOException("Could not move " + from + " to " + to + ": " + error.Message.Trim(), error);
+				Thread.Sleep(50);
+			}
+		}
+
+#if UNITY_EDITOR_WIN
+		[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+		private static extern bool MoveFileExW(string from, string to, uint flags);
+#else
+		[DllImport("libc", SetLastError = true)]
+		private static extern int rename(string from, string to);
+#endif
 
 		private sealed class FileCommitPart
 		{
@@ -639,8 +817,9 @@ namespace YanK
 				if (string.IsNullOrEmpty(expected))
 					continue;
 				// AssetDatabase does not index a new embedded package until the Package
-				// Manager registers it, so there is no GUID to read back yet.
-				if (IsInUnregisteredPackage(item.TargetPath))
+				// Manager registers it, so there is no GUID to read back yet. In the place of an
+				// installed package it still answers for the installed version.
+				if (item.ReplacesPackage != null || IsInUnregisteredPackage(item.TargetPath))
 				{
 					hasUnregisteredPackage = true;
 					continue;

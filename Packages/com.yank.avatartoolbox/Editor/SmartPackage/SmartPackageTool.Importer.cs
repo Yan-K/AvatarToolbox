@@ -386,7 +386,7 @@ namespace YanK
 					importerContentUnknownPaths.Clear();
 					ForgetTreeStates();
 				}
-				else if (importResult.Status != ImportRunStatus.NothingSelected)
+				else if (importResult.Status != ImportRunStatus.NothingSelected && importResult.Status != ImportRunStatus.Cancelled)
 				{
 					// A successful import opens nothing; this lists what failed and why.
 					SmartPackageResultWindow.Show(importResult);
@@ -567,7 +567,7 @@ namespace YanK
 			ConflictPolicy policy = importerPolicy;
 			runningPreviewGeneration = previewGeneration;
 			previewOwners = owners;
-			importerPreviewTask = Task.Run(() => ImportPlanBuilder.Build(inputs, probe, policy));
+			importerPreviewTask = Task.Run(() => ImportPlanBuilder.Build(inputs, probe, policy, installedPackages: probe.InstalledPackageNames));
 		}
 
 		private void ApplyImporterConflictPreview(ImportPlan preview, Dictionary<LoadedPackage, LoadedPackage> owners)

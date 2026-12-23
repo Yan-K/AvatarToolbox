@@ -65,6 +65,20 @@ namespace YanK
 			return true;
 		}
 
+		/// <summary>What a file that Unity does not import is filed under in a package. No .meta has it.</summary>
+		public static string ArchiveGuidFor(string path) => GuidFromText("YSP file " + path);
+
+		/// <summary>The GUID in the .meta such a file gets in a package if it has none.</summary>
+		public static string StandInGuidFor(string path) => GuidFromText("YSP meta " + path);
+
+		public static byte[] MakeMeta(string guid) => Encoding.UTF8.GetBytes("fileFormatVersion: 2\nguid: " + guid + "\n");
+
+		private static string GuidFromText(string text)
+		{
+			using (MD5 md5 = MD5.Create())
+				return BitConverter.ToString(md5.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-", string.Empty).ToLowerInvariant();
+		}
+
 		public static string ComputeSha256(byte[] bytes)
 		{
 			using (SHA256 sha = FastSha256.Create())

@@ -64,6 +64,8 @@ namespace YanK
 			root.Add(BuildImportFoot());
 
 			YanKUI.OnDrop(root, TakesDrop, TakeDrop);
+			// Unity does not tell of every folder that is picked in the Project window.
+			root.RegisterCallback<PointerEnterEvent>(_ => RefreshAddSources());
 			root.RegisterCallback<GeometryChangedEvent>(e => SetWide(e.newRect.width >= WideWidth));
 		}
 
