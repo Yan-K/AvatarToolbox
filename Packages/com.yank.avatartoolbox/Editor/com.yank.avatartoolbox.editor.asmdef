@@ -2,7 +2,9 @@
     "name": "com.yank.avatartoolbox.editor",
     "rootNamespace": "",
     "references": [
-        "com.yank.avatartoolbox.runtime"
+        "com.yank.avatartoolbox.runtime",
+        "Unity.Timeline",
+        "Unity.Timeline.Editor"
     ],
     "includePlatforms": [
         "Editor"
@@ -13,6 +15,17 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.timeline",
+            "expression": "1.7.0",
+            "define": "YAT_TIMELINE"
+        },
+        {
+            "name": "com.unity.timeline",
+            "expression": "6.7.0",
+            "define": "YAT_TIMELINE_6_7"
+        }
+    ],
     "noEngineReferences": false
 }
