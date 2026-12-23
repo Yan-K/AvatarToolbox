@@ -24,7 +24,7 @@ namespace YanK.PoseEditor
     }
 
     /// <summary>Poses from clips and back. Reads a clip the way Idle Master does, so both show the same pose.</summary>
-    internal static class PoseClip
+    internal static partial class PoseClip
     {
         private const float kFrameRate = 60f;
         private const string kQuaternion = "m_LocalRotation.", kEuler = "localEulerAnglesRaw.";
@@ -286,20 +286,13 @@ namespace YanK.PoseEditor
         // ── Writing ──
 
         /// <summary>
-        /// The pose as a still clip. The rig's copy stands in it. <paramref name="parts"/>: only those, whatever their strength;
-        /// the clip then has no curves of anything else, the expressions and toggles of <paramref name="kept"/> included.
+        /// The curves a pose is made of, each with its value in it. The rig's copy stands in the pose then. <paramref name="parts"/> as
+        /// for <see cref="Write"/>.
         /// </summary>
-        public static AnimationClip Write(PoseData pose, List<KeptCurve> kept, PoseRig rig, PoseMask parts = null, PoseFormat format = default)
+        private static List<(EditorCurveBinding binding, float value)> Values(PoseData pose, PoseRig rig, PoseMask parts)
         {
-            var bindings = new List<EditorCurveBinding>();
-            var curves = new List<AnimationCurve>();
-            void Add(EditorCurveBinding binding, float value)
-            {
-                bindings.Add(binding);
-                var first = new Keyframe(0f, value, 0f, 0f);
-                curves.Add(format.Frames > 1 ? new AnimationCurve(first, new Keyframe(1f / kFrameRate, value, 0f, 0f)) : new AnimationCurve(first));
-            }
-            void Animate(string property, float value) => Add(EditorCurveBinding.FloatCurve(string.Empty, typeof(Animator), property), value);
+            var values = new List<(EditorCurveBinding, float)>();
+            void Animate(string property, float value) => values.Add((EditorCurveBinding.FloatCurve(string.Empty, typeof(Animator), property), value));
 
             for (int i = 0; i < 3; i++)
                 if (parts == null || parts.HipsPosition != 0f) Animate(Humanoid.RootProperties[i], pose.bodyPosition[i]);
@@ -315,7 +308,7 @@ namespace YanK.PoseEditor
                 if (parts == null || parts[m] != 0f) Animate(Humanoid.Property(m), pose.muscles[m]);
             void Turn(string path, Quaternion rotation)
             {
-                for (int k = 0; k < 4; k++) Add(EditorCurveBinding.FloatCurve(path, typeof(Transform), kQuaternion + "xyzw"[k]), rotation[k]);
+                for (int k = 0; k < 4; k++) values.Add((EditorCurveBinding.FloatCurve(path, typeof(Transform), kQuaternion + "xyzw"[k]), rotation[k]));
             }
             foreach (var extra in pose.extras)
                 if (parts == null || parts.Extra(extra.path) != 0f) Turn(extra.path, extra.rotation);
@@ -323,6 +316,24 @@ namespace YanK.PoseEditor
             if (parts != null && parts.Extras == 0f)
                 foreach (var link in rig.Links)
                     if (!link.IsHuman && parts.Extra(link.Path) != 0f && pose.IndexOf(link.Path) < 0) Turn(link.Path, link.Rotation);
+            return values;
+        }
+
+        /// <summary>
+        /// The pose as a still clip. The rig's copy stands in it. <paramref name="parts"/>: only those, whatever their strength;
+        /// the clip then has no curves of anything else, the expressions and toggles of <paramref name="kept"/> included.
+        /// </summary>
+        public static AnimationClip Write(PoseData pose, List<KeptCurve> kept, PoseRig rig, PoseMask parts = null, PoseFormat format = default)
+        {
+            var bindings = new List<EditorCurveBinding>();
+            var curves = new List<AnimationCurve>();
+            void Add(EditorCurveBinding binding, float value)
+            {
+                bindings.Add(binding);
+                var first = new Keyframe(0f, value, 0f, 0f);
+                curves.Add(format.Frames > 1 ? new AnimationCurve(first, new Keyframe(1f / kFrameRate, value, 0f, 0f)) : new AnimationCurve(first));
+            }
+            foreach (var (binding, value) in Values(pose, rig, parts)) Add(binding, value);
 
             var objects = new List<KeyValuePair<EditorCurveBinding, Object>>();
             foreach (var curve in kept)
@@ -373,13 +384,15 @@ namespace YanK.PoseEditor
             return true;
         }
 
+        /// <summary>Parts that can move without a hand or foot of the body leaving its IK goal.</summary>
+        private const BodyPart kBeside = BodyPart.LeftFingers | BodyPart.RightFingers | BodyPart.Eyes | BodyPart.Jaw | BodyPart.LeftToes | BodyPart.RightToes;
+
         /// <summary>
         /// Whether a clip of these parts can hold the IK goals. They are told from the body's middle, so they are right only
         /// together with all that moves it; without it Foot IK would pull hands and feet to some other place.
         /// </summary>
         private static bool HasGoals(PoseMask parts)
         {
-            const BodyPart kBeside = BodyPart.LeftFingers | BodyPart.RightFingers | BodyPart.Eyes | BodyPart.Jaw | BodyPart.LeftToes | BodyPart.RightToes;
             if (parts.HipsPosition == 0f || parts.HipsRotation == 0f) return false;
             for (int m = 0; m < Humanoid.MuscleCount; m++)
                 if (parts[m] == 0f && (PoseMask.Parts.OfMuscle[m] & kBeside) == 0) return false;
