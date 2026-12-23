@@ -87,6 +87,9 @@ namespace YanK.PoseEditor
 #if YAT_TIMELINE
             TimelineStill.EndPreview();
 #endif
+            // Unity's Animation window has to end its own: stopped from here, it would go on being asked about every change to a prefab.
+            foreach (var window in Resources.FindObjectsOfTypeAll<AnimationWindow>())
+                if (window.previewing) window.previewing = false;
             foreach (var other in Resources.FindObjectsOfTypeAll<AnimationModeDriver>())
                 if (other != null && AnimationMode.InAnimationMode(other)) AnimationMode.StopAnimationMode(other);
             if (AnimationMode.InAnimationMode()) AnimationMode.StopAnimationMode();
