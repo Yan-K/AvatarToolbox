@@ -339,11 +339,15 @@ namespace YanK.PoseEditor
 
         private void OnNotice()
         {
+            LeaveNotice();
             if (TellsOfStart) Compare(false);
             else if (_left != null) RestoreLeft();
             else if (CountsTwice) _stage.CountOnce(Actor);
             else if (Actor != null && Actor.HasLost) Actor.BringBack();
         }
+
+        /// <summary>The button that was pressed has the focus and goes away with the line: Esc, copy and paste would reach nothing then.</summary>
+        private void LeaveNotice() => rootVisualElement.Focus();
 
         /// <summary>The poses a crash left take the place of all that are here. A step of its own: Undo brings those back, unsaved ones too.</summary>
         private void RestoreLeft()
@@ -366,6 +370,7 @@ namespace YanK.PoseEditor
 
         private void Dismiss()
         {
+            LeaveNotice();
             if (_problem != null) _problem = null;
             else if (_left != null)
             {
