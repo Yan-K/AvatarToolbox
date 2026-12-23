@@ -345,6 +345,7 @@
     "ypeShowBody": "全身控制点",
     "ypeShowExtraBones": "额外骨骼",
     "ypeShowEyeTarget": "注视目标",
+    "ypeShowGameSkeleton": "在 Game 窗口显示骨架",
     "ypeShowInHierarchy": "在 Hierarchy 中显示",
     "ypeShowJoints": "身体关节",
     "ypeShowMarker": "角色标记",

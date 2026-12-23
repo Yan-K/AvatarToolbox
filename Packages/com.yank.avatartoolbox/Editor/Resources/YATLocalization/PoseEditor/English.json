@@ -345,6 +345,7 @@
     "ypeShowBody": "Whole Body Handle",
     "ypeShowExtraBones": "Extra Bones",
     "ypeShowEyeTarget": "Eye Target",
+    "ypeShowGameSkeleton": "Show Skeleton in Game View",
     "ypeShowInHierarchy": "Show in Hierarchy",
     "ypeShowJoints": "Body Joints",
     "ypeShowMarker": "Character Markers",

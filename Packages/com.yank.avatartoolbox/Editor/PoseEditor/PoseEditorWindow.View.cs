@@ -246,7 +246,7 @@ namespace YanK.PoseEditor
             }
             else
             {
-                _viewPanel = new PoseViewPanel(_viewButton, OnlySwitch, StartSwitch);
+                _viewPanel = new PoseViewPanel(_viewButton, OnlySwitch, StartSwitch, GameSwitch);
                 _viewPanel.Closed += ToggleViewPanel;
                 rootVisualElement.Add(_viewPanel);
             }

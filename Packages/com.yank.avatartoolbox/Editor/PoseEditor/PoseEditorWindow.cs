@@ -199,6 +199,12 @@ namespace YanK.PoseEditor
             if (_resume) Resume();
             if (Tools.current != _shownTool) RefreshTools();
             _autosave.Tick();
+            // The component may also come and go in the Inspector, or by Undo.
+            if (_viewPanel != null && ShowsInGame != _shownInGame)
+            {
+                _shownInGame = !_shownInGame;
+                _viewPanel.Refresh();
+            }
             if (_maximized != null && !_maximized.maximized) _maximized = null;
             if (_maximized == null && focusedWindow != null && focusedWindow != this && focusedWindow.maximized) _maximized = focusedWindow;
             if (_stage == null) return;

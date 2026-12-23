@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.ShortcutManagement;
@@ -139,6 +140,44 @@ namespace YanK.PoseEditor
             _shownIsolation = (_isolation.IsOn, _isolation.IsTaken);
             SceneView.RepaintAll();
             RefreshScene();
+        }
+
+        // ── The skeletons in the Game view ──
+
+        [NonSerialized] private bool _shownInGame;
+
+        private PoseSwitch GameSwitch => new PoseSwitch(null, () => T("ypeShowGameSkeleton", "Show Skeleton in Game View"), () => null, () => ShowsInGame, () => InScene.Any(), ShowInGame);
+
+        private IEnumerable<Animator> InScene => _doc == null ? Enumerable.Empty<Animator>() : _doc.actors.Where(d => d.animator != null).Select(d => d.animator);
+
+        /// <summary>Every character here has a <see cref="SkeletonDisplay"/> that is on, its own or one on an object above it.</summary>
+        private bool ShowsInGame => InScene.Any() && InScene.All(a => SkeletonDisplay.Of(a) is SkeletonDisplay display && display != null && display.enabled);
+
+        /// <summary>Gives the characters here the component, or takes it off them: also one above them, or they would still show.</summary>
+        private void ShowInGame(bool on)
+        {
+            const string name = "Show Skeleton in Game View";
+            _stage?.End();
+            Undo.IncrementCurrentGroup();
+            foreach (var avatar in InScene.ToArray())
+            {
+                if (!on)
+                {
+                    foreach (var each in avatar.GetComponentsInParent<SkeletonDisplay>(true)) Undo.DestroyObjectImmediate(each);
+                    continue;
+                }
+                var display = SkeletonDisplay.Of(avatar);
+                if (display == null) Undo.AddComponent<SkeletonDisplay>(avatar.gameObject);
+                else if (!display.enabled)
+                {
+                    Undo.RecordObject(display, name);
+                    display.enabled = true;
+                }
+            }
+            Undo.SetCurrentGroupName(name);
+            Undo.IncrementCurrentGroup();
+            // The Game view is drawn again.
+            EditorApplication.QueuePlayerLoopUpdate();
         }
 
         // ── The starting poses ──

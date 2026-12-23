@@ -345,6 +345,7 @@
     "ypeShowBody": "全身ハンドル",
     "ypeShowExtraBones": "追加ボーン",
     "ypeShowEyeTarget": "視線ターゲット",
+    "ypeShowGameSkeleton": "ゲームビューにスケルトンを表示",
     "ypeShowInHierarchy": "ヒエラルキーで表示",
     "ypeShowJoints": "体の関節",
     "ypeShowMarker": "キャラクターマーカー",

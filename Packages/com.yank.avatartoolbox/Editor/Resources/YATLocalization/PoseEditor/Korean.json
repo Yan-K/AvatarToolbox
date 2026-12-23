@@ -345,6 +345,7 @@
     "ypeShowBody": "전신 핸들",
     "ypeShowExtraBones": "추가 본",
     "ypeShowEyeTarget": "시선 대상",
+    "ypeShowGameSkeleton": "게임 뷰에 스켈레톤 표시",
     "ypeShowInHierarchy": "하이어라키에서 보기",
     "ypeShowJoints": "신체 관절",
     "ypeShowMarker": "캐릭터 마커",
