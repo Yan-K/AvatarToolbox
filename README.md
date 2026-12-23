@@ -1,219 +1,131 @@
-# Yan-K Avatar Toolbox (YAT)
+# Yan-K Avatar Toolbox
 
-A collection of Unity editor tools for streamlining VRChat avatar authoring.
+English | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
-> This repository was previously **Yan-K Material Editor (YME)** and has been renamed to **Yan-K Avatar Toolbox (YAT)** to reflect its expanded scope.
+Unity editor tools for VRChat avatars.
 
-<table>
-  <tr>
-    <td><img src="demo1.png" width="400"></td>
-    <td><img src="demo2.png" width="400"></td>
-  </tr>
-  <tr>
-    <td><img src="demo3.png" width="400"></td>
-    <td><img src="demo4.png" width="400"></td>
-  </tr>
-</table>
+| Tool | What it does |
+|---|---|
+| [Pose Editor](#pose-editor) | Pose avatars and save the poses as clips (new in 2.0) |
+| [Material Converter](#material-converter) | Convert materials between shaders |
+| [Physics Converter](#physics-converter) | Convert bone physics and constraints between systems (new in 2.0) |
+| [Blendshape Editor](#blendshape-editor) | Edit, import and export blendshapes |
+| [Material Editor](#material-editor) | Manage the materials and textures of an object in bulk |
+| [Scene Controller](#scene-controller) | Set up the avatar, camera and lights for previews |
+| [Smart Package](#smart-package) | Export and import `.unitypackage` files |
 
-## Tools Included
+> [!NOTE]
+> NonToon Converter has become [Material Converter](#material-converter) in 2.0. It now converts between many shaders in any direction, not only from lilToon to NonToon.
 
-### Yan-K Material Editor (YME)
+## Install
 
-Edit Materials and Textures in bulk.
+Works with Unity 2022.3 or newer. The VRChat SDK is not required.
 
-- **Bulk Material & Texture Management** — List, replace, clone, and reset materials and textures across all child renderers
-- **Search & Filter** — Quickly find materials by name or shader, and textures by name or property
-- **Batch Operations** — Select multiple items and clone, replace, or reset them all at once
-- **Modified Indicator** — Visual highlight on items that have been changed from their original, kept through Undo/Redo and rescans until the root changes or the window closes
-- **Unsaved Edit Prompt** — Closing the window or changing the root with edits asks to Save to Scene, Revert to Original, or Cancel
-- **Include Inactive** — Optionally scan inactive GameObjects, with persistent toggle across sessions
-- **Confirmation Dialogs** — Destructive batch resets require confirmation to prevent accidents
-- **Undo Support** — All operations are fully undoable
+- VCC / ALCOM: add the [VPM listing from Explosive Theorem Lab.](https://xtlcdn.github.io/vpm/), then add Yan-K Avatar Toolbox to your project
+- Booth: get it from the [Booth page](https://yan-k.booth.pm/items/8191277)
+- GitHub: download the `.unitypackage` from [Releases](https://github.com/Yan-K/AvatarToolbox/releases) and import it into Unity
 
-### Yan-K Blendshape Editor (YBE)
+All tools are in the `Tools/Yan-K` menu. They are available in English, 简体中文, 繁體中文, 日本語 and 한국어.
 
-Drive 600+ blendshapes without losing your mind. 
+## Pose Editor
 
-- **Auto Group Detection** — Parses separator rows like `===Eye===` / `---Mouth---` into wrapping, clickable group tabs
-- **Avatar Root Auto-Assign** — Dropping a Skinned Mesh Renderer finds its avatar root (avatar descriptor, else the outermost humanoid Animator); toggle with the green/red Auto button
-- **Animation Recording** — Sliders key blendshapes while the Animation window or Timeline is recording
-- **Modified Indicator & Unsaved Edit Prompt** — Edited rows stay highlighted through Undo/Redo; removing the target or closing the window with edits asks to Save to Scene, Revert to Original, or Cancel
-- **Search & Filter** — Instantly narrow down a long blendshape list by substring
-- **Batch Value Slider** — Real-time drive every selected blendshape with one slider, collapsed into a single Undo step
-- **Shift-Click Range Select** — Explorer-style range selection on the row checkboxes
-- **Reset to Zero / Default** — One-click reset with confirmation
-- **Export as AnimationClip** — Export all / non-zero / custom-selected blendshapes to a reusable `.anim`
-- **Import AnimationClip (4 modes)** — Overlay / Reset Zero / Reset Default / Custom, with live preview before committing
-- **Remap Missing Blendshapes** — Searchable, grouped dropdown plus fuzzy-name auto-match for clips authored on a different avatar
-- **Undo Support** — Every commit registers proper Undo
+Pose humanoid avatars in the Scene view and save each pose as a still animation clip. New in 2.0.
 
-### Yan-K Scene Controller (YSC)
+<img src="docs/images/pose-editor.png" width="640" alt="Pose Editor window">
 
-Control avatar, camera, lighting, and post-processing from a dedicated editor window — works in both Edit Mode and Play Mode.
+- Pose one or more characters with IK, FK or both, and pin hands and feet in place or to another character
+- Body, Hands and Face have their own pages, where you pick joints on a drawn figure and hands
+- Pose hair, skirts and tails too; nearby chains can follow the one you move
+- Mirror a pose, or mix in parts from clips, other characters or a copied pose
+- Save all or part of a pose, put it on the avatar with Apply to Scene, or send it straight to Idle Master, a separate tool for idle animations that is not released yet
 
-- **Avatar Control** — Move avatar on X/Y/Z sliders or use Auto Move (ping-pong / circle paths)
-- **Camera Modes** — Orbit mode (pivot around the avatar bone) and Free Fly mode (6-DOF); right-click to aim, WASD/QE to move
-- **Custom Cameras** — Save named camera positions as scene or global presets; custom cameras follow the avatar automatically
-- **Scene Control** — Flat colour or Custom skybox; Fog controls
-- **Directional Light** — Horizontal / Vertical angle sliders with built-in presets (Normal, Backlight, Frontlight)
-- **Rotating Point Lights** — 5 individually coloured point lights orbiting the avatar
-- **Post Processing** — Volume auto-attached to the active camera; browsable profile list with add / clone / remove
-- **Undo Support** — All operations are fully undoable
+## Material Converter
 
-### Yan-K Smart Package (YSP)
+Convert materials from one shader to another, in any direction. Replaces NonToon Converter.
 
-Dependency-aware `.unitypackage` exporter and importer in one tabbed window.
+<img src="docs/images/material-converter.png" width="640" alt="Material Converter window">
 
-- **Dependency-Aware Export** — Tri-state asset tree built from `AssetDatabase` dependencies, with missing-reference detection
-- **Filters & Exclusions** — Search, sort, type filter, exclude by extension or .NET Regex name patterns
-- **Folder Collection Modes** — KeepStructure / AutoOrganize / SingleFolder / Custom, in either Non-Destructive (path remap on export) or Destructive (project move + restore manifest) mode
-- **Custom Bucket Overrides** — Per-folder or per-asset bucket assignment with inheritance, batch tools, and persistent overrides
-- **Multi-File Importer** — Drag-and-drop multiple `.unitypackage` files, preview entries, partial import with original GUIDs preserved
-- **Conflict Detection** — Per-entry New / Identical / Update / GUID Conflict / Path Taken / Blocked status with Overwrite / Skip / Ask policy
+- Add materials, objects, prefabs, folders, scenes or the whole project, including materials whose shader is missing
+- Copy makes new materials; Replace changes the originals, with a backup in History to restore them from (on by default)
+- Accurate stays close to the original look; Map Only carries over just the textures
+- Each material shows what is lost or approximate, and which animations no longer match
+- All Shaders… lets you pick any other shader: properties are matched by name, and you choose where the textures go
 
-### NonToon Converter
+| Type | Supported shaders |
+|---|---|
+| Toon | lilToon and its variants, Poiyomi, NonToon, NiloToon, PotaToon, MToon, VRChat Toon, UnityChanToonShader, Unity Toon Shader |
+| General | Built-in Standard, URP Lit, HDRP Lit, Unlit, Graphlit, Filamented, Mochie |
 
-- **Convert lilToon shader to NonToon**
+## Physics Converter
 
-### Shared
+Convert bone physics and constraints from one system to another, in any direction. New in 2.0.
 
-- **Localization** — English, 简体中文, 繁體中文, 日本語, 한국어
-- **Theme Aware** — Adapts to both dark and light editor themes
+<img src="docs/images/physics-converter.png" width="640" alt="Physics Converter window">
 
-## Installation
+- Before converting, see what is lost, what is approximate and which animations stop working; a report follows
+- Choose what happens to the originals: Keep Disabled (default), Duplicate or Delete
+- Prefab files are always converted to a new file, so the original file stays as it is
+- Colliders are converted too
+- Exact Fit simulates the chains to find matching values, to and from Dynamic Bone and to MagicaCloth2 (on by default)
 
-- Add to VCC via [VPM Listing from Explosive Theorem Lab.](https://xtlcdn.github.io/vpm/).
-- Download .unitypackage from [Release](https://github.com/Yan-K/AvatarToolbox/releases) and import to Unity.
+| Type | Supported systems |
+|---|---|
+| Physics | PhysBone, Dynamic Bone, SpringBone (VRM 1.0), SpringBone (VRM 0.x), MagicaCloth2, ImitatedPhysics, JigglePhysics, YASP |
+| Constraints | Unity Constraints, VRChat Constraints, ImitatedPhysics Constraints, YASP Constraints |
 
-## Changelog
+YASP is a separate package that is not released yet.
 
-### v0.1.0 - 2024/11/27
+## Blendshape Editor
 
-Inital Release.
+Edit many blendshapes at once, and export or import them as animation clips.
 
-### v0.2.0 - 2026/04/06
+<img src="docs/images/blendshape-editor.png" width="420" alt="Blendshape Editor window">
 
-Added Clone, Reset, Batch Selection, Renderer Foldout.
+- Separator rows such as `===Eye===` become groups, and you can search by name
+- One slider sets all ticked blendshapes; a whole drag is a single Undo step
+- Export All, Non-Zero, Modified or Custom blendshapes to an `.anim` file
+- Preview a clip before importing it; Remap matches names this avatar does not have, by hand or automatically
+- While the Animation window or Timeline is recording, your changes become keys
 
-### v0.3.0 - 2026/04/07
+## Material Editor
 
-Added Texture Mode.
+See and change all materials and textures used by an object.
 
-### v0.3.1 - 2026/04/10
+<img src="docs/images/material-editor.png" width="420" alt="Material Editor window">
 
-Added Total Number for Materials and Textures.
+- Material Mode and Texture Mode list everything under a root object; a single material works too
+- Search materials by name or shader, and textures by name or property
+- Clone, Replace or Reset all ticked rows at once; it asks first and shows how many
+- Inspect lists only the textures of the materials you choose
+- Changed rows are marked, and closing with unsaved edits asks whether to save or revert them
 
-### v0.4.0 - 2026/04/10
+## Scene Controller
 
-UX Overhaul.
+Set up the avatar, camera, lights and post-processing for previews.
 
-### v0.4.1 - 2026/04/10
+<img src="docs/images/scene-controller.png" width="420" alt="Scene Controller window">
 
-Fixed suffix in clone.
+- Orbit and Free Fly cameras, controlled with the mouse and WASD/QE in Play Mode
+- Save your own cameras in the scene; they follow the avatar
+- Change the skybox, fog and floor, and light the avatar with a directional light, five rotating point lights and a reflection probe
+- Switch between post-processing profiles; if Unity's Post Processing package is missing, the window has a button to install it
+- Move the avatar with sliders, or let Auto Move do it
 
-### v0.4.2 - 2026/04/11
+## Smart Package
 
-Fixed modified list card style.
+Export and import `.unitypackage` files, and see conflicts before anything is imported.
 
-### v1.0.0 - 2026/04/11
+<img src="docs/images/smart-package.png" width="640" alt="Smart Package window">
 
-UI/UX Unified, overall cleanup, changed language format.
+- Export assets together with the files they depend on; missing ones are counted
+- Keep Structure, Auto Organize or Single Folder decides where the exported files go, and the tree shows the result
+- Search, sort and filter by type, or exclude files by extension or name (regex)
+- Import several packages at once and choose single files from them
+- Every file is marked New, Identical, Update, GUID Conflict, Path Taken or Blocked; for conflicts, choose Overwrite, Skip or Ask
 
-### v1.1.0 - 2026/04/22
+## Changelog, license and credits
 
-Repository renamed from **Yan-K Material Editor** to **Yan-K Avatar Toolbox**.
-Added **Yan-K Blendshape Editor (YBE)**.
-
-### v1.2.0 - 2026/04/25
-
-Added **Yan-K Scene Controller (YSC)**
-
-### v1.3.0 - 2026/05/04
-
-YSC Change: PP profiles copied to `Assets/Yan-K/PostProcessingProfiles` and survive package updates. Added Reflection Probe section. Middle mouse camera pan.
-
-YME Bug fix: Material merge internally while list card is not.
-
-### v1.3.1 - 2026/05/04
-
-YSC Bug fix: Fix default free fly camera settings.
-
-### v1.4.0 - 2026/05/21
-
-Added **Yan-K Smart Package (YSP)**.
-
-### v1.4.1 - 2026/05/21
-
-YSP Change: Default export package name fixed.
-
-### v1.5.0 - 2026/06/05
-
-YSC Change: Added external camera script blocker.
-YSP Change: Better conflict display, UI QoL update, Multi-thread import.
-
-### v1.5.1 - 2026/06/07
-
-YSC Change: Fixed import count error.
-
-### v1.5.2 - 2026/06/07
-
-YSC Change: Importer icon fix. Exporter dependency toggle.
-
-### v1.5.3 - 2026/06/28
-
-YSC Bug fix: GUI Null Exception after import.
-
-### v1.6.0 - 2026/07/11
-
-Added **NonToon Converter**
-
-### v1.6.1 - 2026/07/12
-
-YNC Bug fix: Fix MatCap Add/Multiply detection.
-
-### v1.7.0 - 2026/07/14
-
-Added online update check.
-YNC Bug fix: better emission mask and matcap detection, fix drag and drop ui height.
-
-### v1.7.1 - 2026/07/14
-
-YNC Change: added Fur convert toggle.
-
-### v1.7.5 - 2026/07/16
-
-YNC Change: added AlphaMask bake, changed pack format to .scmask and .scgradients, better emission conversion, folder error handling.
-
-### v1.8.0 - 2026/07/17
-
-Localization refactor.
-YSP refactor: better GUID conflict detection, better error handling.
-YNC Change: better MatCap tint conversion.
-
-### v1.8.1 - 2026/11/03
-
-YSP Bug fix: fix packages failing to read or loading empty, when TAR member names start with ./ or folder .meta files omit folderAsset.
-YSP Bug fix: fix false GUID verification failures when importing a new embedded package.
-
-### v1.9.0 - 2026/11/16
-
-YBE Change: Avatar Root auto-assign. Dropping a Skinned Mesh Renderer finds its avatar root (avatar descriptor, else the outermost humanoid Animator). Toggle with the Auto button next to the field (green on, red off); the field is locked while it is on.
-YBE / YME Change: closing the window or removing/replacing the target with unsaved edits asks to Save to Scene, Revert to Original, or Cancel.
-YBE Bug fix: blendshape sliders, batch value, resets and clip import now record keyframes in the Animation window and Timeline, and save as prefab overrides.
-YBE / YME Bug fix: the edited (yellow) state and its revert value no longer reset after Undo/Redo, rescans or script reloads; originals now last until the target changes or the window closes.
-
-### v1.10.0 - 2026/11/24
-
-YSP Change: big packages import much faster. Hashing uses Windows' own SHA-256, files are unpacked to disk while a package loads instead of being held in memory, and Import moves them into place.
-YSP Change: the import list stays smooth with thousands of files. Only the rows on screen are drawn and conflicts are checked in the background, so a checkbox click no longer freezes the window.
-YSP Change: with Conflict Action set to Ask, updating a file you already have (same GUID and path) no longer asks, like Unity's own importer. Badges and counts now tell Update, GUID Conflict, Path Taken and Blocked apart; hover a Blocked badge to see why.
-YSP Change: a successful import no longer opens a window. When something fails, a window lists each failed file and why, and one failed file no longer stops the rest.
-YSP Change: loading a package shows in Unity's background tasks, with Cancel. Arrow keys and Space work in the import list, and rows show their full path on hover.
-YSP Bug fix: files whose paths come close to Windows' 260-character limit no longer fail to import.
-YSP Bug fix: ProjectSettings files and embedded package folders no longer show as conflicts, and packages that include an embedded package's root folder now load.
-YBE Bug fix: Avatar Toolbox now compiles on Unity 6.6.
-
-## Credit
-
-- Yan-K ([@YanKMW](https://github.com/Yan-K))
-- Vistanz ([@JLChnToZ](https://github.com/JLChnToZ)) for VPM Listing
+- [Changelog](CHANGELOG.md)
+- [MIT License](LICENSE)
+- Made by [Yan-K](https://github.com/Yan-K)
+- VPM listing by Vistanz ([@JLChnToZ](https://github.com/JLChnToZ))
