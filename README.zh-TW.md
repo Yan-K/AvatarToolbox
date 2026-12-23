@@ -73,8 +73,6 @@
 | 物理 | PhysBone、Dynamic Bone、SpringBone (VRM 1.0)、SpringBone (VRM 0.x)、MagicaCloth2、ImitatedPhysics、JigglePhysics、YASP |
 | 約束 | Unity Constraints、VRChat Constraints、ImitatedPhysics Constraints、YASP Constraints |
 
-YASP 是另一個獨立的套件，尚未公開。
-
 ## Blendshape Editor
 
 一次編輯多個 BlendShape，並以動畫檔匯出或匯入。

@@ -73,8 +73,6 @@ Unity 2022.3 이상을 지원합니다. VRChat SDK는 필요하지 않습니다.
 | 물리 | PhysBone, Dynamic Bone, SpringBone (VRM 1.0), SpringBone (VRM 0.x), MagicaCloth2, ImitatedPhysics, JigglePhysics, YASP |
 | 제약 조건 | Unity Constraints, VRChat Constraints, ImitatedPhysics Constraints, YASP Constraints |
 
-YASP는 별도의 패키지이며 아직 공개되지 않았습니다.
-
 ## Blendshape Editor
 
 여러 블렌드쉐이프를 한 번에 편집하고, 애니메이션 클립으로 내보내거나 가져옵니다.

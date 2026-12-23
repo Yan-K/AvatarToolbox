@@ -73,8 +73,6 @@ Convert bone physics and constraints from one system to another, in any directio
 | Physics | PhysBone, Dynamic Bone, SpringBone (VRM 1.0), SpringBone (VRM 0.x), MagicaCloth2, ImitatedPhysics, JigglePhysics, YASP |
 | Constraints | Unity Constraints, VRChat Constraints, ImitatedPhysics Constraints, YASP Constraints |
 
-YASP is a separate package that is not released yet.
-
 ## Blendshape Editor
 
 Edit many blendshapes at once, and export or import them as animation clips.

@@ -73,8 +73,6 @@ PhysBone、Dynamic Bone、SpringBone などの揺れもの設定と、コンス�
 | 物理 | PhysBone、Dynamic Bone、SpringBone (VRM 1.0)、SpringBone (VRM 0.x)、MagicaCloth2、ImitatedPhysics、JigglePhysics、YASP |
 | コンストレイント | Unity Constraints、VRChat Constraints、ImitatedPhysics Constraints、YASP Constraints |
 
-YASP は別のパッケージで、まだ公開されていません。
-
 ## Blendshape Editor
 
 たくさんのブレンドシェイプをまとめて編集し、アニメーションクリップとして書き出しや読み込みができます。

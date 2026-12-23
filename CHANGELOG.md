@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 - Unreleased
+## 2.0.0 - 2026-12-23
 - New: Pose Editor, poses avatars in the Scene view, saves animation clips
 - New: Physics Converter, converts bone physics and constraints between systems
 - New: Material Converter, converts materials between shaders, replaces NonToon Converter
