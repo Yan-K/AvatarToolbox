@@ -261,6 +261,12 @@ namespace YanK.PoseEditor
             _noticeButton = MakeButton(null, string.Empty, OnNotice);
             _notice = Box("pe-notice", _noticeText, _noticeButton, Flat("plus", Dismiss, T("ypeDismiss", "Dismiss"), 11f));
             _notice[2].AddToClassList("pe-notice__close");
+            // The pages can be scrolled out from under it. This is told as well when it comes and goes.
+            _notice.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                float height = _notice.ClassListContains("pe-hidden") ? 0f : HeightOf(_notice);
+                foreach (var page in _pageViews) page.Covered = height;
+            });
             return _notice;
         }
 

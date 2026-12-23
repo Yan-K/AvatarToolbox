@@ -17,10 +17,6 @@ namespace YanK.PoseEditor
         private const float kFigure = 260f, kFigureGood = 340f, kFigureLow = 200f;
         /// <summary>The least width for what stands beside the figure: half of the narrowest page that has both side by side.</summary>
         private const float kBeside = kWide / 2f;
-        /// <summary>In a lower window the extra bones are closed until the user opens them.</summary>
-        private const float kTall = 760f;
-        /// <summary>Beside the figure they are open as soon as there is room for a few of them.</summary>
-        private const float kRoom = 150f;
         /// <summary>The list's title with the block's line and padding.</summary>
         private const float kExtrasHead = 24f + 9f;
 
@@ -81,12 +77,12 @@ namespace YanK.PoseEditor
         /// <summary>
         /// The figure is as large as the user has dragged it, or takes what the rest leaves. The list of extra bones has what is
         /// left then, no more than it needs with all of its groups open, so that opening one moves nothing. With too little room
-        /// for both the page scrolls.
+        /// for both the page scrolls; nothing is closed for that.
         /// </summary>
         private float FitBody(float width, float height, bool wide)
         {
             float others = HeightOf(_selectedBlock) + HeightOf(_toolsBlock) + HeightOf(_mixBlock);
-            bool open = !_mixOpen && (ExtrasWanted ?? (wide ? height - others >= kRoom : position.height >= kTall));
+            bool open = ExtrasWanted ?? true;
             if (_extras.Open != open) _extras.Open = open;
             // With Edit off there are no extra bones to list; nothing moves for that.
             if (_groups == null && _shared.width == width && _shared.height == height && _shared.wide == wide) return Share();
@@ -579,7 +575,7 @@ namespace YanK.PoseEditor
 
         // ── The extra bones ──
 
-        /// <summary>The list as the user left it; null: by the window's height.</summary>
+        /// <summary>The list as the user left it; null: they never opened or closed it, and it is open.</summary>
         private static bool? ExtrasWanted
         {
             get => EditorPrefs.HasKey(kExtrasKey) ? EditorPrefs.GetBool(kExtrasKey) : (bool?)null;
@@ -592,9 +588,7 @@ namespace YanK.PoseEditor
             _extras.OpenChanged += open =>
             {
                 ExtrasWanted = open;
-                // One of the two at a time.
-                if (open && _mixOpen) OpenMix(false);
-                else Page(PosePage.Body).Arrange();
+                Page(PosePage.Body).Arrange();
             };
             _extras.ShownRequested += (chains, shown) => _groups?.SetShown(chains, shown);
             _extras.OnlyRequested += group => _groups?.ShowOnly(group);

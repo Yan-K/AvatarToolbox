@@ -547,7 +547,8 @@ namespace YanK.PoseEditor
 
     /// <summary>
     /// One page: a picture and its numbers, below each other or, where there is room, side by side. The page tells how high its
-    /// parts are (<see cref="Fit"/>); it scrolls only when not even the lowest fit.
+    /// parts are (<see cref="Fit"/>); it scrolls only when not even the lowest fit, or to bring its end out from under what lies
+    /// on it (<see cref="Covered"/>).
     /// </summary>
     internal sealed class PosePageView : ScrollView
     {
@@ -559,6 +560,7 @@ namespace YanK.PoseEditor
         /// </summary>
         public Func<float, float, bool, float> Fit;
         private bool _wide, _fitting;
+        private float _covered;
 
         public PosePageView() : base(ScrollViewMode.Vertical)
         {
@@ -591,6 +593,20 @@ namespace YanK.PoseEditor
             }
         }
 
+        /// <summary>
+        /// How much of the page's lower end something lies on. It can be scrolled that much further then, past its last row;
+        /// nothing on it moves for that or gets another size.
+        /// </summary>
+        public float Covered
+        {
+            set
+            {
+                if (_covered == value) return;
+                _covered = value;
+                Arrange();
+            }
+        }
+
         /// <summary>Works the heights out anew.</summary>
         public void Arrange()
         {
@@ -598,10 +614,16 @@ namespace YanK.PoseEditor
             if (Fit == null || _fitting || !(width > 1f) || !(height > 1f)) return;
             _fitting = true;
             float needed = Fit(width, height, _wide);
-            contentContainer.style.height = Mathf.Max(needed, height);
+            bool scrolls = needed > height + 0.5f;
+            if (!scrolls) needed = height;
+            // Below the parts, not in them: beside each other they are as high as the page.
+            contentContainer.style.height = needed + _covered;
+            contentContainer.style.paddingBottom = _covered;
             // Decided here and for the whole width: left to the ScrollView, a bar that makes the page narrower could come and go for ever.
-            verticalScrollerVisibility = needed > height + 0.5f ? ScrollerVisibility.AlwaysVisible : ScrollerVisibility.Hidden;
-            if (needed <= height + 0.5f && scrollOffset != Vector2.zero) scrollOffset = Vector2.zero;
+            // What is covered alone gets none, or the page would get narrower with the line that covers it: the mouse wheel scrolls without one.
+            verticalScrollerVisibility = scrolls ? ScrollerVisibility.AlwaysVisible : ScrollerVisibility.Hidden;
+            float last = needed + _covered - height;
+            if (scrollOffset.y > last) scrollOffset = new Vector2(0f, last);
             _fitting = false;
         }
     }
