@@ -1,6 +1,7 @@
 #if YAT_TIMELINE
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using UnityEditor;
 using UnityEditor.Timeline;
 using UnityEngine;
@@ -34,7 +35,8 @@ namespace YanK.PoseEditor
         /// <summary>
         /// The clip at the playhead, on a track that plays on this avatar: of the track that records, else one that is selected, else
         /// <paramref name="driven"/>, which an Animation window has open from the Timeline. That one comes first with
-        /// <paramref name="drivenFirst"/>. A muted track counts like in Unity, after the others.
+        /// <paramref name="drivenFirst"/>. A muted track counts like in Unity, after the others. A track that is to be recorded and has
+        /// nothing on it yet counts too: Unity would make its clip with the first key.
         /// </summary>
         public static KeyTarget Find(Animator avatar, AnimationClip driven, bool drivenFirst)
         {
@@ -63,8 +65,9 @@ namespace YanK.PoseEditor
                 {
                     // Selecting it selects its track.
                     var clip = track.infiniteClip;
-                    int rank = Rank(isArmed, s_tracks.Contains(track), clip, driven, drivenFirst);
-                    if (clip == null || rank < 0 || rank + muted >= best) continue;
+                    if (clip == null && !(isArmed && CanMake(track))) continue;
+                    int rank = clip == null ? kArmed : Rank(isArmed, s_tracks.Contains(track), clip, driven, drivenFirst);
+                    if (rank < 0 || rank + muted >= best) continue;
                     (best, onTrack, onPart, found) = (rank + muted, track, null, clip);
                     continue;
                 }
@@ -82,18 +85,29 @@ namespace YanK.PoseEditor
                     (best, onTrack, onPart, found) = (rank, track, part, clip);
                 }
             }
-            if (found == null) return null;
+            if (onTrack == null) return null;
             // An infinite clip runs with the Timeline. The offset such a track has a field for isn't played by Unity either.
             double seconds = onPart == null ? time : onPart.ToLocalTimeUnbound(time);
-            string refusal = onTrack.lockedInHierarchy ? T("ypeKeyTrackLocked", "This Timeline track is locked.") : AnimationLink.Refusal(found);
-            return new KeyTarget(new TrackSource(director, onTrack, onPart), found, seconds, refusal);
+            string refusal = onTrack.lockedInHierarchy ? T("ypeKeyTrackLocked", "This Timeline track is locked.") : AnimationLink.Refusal(found != null ? (Object)found : onTrack);
+            var source = new TrackSource(director, onTrack, onPart);
+            return found != null ? new KeyTarget(source, found, seconds, refusal) : new KeyTarget(source, seconds, asset.editorSettings.frameRate, refusal);
         }
 
         /// <summary>Lower comes first; −1 = nothing points at it.</summary>
         private static int Rank(bool isArmed, bool isPicked, AnimationClip clip, AnimationClip driven, bool drivenFirst)
         {
             if (drivenFirst && clip == driven) return 0;
-            return isArmed ? 8 : isPicked ? 16 : clip == driven ? 24 : -1;
+            return isArmed ? kArmed : isPicked ? 16 : clip == driven ? 24 : -1;
+        }
+
+        private const int kArmed = 8;
+
+        /// <summary>Whether Unity would record on the track. It doesn't with the offsets of old Timelines (Auto), where it can't tell the avatar's place.</summary>
+        private static bool CanMake(AnimationTrack track)
+        {
+            var above = track;
+            while (above.isSubTrack && above.parent is AnimationTrack next) above = next;
+            return above.trackOffset != TrackOffset.Auto && track.timelineAsset != null;
         }
 
         // ── The tracks ──
@@ -149,6 +163,36 @@ namespace YanK.PoseEditor
             foreach (var track in Selection.GetFiltered<AnimationTrack>(SelectionMode.Unfiltered)) s_tracks.Add(track);
         }
 
+        // ── The Timeline's own preview afterwards ──
+
+        // Its preview driver tells it from every other preview. Same name in 1.7, 1.8 and 6.7; without it nothing is done.
+        private static readonly PropertyInfo s_preview = typeof(TimelineEditor).Assembly.GetType("UnityEditor.Timeline.WindowState")?.GetProperty("previewDriver", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+        private static bool s_waits;
+
+        /// <summary>
+        /// Pose Editor ends the Timeline's preview but not the graph it plays, which goes on with the curves it was built with. So the
+        /// first time the Timeline previews again by itself, it is told that its clips were changed, as it is after every change
+        /// made in it. Not before: that would start its preview.
+        /// </summary>
+        private static void RebuildLater()
+        {
+            if (s_waits || s_preview == null) return;
+            s_waits = true;
+            EditorApplication.update += Rebuild;
+        }
+
+        private static void Rebuild()
+        {
+            if (TimelineEditor.GetWindow() != null)
+            {
+                if (!AnimationMode.InAnimationMode() || !(s_preview.GetValue(null) is AnimationModeDriver driver) || !AnimationMode.InAnimationMode(driver)) return;
+                TimelineEditor.Refresh(RefreshReason.ContentsModified);
+            }
+            // One that is opened later builds a graph of its own.
+            s_waits = false;
+            EditorApplication.update -= Rebuild;
+        }
+
         private sealed class TrackSource : IKeySource
         {
             private readonly PlayableDirector _director;
@@ -191,8 +235,64 @@ namespace YanK.PoseEditor
                 Repaint();
             }
 
+            /// <summary>Like Unity's AnimationTrackRecorder for the first key: with the same name, and holding its first and last pose.</summary>
+            public AnimationClip Make()
+            {
+                if (_track == null || _part != null || _track.inClipMode) return null;
+                if (_track.infiniteClip != null) return _track.infiniteClip;
+                Undo.RegisterCompleteObjectUndo(_track, "Key Pose");
+                _track.CreateInfiniteClip(FreeName(_track));
+                var clip = _track.infiniteClip;
+                if (clip == null) return null;
+                _track.infiniteClipPreExtrapolation = _track.infiniteClipPostExtrapolation = TimelineClip.ClipExtrapolation.Hold;
+                EditorUtility.SetDirty(_track);
+                return clip;
+            }
+
+            /// <summary>Like TimelineRecording.AddTrackOffset and AddClipOffset.</summary>
+            public void Place(Animator avatar)
+            {
+                // With Apply Scene Offsets the Timeline takes the place from the scene each time it plays.
+                if (_track == null || !CanMake(_track) || _track.trackOffset == TrackOffset.ApplySceneOffsets) return;
+                bool moves = _track.trackOffset == TrackOffset.ApplyTransformOffsets;
+                var back = moves ? Quaternion.Inverse(_track.rotation) : Quaternion.identity;
+                var position = back * (avatar.transform.localPosition - (moves ? _track.position : Vector3.zero));
+                var rotation = back * avatar.transform.localRotation;
+                if (_part == null)
+                {
+                    Undo.RegisterCompleteObjectUndo(_track, "Key Pose");
+                    _track.infiniteClipOffsetPosition = position;
+                    _track.infiniteClipOffsetEulerAngles = rotation.eulerAngles;
+                    EditorUtility.SetDirty(_track);
+                }
+                else if (_asset is AnimationPlayableAsset played)
+                {
+                    Undo.RegisterCompleteObjectUndo(played, "Key Pose");
+                    played.position = position;
+                    played.rotation = rotation;
+                    EditorUtility.SetDirty(played);
+                }
+            }
+
+            private static string FreeName(AnimationTrack track)
+            {
+                const string kRecorded = "Recorded";
+                string path = AssetDatabase.GetAssetPath(track);
+                if (string.IsNullOrEmpty(path)) return kRecorded;
+                var names = new List<string>();
+                foreach (var each in AssetDatabase.LoadAllAssetsAtPath(path))
+                    if (each != null) names.Add(each.name);
+                return ObjectNames.GetUniqueName(names.ToArray(), kRecorded);
+            }
+
+            public void Written()
+            {
+                Repaint();
+                RebuildLater();
+            }
+
             // Every other reason to refresh builds the Timeline's graph anew: see KeyTarget.Written.
-            public void Repaint() => TimelineEditor.Refresh(RefreshReason.WindowNeedsRedraw);
+            private static void Repaint() => TimelineEditor.Refresh(RefreshReason.WindowNeedsRedraw);
 
             public bool Same(IKeySource other) =>
                 other is TrackSource source && source._director == _director && source._track == _track && source._asset == _asset;

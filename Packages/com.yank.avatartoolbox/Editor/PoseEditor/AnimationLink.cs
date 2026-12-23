@@ -10,56 +10,6 @@ using Object = UnityEngine.Object;
 
 namespace YanK.PoseEditor
 {
-    /// <summary>What a <see cref="KeyTarget"/> was found in: an Animation window, or a track of the Timeline.</summary>
-    internal interface IKeySource
-    {
-        bool CanMove { get; }
-        /// <summary>To this second of the clip, or as near as it can be shown there.</summary>
-        void MoveTo(double seconds);
-        void Repaint();
-        bool Same(IKeySource other);
-    }
-
-    /// <summary>Where the keys of one avatar go: the clip and the frame that Unity's Animation window or Timeline shows for it.</summary>
-    internal sealed class KeyTarget
-    {
-        private readonly IKeySource _source;
-
-        /// <summary>Never null.</summary>
-        public AnimationClip Clip { get; }
-        /// <summary>In the clip, at its own frame rate.</summary>
-        public int Frame { get; }
-        /// <summary>Null = keys can be written; else why not, translated.</summary>
-        public string Refusal { get; }
-        public bool CanSetFrame => _source.CanMove;
-
-        /// <param name="seconds">In the clip.</param>
-        public KeyTarget(IKeySource source, AnimationClip clip, double seconds, string refusal)
-        {
-            _source = source;
-            Clip = clip;
-            Frame = Mathf.Max(0, Mathf.RoundToInt((float)(seconds * Rate(clip))));
-            Refusal = refusal;
-        }
-
-        private static float Rate(AnimationClip clip) => clip.frameRate > 0f ? clip.frameRate : 60f;
-
-        /// <summary>Moves the time of the Animation window or the Timeline. Neither begins to preview, and nothing in the scene changes.</summary>
-        public void SetFrame(int frame)
-        {
-            if (Clip != null && CanSetFrame) _source.MoveTo(Mathf.Max(0, frame) / (double)Rate(Clip));
-        }
-
-        /// <summary>
-        /// After keys were written, to show them. Setting curves already tells Unity's windows to read the clip again; this only draws
-        /// them. More must not be asked of the Timeline: anything that rebuilds it starts its preview, or poses the scene without one.
-        /// </summary>
-        public void Written() => _source.Repaint();
-
-        /// <summary>The same clip in the same place, whatever the frame.</summary>
-        public bool Same(KeyTarget other) => other != null && Clip == other.Clip && _source.Same(other._source);
-    }
-
     /// <summary>
     /// What Unity's Animation window and Timeline are at. Only looks: it opens no window, and changes nothing in the ones there are.
     /// </summary>
@@ -189,7 +139,13 @@ namespace YanK.PoseEditor
                 _window.Repaint();
             }
 
-            public void Repaint()
+            /// <summary>It always has a clip: a window without one is at nothing.</summary>
+            public AnimationClip Make() => null;
+
+            /// <summary>The Animation window plays every clip where the avatar stands.</summary>
+            public void Place(Animator avatar) { }
+
+            public void Written()
             {
                 if (_window != null) _window.Repaint();
             }
@@ -261,10 +217,10 @@ namespace YanK.PoseEditor
         // ── Whether a clip can be written ──
 
         private const int kMostKept = 64;
-        private static readonly Dictionary<AnimationClip, (string why, double at)> s_refusals = new Dictionary<AnimationClip, (string, double)>();
+        private static readonly Dictionary<Object, (string why, double at)> s_refusals = new Dictionary<Object, (string, double)>();
 
-        /// <summary>Why no keys can be written into the clip, translated; null = they can. Asked of the files once a second.</summary>
-        public static string Refusal(AnimationClip clip)
+        /// <summary>Why no keys can be written into the clip, or into the Timeline that is to get one, translated; null = they can. Asked of the files once a second.</summary>
+        public static string Refusal(Object clip)
         {
             double now = EditorApplication.timeSinceStartup;
             if (s_refusals.TryGetValue(clip, out var known) && now - known.at < kLook) return known.why;
@@ -274,15 +230,15 @@ namespace YanK.PoseEditor
             return why;
         }
 
-        private static string WhyNot(AnimationClip clip)
+        private static string WhyNot(Object clip)
         {
             bool isAsset = AssetDatabase.Contains(clip);
             if (isAsset && AssetDatabase.IsForeignAsset(clip)) return T("ypeKeyImported", "Duplicate this imported clip to add keys.");
-            if ((clip.hideFlags & HideFlags.NotEditable) != 0) return T("ypeKeyReadOnly", "This clip is read-only.");
+            if ((clip.hideFlags & HideFlags.NotEditable) != 0) return T("ypeKeyReadOnly", "This file is read-only.");
             if (!isAsset) return null;
-            if (!AssetDatabase.IsOpenForEdit(clip)) return Provider.isActive ? T("ypeKeyCheckOut", "Check out this clip to add keys.") : T("ypeKeyReadOnly", "This clip is read-only.");
+            if (!AssetDatabase.IsOpenForEdit(clip)) return Provider.isActive ? T("ypeKeyCheckOut", "Check out this file to add keys.") : T("ypeKeyReadOnly", "This file is read-only.");
             string path = AssetDatabase.GetAssetPath(clip);
-            return File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0 ? T("ypeKeyReadOnly", "This clip is read-only.") : null;
+            return File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0 ? T("ypeKeyReadOnly", "This file is read-only.") : null;
         }
     }
 }
