@@ -72,6 +72,9 @@ namespace YanK.PoseEditor
             Camera.onPreCull += OnCamera;
             RenderPipelineManager.beginCameraRendering += OnCamera;
             HoldAnimators();
+#if YAT_TIMELINE && !YAT_TIMELINE_6_7
+            TimelineStill.Begin(_driver);
+#endif
             return true;
         }
 
@@ -81,6 +84,9 @@ namespace YanK.PoseEditor
         /// </summary>
         public static void StopOthers()
         {
+#if YAT_TIMELINE && !YAT_TIMELINE_6_7
+            TimelineStill.EndPreview();
+#endif
             foreach (var other in Resources.FindObjectsOfTypeAll<AnimationModeDriver>())
                 if (other != null && AnimationMode.InAnimationMode(other)) AnimationMode.StopAnimationMode(other);
             if (AnimationMode.InAnimationMode()) AnimationMode.StopAnimationMode();
@@ -92,6 +98,9 @@ namespace YanK.PoseEditor
             RenderPipelineManager.beginCameraRendering -= OnCamera;
             if (_driver != null)
             {
+#if YAT_TIMELINE && !YAT_TIMELINE_6_7
+                TimelineStill.End();
+#endif
                 if (AnimationMode.InAnimationMode(_driver))
                 {
                     // While they still show what the user made of them.
