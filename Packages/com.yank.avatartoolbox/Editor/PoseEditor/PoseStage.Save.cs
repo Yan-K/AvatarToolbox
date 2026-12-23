@@ -23,7 +23,7 @@ namespace YanK.PoseEditor
         {
             var data = actor.Data;
             bool apart = distances && IsApart(actor);
-            var clip = PoseClip.Save(Write(actor, apart ? FromFirst(actor) : data.pose, null), path);
+            var clip = PoseClip.Save(Write(actor, apart ? FromFirst(actor) : data.pose, null, PoseClip.FormatAt(path, PoseView.NewClips)), path);
             if (clip == null) return null;
             PoseClip.MarkDistances(clip, apart);
             Doc.Wrote(clip, data.pose, apart, data);
@@ -41,7 +41,7 @@ namespace YanK.PoseEditor
         {
             if (parts == null || parts.IsEmpty) return null;
             bool apart = distances && IsApart(actor);
-            var clip = PoseClip.Save(Write(actor, apart ? FromFirst(actor) : actor.Pose, parts), path);
+            var clip = PoseClip.Save(Write(actor, apart ? FromFirst(actor) : actor.Pose, parts, PoseClip.FormatAt(path, PoseView.NewClips)), path);
             if (clip == null) return null;
             apart &= parts.HipsPosition != 0f;
             PoseClip.MarkDistances(clip, apart);
@@ -52,11 +52,12 @@ namespace YanK.PoseEditor
 
         /// <summary>
         /// A character's pose as a clip that is in no file, for Idle Master: without the distances. The character's own clip stays the
-        /// one it was, and what is unsaved stays unsaved.
+        /// one it was, and what is unsaved stays unsaved. Always made like a new one, whatever it goes over in the file of what is
+        /// sent (<see cref="PoseSent.Keep"/>).
         /// </summary>
         public AnimationClip Make(PoseActor actor)
         {
-            var clip = Write(actor, actor.Data.pose, null);
+            var clip = Write(actor, actor.Data.pose, null, PoseView.NewClips);
             clip.name = actor.Data.clip != null ? actor.Data.clip.name : actor.Rig.Animator.name + " Pose";
             return clip;
         }
@@ -87,9 +88,9 @@ namespace YanK.PoseEditor
             Repaint();
         }
 
-        private static AnimationClip Write(PoseActor actor, PoseData pose, PoseMask parts)
+        private static AnimationClip Write(PoseActor actor, PoseData pose, PoseMask parts, PoseFormat format)
         {
-            var clip = PoseClip.Write(pose, actor.Data.kept, actor.Rig, parts);
+            var clip = PoseClip.Write(pose, actor.Data.kept, actor.Rig, parts, format);
             actor.Rig.Set(actor.Pose);
             return clip;
         }

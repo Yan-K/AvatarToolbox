@@ -7,7 +7,7 @@ using UnityEngine;
 namespace YanK.PoseEditor
 {
     /// <summary>Where an option stands in the panel. Those from Show on are under Advanced.</summary>
-    internal enum PoseSettingGroup { View, Look, Posing, Show, Several, Dragging, Colors }
+    internal enum PoseSettingGroup { Files, View, Look, Posing, Show, Several, Dragging, Colors }
 
     /// <summary>
     /// One option of the Scene view, kept in EditorPrefs. <see cref="PoseView.All"/> lists them all, so a menu can be made from

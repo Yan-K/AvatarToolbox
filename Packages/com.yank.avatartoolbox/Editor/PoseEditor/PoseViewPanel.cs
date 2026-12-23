@@ -40,14 +40,10 @@ namespace YanK.PoseEditor
             _card.Add(list);
             var options = PoseView.All.Concat(PoseView.Posing).Append(PoseView.MuscleNumbers).Where(s => !PoseView.HasControl(s)).ToArray();
 
-            Section(list, G.View, options);
+            list.Add(Heading(NameOf(G.Files)));
             list[0].AddToClassList("pe-panel__heading--first");
-            foreach (var each in switches) list.Add(Line(each));
-            list.Add(Line(PoseToolbar.Shown));
-            Section(list, G.Look, options);
-            Section(list, G.Posing, options);
-            list.Add(Heading(T("ypeGroupFiles", "Files")));
             list.Add(FolderLine());
+            foreach (var each in PoseView.Files) list.Add(Line(each));
             var autosave = new Toggle();
             autosave.RegisterValueChangedCallback(e =>
             {
@@ -56,6 +52,12 @@ namespace YanK.PoseEditor
             });
             _refresh += () => autosave.SetValueWithoutNotify(PoseAutosave.On);
             list.Add(Line(T("ypeAutosave", "Keep Unsaved Poses After a Crash"), autosave, () => !PoseAutosave.On, _ => autosave.value = true));
+
+            Section(list, G.View, options);
+            foreach (var each in switches) list.Add(Line(each));
+            list.Add(Line(PoseToolbar.Shown));
+            Section(list, G.Look, options);
+            Section(list, G.Posing, options);
 
             var advanced = new VisualElement();
             foreach (var group in options.Where(s => s.Advanced).Select(s => s.Group).Distinct()) Section(advanced, group, options);
@@ -90,6 +92,7 @@ namespace YanK.PoseEditor
         {
             switch (group)
             {
+                case G.Files: return T("ypeGroupFiles", "Files");
                 case G.View: return T("ypeGroupView", "View");
                 case G.Look: return T("ypeGroupStyle", "Look");
                 case G.Posing: return T("ypeGroupPosing", "Posing");

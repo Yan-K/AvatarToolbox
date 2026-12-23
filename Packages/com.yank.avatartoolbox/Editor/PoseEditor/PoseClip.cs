@@ -7,6 +7,22 @@ using Object = UnityEngine.Object;
 
 namespace YanK.PoseEditor
 {
+    /// <summary>How a still pose lies in a clip. As it comes: a single frame that doesn't loop.</summary>
+    internal readonly struct PoseFormat
+    {
+        private readonly bool _two;
+        public readonly bool Loop;
+
+        /// <param name="frames">1, or 2: the same pose once more on the next frame, so that the clip has a length.</param>
+        public PoseFormat(int frames, bool loop)
+        {
+            _two = frames > 1;
+            Loop = loop;
+        }
+
+        public int Frames => _two ? 2 : 1;
+    }
+
     /// <summary>Poses from clips and back. Reads a clip the way Idle Master does, so both show the same pose.</summary>
     internal static class PoseClip
     {
@@ -270,17 +286,18 @@ namespace YanK.PoseEditor
         // ── Writing ──
 
         /// <summary>
-        /// The pose as a one-frame clip. The rig's copy stands in it. <paramref name="parts"/>: only those, whatever their strength;
+        /// The pose as a still clip. The rig's copy stands in it. <paramref name="parts"/>: only those, whatever their strength;
         /// the clip then has no curves of anything else, the expressions and toggles of <paramref name="kept"/> included.
         /// </summary>
-        public static AnimationClip Write(PoseData pose, List<KeptCurve> kept, PoseRig rig, PoseMask parts = null)
+        public static AnimationClip Write(PoseData pose, List<KeptCurve> kept, PoseRig rig, PoseMask parts = null, PoseFormat format = default)
         {
             var bindings = new List<EditorCurveBinding>();
             var curves = new List<AnimationCurve>();
             void Add(EditorCurveBinding binding, float value)
             {
                 bindings.Add(binding);
-                curves.Add(new AnimationCurve(new Keyframe(0f, value, 0f, 0f), new Keyframe(1f / kFrameRate, value, 0f, 0f)));
+                var first = new Keyframe(0f, value, 0f, 0f);
+                curves.Add(format.Frames > 1 ? new AnimationCurve(first, new Keyframe(1f / kFrameRate, value, 0f, 0f)) : new AnimationCurve(first));
             }
             void Animate(string property, float value) => Add(EditorCurveBinding.FloatCurve(string.Empty, typeof(Animator), property), value);
 
@@ -322,11 +339,38 @@ namespace YanK.PoseEditor
             foreach (var o in objects)
                 AnimationUtility.SetObjectReferenceCurve(clip, o.Key, new[] { new ObjectReferenceKeyframe { time = 0f, value = o.Value } });
             var settings = AnimationUtility.GetAnimationClipSettings(clip);
-            settings.loopTime = true;
+            settings.loopTime = format.Loop;
             settings.keepOriginalOrientation = settings.keepOriginalPositionY = settings.keepOriginalPositionXZ = true;
             settings.loopBlendOrientation = settings.loopBlendPositionY = settings.loopBlendPositionXZ = true;
             AnimationUtility.SetAnimationClipSettings(clip, settings);
             return clip;
+        }
+
+        /// <summary>
+        /// How a pose is to be written to <paramref name="path"/>, asked before it is: a clip that is there already stays the way it
+        /// was made, a new one is made like <paramref name="fresh"/>.
+        /// </summary>
+        public static PoseFormat FormatAt(string path, PoseFormat fresh)
+        {
+            var there = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
+            return there == null ? fresh : new PoseFormat(IsOneFrame(there) ? 1 : 2, AnimationUtility.GetAnimationClipSettings(there).loopTime);
+        }
+
+        /// <summary>The clip has no length. To object references Unity gives a frame more than their last key, so with those the keys tell.</summary>
+        private static bool IsOneFrame(AnimationClip clip)
+        {
+            if (clip.length <= 0.0001f) return true;
+            var objects = AnimationUtility.GetObjectReferenceCurveBindings(clip);
+            if (objects.Length == 0) return false;
+            foreach (var binding in objects)
+                foreach (var key in AnimationUtility.GetObjectReferenceCurve(clip, binding))
+                    if (key.time > 0.0001f) return false;
+            foreach (var binding in AnimationUtility.GetCurveBindings(clip))
+            {
+                var keys = AnimationUtility.GetEditorCurve(clip, binding)?.keys;
+                if (keys != null && keys.Length > 0 && keys[keys.Length - 1].time > 0.0001f) return false;
+            }
+            return true;
         }
 
         /// <summary>

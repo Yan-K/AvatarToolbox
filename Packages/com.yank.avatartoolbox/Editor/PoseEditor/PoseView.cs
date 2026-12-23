@@ -257,6 +257,16 @@ namespace YanK.PoseEditor
         /// <summary>The numbers beside the sliders of the muscles are angles, not parts of the muscle's range.</summary>
         public static bool Degrees { get => s_muscleNumbers.Value == 0; set => s_muscleNumbers.Value = value ? 0 : 1; }
 
+        // ── New clips ──
+
+        private static readonly PoseChoice s_frameCount = new PoseChoice(G.Files, "FrameCount", 0, 2, () => T("ypeFrameCount", "Frame Count"), () => new[] { "1", "2" });
+        private static readonly PoseToggle s_animLoop = new PoseToggle(G.Files, "AnimLoop", false, () => T("ypeAnimLoop", "Anim Loop"));
+
+        /// <summary>They change what is saved, not the view: <see cref="ResetAll"/> leaves them alone too.</summary>
+        public static readonly IReadOnlyList<PoseSetting> Files = new PoseSetting[] { s_frameCount, s_animLoop };
+        /// <summary>How a clip is made that isn't there yet. One that is saved over stays as it was (<see cref="PoseClip.FormatAt"/>).</summary>
+        public static PoseFormat NewClips => new PoseFormat(s_frameCount.Value + 1, s_animLoop.Value);
+
         // ── All at once ──
 
         /// <summary>Every option as it came.</summary>
