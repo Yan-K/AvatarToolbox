@@ -178,8 +178,11 @@ namespace YanK.PoseEditor
         {
             var data = Data;
             var target = Target;
+            bool isNew = target.IsNew;
             var clip = target.Make();
             if (clip == null) return;
+            // Without this Redo would give back the pose as it was before the clip was made: not keyed.
+            if (isNew) Undo.RegisterCompleteObjectUndo(Stage.Doc, "Key Pose");
             bool placed = PoseClip.PlacesBody(clip);
             bool wrote = PoseClip.Key(clip, target.Frame, Rig, data.pose, data.edited ? data.saved : data.pose, whole);
             if (wrote && !placed && PoseClip.PlacesBody(clip)) target.Place(Rig.Animator);

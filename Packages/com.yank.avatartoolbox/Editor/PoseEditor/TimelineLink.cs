@@ -229,6 +229,8 @@ namespace YanK.PoseEditor
                 _track.CreateInfiniteClip(FreeName(_track));
                 var clip = _track.infiniteClip;
                 if (clip == null) return null;
+                // Redo gives an object back as it was when something was created in the step, unless it is registered again after that.
+                Undo.RegisterCompleteObjectUndo(_track, "Key Pose");
                 _track.infiniteClipPreExtrapolation = _track.infiniteClipPostExtrapolation = TimelineClip.ClipExtrapolation.Hold;
                 EditorUtility.SetDirty(_track);
                 return clip;
