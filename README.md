@@ -24,6 +24,11 @@ Works with Unity 2022.3 or newer. The VRChat SDK is not required.
 - VCC / ALCOM: add the [VPM listing from Explosive Theorem Lab.](https://xtlcdn.github.io/vpm/), then add Yan-K Avatar Toolbox to your project
 - Booth: get it from the [Booth page](https://yan-k.booth.pm/items/8191277)
 - GitHub: download the `.unitypackage` from [Releases](https://github.com/Yan-K/AvatarToolbox/releases) and import it into Unity
+- Package Manager: with [Git](https://git-scm.com/) installed, open Unity's Package Manager, choose `+` > `Install package from git URL…` (`Add package from git URL…` in Unity 2022.3) and paste:
+
+  ```text
+  https://github.com/Yan-K/AvatarToolbox.git?path=/Packages/com.yank.avatartoolbox
+  ```
 
 All tools are in the `Tools/Yan-K` menu. They are available in English, 简体中文, 繁體中文, 日本語 and 한국어.
 
