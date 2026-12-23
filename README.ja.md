@@ -8,7 +8,7 @@ VRChat アバター制作のための Unity エディターツール集です。
 |---|---|
 | [Pose Editor](#pose-editor) | アバターにポーズを付けてクリップとして保存（2.0 の新ツール） |
 | [Material Converter](#material-converter) | マテリアルを別のシェーダー用に変換 |
-| [Physics Converter](#physics-converter) | PhysBone や Dynamic Bone などの物理設定とコンストレイントを別のシステムに変換（2.0 の新ツール） |
+| [Physics Converter](#physics-converter) | PhysBone や Dynamic Bone などの揺れもの設定とコンストレイントを別のシステムに変換（2.0 の新ツール） |
 | [Blendshape Editor](#blendshape-editor) | ブレンドシェイプの編集、読み込み、書き出し |
 | [Material Editor](#material-editor) | オブジェクトのマテリアルとテクスチャを一括管理 |
 | [Scene Controller](#scene-controller) | プレビュー用のアバター、カメラ、ライトの設定 |
@@ -58,7 +58,7 @@ Unity 2022.3 以降に対応しています。VRChat SDK は必要ありませ�
 
 ## Physics Converter
 
-PhysBone、Dynamic Bone、SpringBone などの物理設定と、コンストレイント（Constraint）を別のシステムに変換します。どの方向にも変換できます。2.0 の新ツールです。
+PhysBone、Dynamic Bone、SpringBone などの揺れもの設定と、コンストレイント（Constraint）を別のシステムに変換します。どの方向にも変換できます。2.0 の新ツールです。
 
 <img src="docs/images/physics-converter.png" width="640" alt="Physics Converter のウィンドウ">
 
