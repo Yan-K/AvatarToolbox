@@ -211,7 +211,11 @@ namespace YanK.PoseEditor
             // First: it lets go of the avatars that were deleted.
             _stage.Tick();
             // Taken over by another preview, or no avatar is left.
-            if (_stage.IsValid && _stage.Preview.IsActive) TickScene();
+            if (_stage.IsValid && _stage.Preview.IsActive)
+            {
+                TickScene();
+                TickTarget();
+            }
             else StopEditing(_stage.Actors.Count == 0 ? NoAvatar : Taken);
         }
 
@@ -223,8 +227,11 @@ namespace YanK.PoseEditor
         private void StartStage()
         {
             EndStage();
+            Dictionary<int, KeyTarget> targets = null;
             if (!Playing && _doc.actors.Exists(d => d.animator != null))
             {
+                // Not to save with Edit off: what is to be saved is the pose that is here.
+                if (_editing) targets = PoseStage.TargetsOf(_doc);
                 // First the avatars back from any other preview, then read.
                 PosePreview.StopOthers();
                 _stage = new PoseStage(_doc);
@@ -253,6 +260,7 @@ namespace YanK.PoseEditor
             }
             FitAvatars();
             _stage.Refresh();
+            if (targets != null) _stage.Follow(targets);
             if (!PoseHandles.Moves && !PoseHandles.Turns) Tools.current = Tool.Move;
             if (_wasActive == Actor.Id && _wasSelected.Count > 0) _stage.Select(Actor, _wasSelected);
             KeepSelection();
@@ -295,7 +303,12 @@ namespace YanK.PoseEditor
         {
             _editing = on;
             Say(null);
-            if (!on) StopEditing();
+            if (!on)
+            {
+                // One by the mouse wheel may only just be over.
+                _stage?.KeyDue();
+                StopEditing();
+            }
             else
             {
                 StartStage();
@@ -309,6 +322,7 @@ namespace YanK.PoseEditor
         {
             if (_stage != null)
             {
+                _stage.AutoKey = PoseView.AutoKey;
                 _stage.Symmetry = PoseView.Symmetry;
                 _stage.SymmetryExtras = PoseView.SymmetryExtras;
                 _stage.Limits = PoseView.Limits;
@@ -332,7 +346,7 @@ namespace YanK.PoseEditor
             if (_stage != null)
             {
                 bool mixing = _wasMixing;
-                _stage.Sync();
+                _stage.Undone();
                 FitAvatars();
                 if (_stage.Actors.Count == 0) EndStage();
                 else

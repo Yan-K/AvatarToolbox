@@ -249,9 +249,16 @@ namespace YanK.PoseEditor
         public void Load(PoseData pose, List<KeptCurve> kept, AnimationClip clip, int frame, string undo)
         {
             if (undo != null) Stage.Record(undo);
-            var data = Data;
             // Loaded over again before any edit, such as frame after frame: still the one that was edited.
-            if (undo != null) data.KeepLost();
+            if (undo != null) Data.KeepLost();
+            Put(pose, kept, clip, frame);
+            Stage.Refresh(this);
+        }
+
+        /// <summary>The loading itself. Nothing shows it yet.</summary>
+        private void Put(PoseData pose, List<KeptCurve> kept, AnimationClip clip, int frame)
+        {
+            var data = Data;
             data.mix.End();
             data.pose.CopyFrom(pose);
             data.start.CopyFrom(pose);
@@ -261,14 +268,13 @@ namespace YanK.PoseEditor
             data.writing = 0;
             data.clip = clip;
             data.frame = frame;
-            data.own = data.apart = false;
+            data.own = data.apart = data.keyed = false;
             data.aimEyes = data.gazed = false;
             data.edited = false;
             data.loaded = true;
             Rig.Set(Pose);
             Prepare(-1, kLimbs);
             SolvePins();
-            Stage.Refresh(this);
         }
 
         /// <summary>Loads a frame of a clip. Parts of the body that the clip has nothing of stay as they are. <paramref name="change"/>: what is to be different from the clip.</summary>
@@ -280,6 +286,7 @@ namespace YanK.PoseEditor
             if (Data.loaded && !found.IsWhole) Complete(pose, found, kept);
             change?.Invoke(pose);
             Load(pose, kept, clip, frame, undo);
+            Stage.Due();
         }
 
         /// <summary>Loads another frame of the clip the pose is from. One Undo step while a frame is dragged, until <see cref="PoseStage.End"/>.</summary>
@@ -1030,6 +1037,7 @@ namespace YanK.PoseEditor
             Edited(false);
             done?.Invoke();
             Stage.ShowWithFollowers(this);
+            Stage.Due();
         }
     }
 }

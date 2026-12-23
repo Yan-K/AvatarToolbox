@@ -194,6 +194,7 @@ namespace YanK.PoseEditor
             if (!IsMixing) return;
             Stage.Record("Apply Mix");
             Data.mix.End();
+            if (Data.edited) Stage.Due(this);
             Stage.Repaint();
         }
 
@@ -454,6 +455,7 @@ namespace YanK.PoseEditor
             // Its clip may have been written since.
             Stage.Doc.Settle();
             Stage.Refresh(this);
+            Stage.Due();
         }
 
         // ── How it is worked out ──

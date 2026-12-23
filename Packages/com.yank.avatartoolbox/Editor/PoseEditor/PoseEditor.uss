@@ -138,6 +138,11 @@
     border-radius: 4px;
 }
 
+/* What Unity marks recording with. */
+.pe-record {
+    background-color: rgb(232, 72, 60);
+}
+
 /* ── Above the pages ── */
 
 .pe-head {
@@ -151,6 +156,15 @@
     flex-shrink: 0;
     align-items: center;
     margin: 4px 0 0 -4px;
+}
+
+/* Between two kinds of buttons on a line. */
+.pe-line__divider {
+    flex-shrink: 0;
+    width: 1px;
+    height: 15px;
+    margin: 0 4px 0 8px;
+    background-color: var(--pe-border);
 }
 
 .pe-line > .pe-button,

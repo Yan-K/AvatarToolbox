@@ -82,6 +82,7 @@ namespace YanK.PoseEditor
             {
                 SetWide(e.newRect.width >= kWide);
                 FitFoot();
+                FitModes();
             });
             // What is typed counts for what it was typed for, whatever this press chooses.
             root.RegisterCallback<PointerDownEvent>(e =>
@@ -221,7 +222,7 @@ namespace YanK.PoseEditor
             Button camera = null;
             camera = MakeButton("camera", null, () => Drop(CameraMenu(), camera), T("ypeCameraTip", "Look from…"));
             camera.Add(Arrow());
-            return _modes = Top(_editButton, Segment(_toolButtons), Space(), camera, _symmetryButton);
+            return BuildKeys(_editButton, Segment(_toolButtons), Space(), camera, _symmetryButton);
         }
 
         private static VisualElement Top(params VisualElement[] parts)
@@ -282,7 +283,7 @@ namespace YanK.PoseEditor
         private bool TellsOfStart => Comparing && !_held && !(_toldMeanwhile && _problem != null);
 
         /// <summary>A pose whose clip brought the distance to the first character along is that far off twice, and the user hasn't said yet that it should be.</summary>
-        private bool CountsTwice => Actor != null && _leftTwice != (Data.id, Data.clip) && _stage.CountsTwice(Actor);
+        private bool CountsTwice => Actor != null && !FollowsClip && _leftTwice != (Data.id, Data.clip) && _stage.CountsTwice(Actor);
         [NonSerialized] private (int id, AnimationClip clip) _leftTwice;
 
         private void RefreshNotice()
@@ -417,6 +418,7 @@ namespace YanK.PoseEditor
         {
             if (!IsBuilt) return;
             SetOn(_symmetryButton, PoseView.Symmetry);
+            RefreshKeys();
             _viewPanel?.Refresh();
             _extras?.Refresh();
             RefreshCharacters();
@@ -443,6 +445,7 @@ namespace YanK.PoseEditor
             TakeBones();
             OnSelected();
             Refresh();
+            RefreshKeys();
             RefreshScene();
         }
 
@@ -467,10 +470,12 @@ namespace YanK.PoseEditor
         {
             hasUnsavedChanges = _doc != null && _doc.Edited;
             if (!IsBuilt) return;
-            var clip = _adding ? null : Data?.clip;
+            bool follows = FollowsClip;
+            var clip = follows ? Actor.Target.Clip : _adding ? null : Data?.clip;
             if (_clipField.value != clip) _clipField.SetValueWithoutNotify(clip);
             int frames = PoseClip.Frames(clip);
-            _frameBox.Set(frames > 0 ? Data.frame : 0, Actor != null ? frames : 0);
+            if (follows) _frameBox.SetTime(Actor.Target.Frame, frames, Actor.Target.CanSetFrame);
+            else _frameBox.Set(frames > 0 ? Data.frame : 0, Actor != null ? frames : 0);
             RefreshNotice();
             RefreshCharacters();
             RefreshUnsaved();

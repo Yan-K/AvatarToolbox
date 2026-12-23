@@ -402,7 +402,8 @@ namespace YanK.PoseEditor
     {
         private readonly Label _label = new Label("0");
         private readonly TextField _edit = new TextField { isDelayed = true };
-        private int _frame, _count, _from;
+        /// <summary>The number may go up to <see cref="_most"/>; <see cref="_count"/> frames are what dragging goes by.</summary>
+        private int _frame, _count, _most, _from;
         private float _pressedAt;
         private bool _scrubbing;
 
@@ -421,7 +422,7 @@ namespace YanK.PoseEditor
             Type(false);
             _label.RegisterCallback<PointerDownEvent>(e =>
             {
-                if (e.button != 0 || _count == 0) return;
+                if (e.button != 0 || _most == 0) return;
                 _label.CapturePointer(e.pointerId);
                 _pressedAt = e.position.x;
                 _from = _frame;
@@ -458,13 +459,19 @@ namespace YanK.PoseEditor
         }
 
         /// <param name="count">The last frame; 0 = there is only one, nothing to choose.</param>
-        public void Set(int frame, int count)
+        public void Set(int frame, int count) => Set(frame, count, count);
+
+        /// <summary>The time of a window of Unity's, which also goes on behind the last frame. <paramref name="canSet"/>: false = it is only shown.</summary>
+        public void SetTime(int frame, int count, bool canSet) => Set(frame, count, canSet ? int.MaxValue : 0);
+
+        private void Set(int frame, int count, int most)
         {
             _frame = frame;
             _count = count;
+            _most = most;
             _label.text = frame.ToString(CultureInfo.InvariantCulture);
             tooltip = count > 0 ? "0 – " + count.ToString(CultureInfo.InvariantCulture) : null;
-            SetEnabled(count > 0);
+            SetEnabled(most > 0);
         }
 
         private VisualElement Arrow(string icon, int step)
@@ -485,9 +492,9 @@ namespace YanK.PoseEditor
 
         private void Pick(int frame)
         {
-            frame = Mathf.Clamp(frame, 0, _count);
+            frame = Mathf.Clamp(frame, 0, _most);
             if (frame == _frame) return;
-            Set(frame, _count);
+            Set(frame, _count, _most);
             Picked?.Invoke(frame);
         }
 

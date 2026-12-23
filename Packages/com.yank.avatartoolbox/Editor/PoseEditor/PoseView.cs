@@ -257,6 +257,11 @@ namespace YanK.PoseEditor
         /// <summary>The numbers beside the sliders of the muscles are angles, not parts of the muscle's range.</summary>
         public static bool Degrees { get => s_muscleNumbers.Value == 0; set => s_muscleNumbers.Value = value ? 0 : 1; }
 
+        private static readonly PoseToggle s_autoKey = new PoseToggle(G.Posing, "AutoKey", false, () => T("ypeAutoKey", "Auto Key"));
+
+        /// <summary>What is changed is keyed in the clip that the Animation window or the Timeline is at (<see cref="PoseStage.AutoKey"/>). Only the window's button switches it.</summary>
+        public static bool AutoKey { get => s_autoKey.Value; set => s_autoKey.Value = value; }
+
         // ── New clips ──
 
         private static readonly PoseChoice s_frameCount = new PoseChoice(G.Files, "FrameCount", 0, 2, () => T("ypeFrameCount", "Frame Count"), () => new[] { "1", "2" });

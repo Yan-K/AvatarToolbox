@@ -209,6 +209,7 @@ namespace YanK.PoseEditor
             // Also for an avatar that no camera has drawn yet.
             Preview.HoldAnimators();
             if (_actors.Count == 0 || !Preview.IsActive || IsDragging || ShowsStart) return;
+            TickKeys();
 
             _touched.Clear();
             foreach (var actor in _actors)
@@ -375,8 +376,11 @@ namespace YanK.PoseEditor
         internal void Record(string name)
         {
             End();
+            KeyDue();
             _carried = false;
             Undo.RegisterCompleteObjectUndo(Doc, name);
+            _step = name;
+            _stepGroup = Undo.GetCurrentGroup();
         }
 
         /// <summary>Whether this is still the edit that was started last: the same thing done to the same part, with the mouse down all the while.</summary>
@@ -393,6 +397,8 @@ namespace YanK.PoseEditor
         /// <summary>Starts an edit and its Undo step.</summary>
         internal void Start(PoseActor actor, string act, int part, string name)
         {
+            // The last edit first, for this one to begin on what is keyed.
+            KeyDue();
             foreach (var each in _actors) each.Remember();
             // A group of its own, for Cancel to take back nothing else.
             Undo.IncrementCurrentGroup();
@@ -424,6 +430,7 @@ namespace YanK.PoseEditor
         {
             if (_act == null) return;
             End();
+            _due.Clear();
             // Not only the current group: a key pressed starts another one. The last step has another name when something else
             // was changed since; that isn't ours to take back, so then the step stays, without effect.
             if (Undo.GetCurrentGroupName() == _name) Undo.RevertAllDownToGroup(_group);
@@ -439,6 +446,7 @@ namespace YanK.PoseEditor
                 else each.Prepare(-1, 0);
             Solve();
             actor.Edited(PoseActor.IsMix(_act));
+            Due();
             ShowTouched();
         }
 
@@ -517,15 +525,18 @@ namespace YanK.PoseEditor
         internal void ShowWithFollowers(PoseActor actor)
         {
             Touch(actor);
-            for (int i = 1; i < _touched.Count; i++) _touched[i].PrepareToFollow();
-            SolveHeads(1);
-            for (int i = 1; i < _touched.Count; i++) _touched[i].SolvePins();
-            for (int i = 1; i < _touched.Count; i++)
-            {
-                _touched[i].SolveEyes();
-                _touched[i].Data.edited = true;
-            }
+            SolveFollowers(1);
+            for (int i = 1; i < _touched.Count; i++) _touched[i].Data.edited = true;
             ShowTouched();
+        }
+
+        /// <summary>The characters touched from one on go along with those before.</summary>
+        private void SolveFollowers(int from)
+        {
+            for (int i = from; i < _touched.Count; i++) _touched[i].PrepareToFollow();
+            SolveHeads(from);
+            for (int i = from; i < _touched.Count; i++) _touched[i].SolvePins();
+            for (int i = from; i < _touched.Count; i++) _touched[i].SolveEyes();
         }
 
         private void ShowTouched()

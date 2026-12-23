@@ -38,6 +38,7 @@ namespace YanK.PoseEditor
             foreach (var actor in _touched) actor.Carry(from, to, turn);
             Solve();
             foreach (var actor in _touched) actor.Edited(false);
+            Due();
             ShowTouched();
         }
 
@@ -63,6 +64,7 @@ namespace YanK.PoseEditor
             Solve();
             one.Edited(false);
             two.Edited(false);
+            Due();
             ShowTouched();
             return true;
         }

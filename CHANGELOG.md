@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Pose Editor: New: follows the Animation window and the Timeline, and writes keys there with Auto Key and Key
+
 ## 2.0.1 - 2026-12-23
 - New: Skeleton Display, shows an avatar's bones in the Game view and the Scene view
 - Pose Editor: a setting shows the skeletons in the Game view

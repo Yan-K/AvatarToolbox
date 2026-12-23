@@ -113,6 +113,34 @@ namespace YanK.PoseEditor
             return keys.Write();
         }
 
+        /// <summary>It has curves for where the body is. Without any it plays wherever the avatar is.</summary>
+        public static bool PlacesBody(AnimationClip clip)
+        {
+            foreach (var binding in AnimationUtility.GetCurveBindings(clip))
+                if (binding.type == typeof(Animator) && string.IsNullOrEmpty(binding.path) && Array.IndexOf(Humanoid.RootProperties, binding.propertyName) >= 0) return true;
+            return false;
+        }
+
+        /// <summary>It is longer than what a pose is written as (<see cref="PoseFormat"/>), if only to hold one: writing a pose over it would make it shorter.</summary>
+        public static bool IsLong(AnimationClip clip) => clip != null && clip.length > 1.5f / Rate(clip);
+
+        /// <summary>
+        /// Whether a pose is the one read from its clip, but for what keying it left out. <paramref name="aside"/>: muscles that turn
+        /// by themselves while the eyes follow something don't tell.
+        /// </summary>
+        public static bool Agrees(PoseData pose, PoseData read, Predicate<int> aside)
+        {
+            for (int m = 0; m < Humanoid.MuscleCount; m++)
+                if (Mathf.Abs(pose.muscles[m] - read.muscles[m]) > kMuscleStep && !aside(m)) return false;
+            if ((pose.bodyPosition - read.bodyPosition).sqrMagnitude > kPlaceStep * kPlaceStep || Differ(Numbers(pose.bodyRotation), Numbers(read.bodyRotation))) return false;
+            foreach (var extra in read.extras)
+            {
+                int at = pose.IndexOf(extra.path);
+                if (at < 0 || Differ(Numbers(pose.extras[at].rotation), Numbers(extra.rotation))) return false;
+            }
+            return true;
+        }
+
         /// <summary>What was read of clips so far is read anew: after keys were written, or an Undo took them back.</summary>
         public static void Forget()
         {

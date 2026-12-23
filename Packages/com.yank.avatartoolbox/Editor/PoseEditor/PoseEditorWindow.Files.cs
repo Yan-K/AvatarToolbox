@@ -115,19 +115,17 @@ namespace YanK.PoseEditor
 
         // ── Loading ──
 
-        /// <summary>It says something about a humanoid's joints.</summary>
-        private static bool IsPose(AnimationClip clip)
-        {
-            if (clip.humanMotion) return true;
-            foreach (var binding in AnimationUtility.GetCurveBindings(clip))
-                if (binding.type == typeof(Animator) && Humanoid.FromProperty(binding.propertyName) >= 0) return true;
-            return false;
-        }
-
         private void LoadClip(AnimationClip clip)
         {
             Say(null);
-            if (clip != null && !IsPose(clip)) Say(string.Format(T("ypeNoPoseInClip", "\"{0}\" isn't a Humanoid animation"), clip.name));
+            if (clip != null && !PoseClip.HasPose(clip)) Say(string.Format(T("ypeNoPoseInClip", "\"{0}\" isn't a Humanoid animation"), clip.name));
+            else if (FollowsClip)
+            {
+                // The clip stays the one that the Animation window or the Timeline is at; the pose of the other goes on its frame, as an edit.
+                if (clip != null && PoseSource.Of(Actor, clip) is PoseSource source) Actor.Take(source, PoseMask.All, false, "Load Pose");
+                Refresh();
+                return;
+            }
             else if (Actor != null && clip != null)
             {
                 _leftTwice = default;
@@ -150,7 +148,8 @@ namespace YanK.PoseEditor
 
         private void LoadFrame(int frame)
         {
-            if (Actor != null) Actor.LoadFrame(frame);
+            if (FollowsClip) _stage.GoTo(Actor, frame);
+            else if (Actor != null) Actor.LoadFrame(frame);
         }
 
         // ── Saving ──
@@ -250,7 +249,9 @@ namespace YanK.PoseEditor
             foreach (var data in characters)
             {
                 if (data == null || !data.loaded) continue;
-                string path = PoseClip.CanOverwrite(data.clip) && !(send && data.apart) ? AssetDatabase.GetAssetPath(data.clip) : null;
+                // One that is being animated in the Animation window or the Timeline, so far with a single pose, isn't cut off to that.
+                bool kept = data.keyed && PoseClip.IsLong(data.clip);
+                string path = PoseClip.CanOverwrite(data.clip) && !kept && !(send && data.apart) ? AssetDatabase.GetAssetPath(data.clip) : null;
                 // Two that started from the same clip can't both have it.
                 if (path == null || over.Exists(o => o.path == path)) fresh.Add(data);
                 else over.Add((data.id, path));

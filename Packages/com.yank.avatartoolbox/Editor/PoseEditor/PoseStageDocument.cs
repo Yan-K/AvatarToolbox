@@ -40,6 +40,8 @@ namespace YanK.PoseEditor
         public bool own;
         /// <summary>The clip was saved with the distance to the first character in it: it is right where all avatars stand on one point, not where they stand here.</summary>
         public bool apart;
+        /// <summary>The clip is one that the Animation window or the Timeline had open for the avatar (<see cref="KeyTarget"/>): it is keyed, and stays as long as it is.</summary>
+        public bool keyed;
         public PoseData pose = new PoseData();
         /// <summary>The pose as it was loaded: what Reset goes back to.</summary>
         public PoseData start = new PoseData();
@@ -241,6 +243,7 @@ namespace YanK.PoseEditor
             if (last == null || last.number == data.writing) return;
             bool mine = last.source != 0 && last.source == data.source;
             data.writing = last.number;
+            data.keyed &= data.clip == last.clip;
             // One that was deleted leaves the character without a clip.
             data.clip = last.clip;
             data.frame = 0;
