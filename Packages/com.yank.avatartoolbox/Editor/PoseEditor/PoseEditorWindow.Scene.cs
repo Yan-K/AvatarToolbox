@@ -46,14 +46,14 @@ namespace YanK.PoseEditor
         internal static event Action SceneChanged;
 
         internal static readonly PoseSwitch EditSwitch = new PoseSwitch("power", () => T("ypeEdit", "Edit"), () => T("ypeEditTip", "Pose the avatar in the Scene view. Off, it stands as in the scene."),
-            () => Editing != null, () => Editing != null, on => Editing?.SetEditing(on));
+            () => Editing != null && Editing.HasScene, () => Editing != null, on => Editing?.SetEditing(on));
         internal static readonly PoseSwitch SymmetrySwitch = new PoseSwitch("symmetry", () => T("ypeSymmetry", "Symmetry"), () => T("ypeSymmetryTip", "The other arm or leg does the same"),
             () => PoseView.Symmetry, () => true, on => PoseView.Symmetry = on);
         internal static readonly PoseSwitch StartSwitch = new PoseSwitch("compare", () => T("ypeLoadedPose", "Loaded Pose"), () => T("ypeStartPoseTip", "Shows the poses as they were loaded. Nothing can be edited meanwhile."),
-            () => Editing != null && Editing.Comparing, () => Editing != null, on => Editing?.Compare(on));
+            () => Editing != null && Editing.Comparing, () => Editing != null && Editing.HasScene, on => Editing?.Compare(on));
         internal static readonly PoseSwitch OnlySwitch = new PoseSwitch("only", () => T("ypeOnlyCharacters", "Only the Characters"),
             () => Editing != null && Editing._isolation.IsTaken ? T("ypeIsolatedTip", "The Scene view is isolated already") : T("ypeOnlyCharactersTip", "Hides everything else in the Scene view until Edit is off"),
-            () => Editing != null && Editing._isolation.IsOn, () => Editing != null && !Editing._isolation.IsTaken, on => Editing?.SetOnlyCharacters(on));
+            () => Editing != null && Editing._isolation.IsOn, () => Editing != null && Editing.HasScene && !Editing._isolation.IsTaken, on => Editing?.SetOnlyCharacters(on));
 
         [NonSerialized] private readonly PoseIsolation _isolation = new PoseIsolation();
         [NonSerialized] private (bool on, bool taken) _shownIsolation;
@@ -73,6 +73,32 @@ namespace YanK.PoseEditor
 
         // ── With the stage ──
 
+        /// <summary>Edit is on, for the user: the stage is there, and no other tool has the Scene view.</summary>
+        private bool HasScene => _stage != null && !SceneTurn.PoseEditor.Yields;
+
+        /// <summary>This window's stage was in the Scene view.</summary>
+        [NonSerialized] private bool _hadTurn;
+
+        /// <summary>
+        /// Another tool took the Scene view, or it is back. Edit shows off meanwhile, but isn't: the poses, what is selected and the avatars' preview stay.
+        /// </summary>
+        private void OnTurn()
+        {
+            if (HasScene) ShowOnlyCharacters();
+            else
+            {
+                HideTool(false);
+                _isolation.Stop();
+                _shownIsolation = default;
+            }
+            RefreshState();
+        }
+
+        private void ShowOnlyCharacters()
+        {
+            if (SessionState.GetBool(kOnlyKey, false)) SetOnlyCharacters(true);
+        }
+
         /// <summary>The stage is up and shows its poses.</summary>
         private void BeginScene()
         {
@@ -82,7 +108,11 @@ namespace YanK.PoseEditor
             EditorApplication.focusChanged += OnEditorFocus;
             EditorApplication.quitting += _isolation.Stop;
             // Not for a stage that is only borrowed to save with.
-            if (_editing && SessionState.GetBool(kOnlyKey, false)) SetOnlyCharacters(true);
+            if (!_editing) return;
+            _hadTurn = true;
+            SceneTurn.PoseEditor.Join();
+            SceneTurn.PoseEditor.Changed += OnTurn;
+            if (HasScene) ShowOnlyCharacters();
         }
 
         /// <summary>Before the stage goes, for whatever reason: Edit off, the window closed, scripts reloading, play mode.</summary>
@@ -90,6 +120,7 @@ namespace YanK.PoseEditor
         {
             EditorApplication.focusChanged -= OnEditorFocus;
             EditorApplication.quitting -= _isolation.Stop;
+            SceneTurn.PoseEditor.Changed -= OnTurn;
             _isolation.Stop();
             _shownIsolation = default;
             _heldIn = null;
@@ -101,6 +132,8 @@ namespace YanK.PoseEditor
         /// <summary>Once per editor update while Edit is on.</summary>
         private void TickScene()
         {
+            // Also while no Scene view is open: the window shows it.
+            SceneTurn.PoseEditor.Look();
             if (Comparing && (!InternalEditorUtility.isApplicationActive || _heldIn != null && focusedWindow != _heldIn)) Compare(false);
             var isolation = (_isolation.IsOn, _isolation.IsTaken);
             if (isolation == _shownIsolation) return;
@@ -233,7 +266,7 @@ namespace YanK.PoseEditor
                 if (window._heldIn != null) window.Compare(false);
             }
             // Not in the middle of dragging a slider or a picture.
-            else if (window.rootVisualElement.panel?.GetCapturingElement(PointerId.mousePointerId) == null) window.Compare(true, focusedWindow != null ? focusedWindow : window);
+            else if (window.HasScene && window.rootVisualElement.panel?.GetCapturingElement(PointerId.mousePointerId) == null) window.Compare(true, focusedWindow != null ? focusedWindow : window);
         }
 
         // B (before) is free in the Scene view of 2022.3 to 6000.7. Each works in its own window only, so it takes the key from no one else.
@@ -243,7 +276,7 @@ namespace YanK.PoseEditor
         /// <summary>A command that changes a pose: none while the starting poses show.</summary>
         private static void Change(Action<PoseEditorWindow> act) => Do(window =>
         {
-            if (!window.Comparing) act(window);
+            if (window.HasScene && !window.Comparing) act(window);
         });
 
         // ── The menu of the toolbar ──

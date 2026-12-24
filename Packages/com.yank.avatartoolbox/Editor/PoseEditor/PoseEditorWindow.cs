@@ -140,6 +140,8 @@ namespace YanK.PoseEditor
             var over = PoseKeeper.Maximized(this);
             if (over == _maximized) over = null;
             if (over != null) _autosave?.Keep();
+            // Unity destroys the second window at once that it builds when this one stops being maximized: that one had no stage.
+            if (over == null && _hadTurn) SceneTurn.PoseEditor.Leave();
             // Whether the user has closed it shows with the next update.
             PoseKeeper.Keep(_doc, over);
         }
@@ -277,7 +279,7 @@ namespace YanK.PoseEditor
             _stage.Dispose();
             _stage = null;
             _handles = null;
-            Tools.hidden = false;
+            HideTool(false);
             EditorApplication.QueuePlayerLoopUpdate();
             SceneView.RepaintAll();
         }
@@ -295,6 +297,7 @@ namespace YanK.PoseEditor
         {
             _editing = false;
             EndStage();
+            SceneTurn.PoseEditor.Leave();
             RefreshState();
             if (why != null) Say(why);
         }
@@ -309,9 +312,12 @@ namespace YanK.PoseEditor
                 _stage?.KeyDue();
                 StopEditing();
             }
+            // Another tool had the Scene view: everything is as it was.
+            else if (_stage != null) SceneTurn.PoseEditor.Take();
             else
             {
                 StartStage();
+                if (_stage != null) SceneTurn.PoseEditor.Take();
                 // Never without a word.
                 if (_stage == null && _problem == null) Say(Playing ? T("ypeNotInPlayMode", "Not in Play Mode") : NoAvatar);
             }
@@ -370,16 +376,32 @@ namespace YanK.PoseEditor
         private void OnScene(SceneView view)
         {
             if (_stage == null || !_stage.IsValid || !_stage.Preview.IsActive) return;
-            // Unity's own gizmo would move an avatar or a bone for real.
-            Tools.hidden = _stage.Primary != PoseStage.Nothing || _stage.Owner(UnityEditor.Selection.activeTransform) != null;
-            if (Comparing)
+            var type = Event.current.type;
+            if (type == EventType.Layout) SceneTurn.PoseEditor.Look();
+            // What is held is finished first: else the mouse would never be let go.
+            if (SceneTurn.PoseEditor.Yields && !_handles.IsHeld)
             {
-                OnCompareScene();
+                if (type == EventType.Repaint) SceneTurn.PoseEditor.Watch();
                 return;
             }
-            SceneCommands(Event.current);
-            _handles.OnSceneGUI(view);
+            // Unity's own gizmo would move an avatar or a bone for real.
+            HideTool(_stage.Primary != PoseStage.Nothing || _stage.Owner(UnityEditor.Selection.activeTransform) != null);
+            if (Comparing) OnCompareScene();
+            else
+            {
+                SceneCommands(Event.current);
+                _handles.OnSceneGUI(view);
+            }
+            if (type == EventType.Repaint) SceneTurn.PoseEditor.Drew();
         }
+
+        /// <summary>Only what was hidden here is shown again: another tool may have hidden it meanwhile.</summary>
+        private void HideTool(bool on)
+        {
+            if (on || _toolHidden) Tools.hidden = on;
+            _toolHidden = on;
+        }
+        [NonSerialized] private bool _toolHidden;
 
         /// <summary>A bone picked in the Hierarchy is picked here too; with no avatar yet, so is an avatar.</summary>
         private void OnSelection()
@@ -390,6 +412,8 @@ namespace YanK.PoseEditor
                 if (Avatar == null && !_emptied && (Data == null || !Playing) && FromSelection() is Animator animator) SetAvatar(animator);
                 return;
             }
+            // What is selected here is to be there when the Scene view is back.
+            if (SceneTurn.PoseEditor.Yields) return;
             var active = UnityEditor.Selection.activeTransform;
             var owner = _stage.Owner(active);
             if (active == null || owner != null && active == owner.Rig.Animator.transform) return;

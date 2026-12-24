@@ -217,7 +217,7 @@ namespace YanK.PoseEditor
 
         private VisualElement BuildModes()
         {
-            _editButton = MakeButton("power", T("ypeEdit", "Edit"), () => SetEditing(_stage == null), T("ypeEditTip", "Pose the avatar in the Scene view. Off, it stands as in the scene."));
+            _editButton = MakeButton("power", T("ypeEdit", "Edit"), () => SetEditing(!HasScene), T("ypeEditTip", "Pose the avatar in the Scene view. Off, it stands as in the scene."));
             _toolButtons = new[]
             {
                 MakeButton(null, T("ypeIk", "IK"), () => Use(Tool.Move), T("ypeIkTip", "Drag joints: hands, feet, elbows, knees, hips, chest, head, fingertips (W)")),
@@ -441,7 +441,7 @@ namespace YanK.PoseEditor
         {
             if (!IsBuilt) return;
             if (IsEmpty) _adding = false;
-            bool on = Actor != null, empty = ShowsEmpty;
+            bool on = Actor != null && HasScene, empty = ShowsEmpty;
             SetOn(_editButton, on);
             _editButton.SetEnabled(Avatar != null && !Playing);
             SetOn(_symmetryButton, PoseView.Symmetry);

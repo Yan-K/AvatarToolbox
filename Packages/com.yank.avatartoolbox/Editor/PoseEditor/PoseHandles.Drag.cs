@@ -46,6 +46,9 @@ namespace YanK.PoseEditor
         /// <summary>The mouse holds a handle and has moved it.</summary>
         public bool IsDragging => _held.Grip != Grip.None && _held.Moving;
 
+        /// <summary>The mouse holds a handle, or draws a box.</summary>
+        public bool IsHeld => _held.Grip != Grip.None;
+
         /// <summary>Lets go of what can't be held any more: another control has the mouse, or the button came up where Unity didn't see it.</summary>
         private void Watch(Event e)
         {

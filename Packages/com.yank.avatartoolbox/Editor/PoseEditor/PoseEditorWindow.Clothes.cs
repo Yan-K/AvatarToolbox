@@ -15,7 +15,7 @@ namespace YanK.PoseEditor
 
         private static void HoldClothes(ShortcutStage stage)
         {
-            if (Editing?._handles is PoseHandles handles) handles.PicksClothes = stage == ShortcutStage.Begin && !Editing.Comparing;
+            if (Editing?._handles is PoseHandles handles) handles.PicksClothes = stage == ShortcutStage.Begin && Editing.HasScene && !Editing.Comparing;
         }
 
         // O (only) is free in the Scene view of 2022.3 to 6000.7.

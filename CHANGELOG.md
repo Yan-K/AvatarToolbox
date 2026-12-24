@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Pose Editor: hides its handles while another tool (Motion Master) has the Scene view, pressing Edit brings them back
+
 ## 2.1.0 - 2026-12-24
 - Pose Editor: follows the Animation window and Timeline, writes keys there with Auto Key and Key
 - Smart Package: exports from the Packages folder, imports over an installed package

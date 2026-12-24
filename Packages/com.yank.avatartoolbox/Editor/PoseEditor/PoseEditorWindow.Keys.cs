@@ -65,8 +65,8 @@ namespace YanK.PoseEditor
             if (!IsBuilt) return;
             SetOn(_autoKey, PoseView.AutoKey);
             var target = _adding ? null : Actor?.Target;
-            bool can = target != null && _stage.CanKey(Actor);
-            string why = can ? null : Actor == null ? T("ypeKeyEditOff", "Turn on Edit to add keys.") : target?.Refusal ?? T("ypeKeyNoClip", "Open this character's clip in the Animation window or Timeline.");
+            bool can = target != null && HasScene && _stage.CanKey(Actor);
+            string why = can ? null : Actor == null || !HasScene ? T("ypeKeyEditOff", "Turn on Edit to add keys.") : target?.Refusal ?? T("ypeKeyNoClip", "Open this character's clip in the Animation window or Timeline.");
             foreach (var button in new[] { _autoKey, _key })
             {
                 button.SetEnabled(can);

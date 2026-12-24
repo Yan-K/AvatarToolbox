@@ -181,7 +181,7 @@ namespace YanK.PoseEditor
         internal void DropResetMenu(VisualElement under) => Drop(ResetMenu(), under);
 
         /// <summary>There is a pose to reset, and it shows.</summary>
-        internal bool CanReset => Actor != null && !Comparing;
+        internal bool CanReset => Actor != null && HasScene && !Comparing;
 
         /// <summary>What is selected goes to the other side from this one (0 left, 1 right), with IK all that moves with it; everything when nothing is.</summary>
         private void CopySide(int from)
@@ -266,7 +266,7 @@ namespace YanK.PoseEditor
 
         private void RegisterCommands(VisualElement root)
         {
-            bool Ours(string command, IEventHandler target) => _stage != null && !_adding && !IsText(target) && (command == "Copy" || command == "Paste" && PoseClipboard.HasPose);
+            bool Ours(string command, IEventHandler target) => HasScene && !_adding && !IsText(target) && (command == "Copy" || command == "Paste" && PoseClipboard.HasPose);
             root.RegisterCallback<ValidateCommandEvent>(e =>
             {
                 if (Ours(e.commandName, e.target)) e.StopPropagation();
@@ -285,7 +285,7 @@ namespace YanK.PoseEditor
                 else if (_sendPanel != null) HideSendPanel();
                 else if (_adding) SetAdding(false);
                 else if (Comparing) Compare(false);
-                else if (_stage != null && _stage.Primary != PoseStage.Nothing) _stage.ClearSelection();
+                else if (HasScene && _stage.Primary != PoseStage.Nothing) _stage.ClearSelection();
                 else return;
                 e.StopPropagation();
             });
@@ -318,7 +318,7 @@ namespace YanK.PoseEditor
         private static bool IsEmptyOf(PoseEditorWindow window) => window.IsEmpty;
 
         // Without keys of their own: every key belongs to someone already, and Unity's Shortcuts window is where to choose one.
-        [Shortcut("Pose Editor/Edit On or Off")] private static void EditKey() => Do(w => w.SetEditing(w._stage == null));
+        [Shortcut("Pose Editor/Edit On or Off")] private static void EditKey() => Do(w => w.SetEditing(!w.HasScene));
         [Shortcut("Pose Editor/Symmetry")] private static void SymmetryKey() => PoseView.Symmetry = !PoseView.Symmetry;
         [Shortcut("Pose Editor/Pin Selected")] private static void PinKey() => Change(w => w.TogglePin(w.SelectedLimb));
         [Shortcut("Pose Editor/Reset Selected")] private static void ResetKey() => Change(w => w.Actor?.Reset(w._stage.SelectedParts));
