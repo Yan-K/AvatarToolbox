@@ -8,6 +8,7 @@
 - Fixed: Material Converter changed an emission's Global Illumination from None to Baked in Graphlit
 - Fixed: Material Converter made textures of at most 4096 with Max Size at 8192
 - Fixed: Material Converter lit the switched-off emission of VRChat Standard Lite and Mochie Glass
+- Fixed: Material Converter read every number and color as 0 when the source shader needs a pipeline that is not installed, such as MToon's URP shader without URP
 
 ## 2.1.0 - 2026-12-24
 - Pose Editor: follows the Animation window and Timeline, writes keys there with Auto Key and Key

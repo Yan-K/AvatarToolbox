@@ -214,10 +214,19 @@ namespace YanK.MaterialConverter
     internal sealed class LiveMaterialAccess : MaterialAccess
     {
         readonly bool _writable;
+        /// <summary>No SubShader of a source's shader can be used in this project: one for another pipeline that requires its package, as MToon's URP shader does. Unity keeps no values for its materials then, and gives 0 for every number.
+        /// What is saved is still right, and the shader still knows the default of what is not.</summary>
+        readonly bool _onlySaved;
         SavedMaterial _state;
         SavedMaterialAccess _saved;
 
-        internal LiveMaterialAccess(Material material, bool writable) : base(material) { _writable = writable; if (!writable) _state = new SavedMaterial(material); }
+        internal LiveMaterialAccess(Material material, bool writable) : base(material)
+        {
+            _writable = writable;
+            if (writable) return;
+            _state = new SavedMaterial(material);
+            _onlySaved = !material.shader.isSupported;
+        }
 
         // ── A source is read from a copy ──
         // The first property anyone asks a loaded material for makes Unity validate it: what its inspector does not allow is changed, and the material is then one with unsaved changes. Only looking at somebody's materials must not do that.
@@ -292,7 +301,13 @@ namespace YanK.MaterialConverter
         protected override bool TryNumber(string property, out float value)
         {
             value = 0f;
-            switch (TypeOf(property))
+            var type = TypeOf(property);
+            if (_onlySaved && (type == ShaderPropertyType.Int || type == ShaderPropertyType.Float || type == ShaderPropertyType.Range))
+            {
+                if (!State.numbers.TryGetValue(property, out value)) value = type == ShaderPropertyType.Int ? LiveShader.GetPropertyDefaultIntValue(Index(property)) : LiveShader.GetPropertyDefaultFloatValue(Index(property));
+                return true;
+            }
+            switch (type)
             {
                 case ShaderPropertyType.Int: value = Values.GetInteger(property); return true;
                 case ShaderPropertyType.Float:
@@ -305,6 +320,7 @@ namespace YanK.MaterialConverter
         {
             var type = TypeOf(property);
             bool ok = type == ShaderPropertyType.Color || type == ShaderPropertyType.Vector;
+            if (ok && _onlySaved) { if (!State.vectors.TryGetValue(property, out value)) value = LiveShader.GetPropertyDefaultVectorValue(Index(property)); return true; }
             value = ok ? Values.GetVector(property) : default;
             if (ok && State.vectors.TryGetValue(property, out var saved)) for (int i = 0; i < 4; i++) value[i] = Exact(value[i], saved[i]);
             return ok;
@@ -318,6 +334,7 @@ namespace YanK.MaterialConverter
         protected override bool TryTexture(string property, out Texture texture, out Vector2 tiling, out Vector2 offset)
         {
             bool ok = TypeOf(property) == ShaderPropertyType.Texture;
+            if (ok && _onlySaved) { (texture, tiling, offset) = State.textures.TryGetValue(property, out var found) ? found : (null, Vector2.one, Vector2.zero); return true; }
             texture = ok ? Values.GetTexture(property) : null;
             tiling = ok ? Values.GetTextureScale(property) : Vector2.one;
             offset = ok ? Values.GetTextureOffset(property) : Vector2.zero;
