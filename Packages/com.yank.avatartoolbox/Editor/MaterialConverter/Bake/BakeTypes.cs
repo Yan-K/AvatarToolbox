@@ -54,7 +54,7 @@ namespace YanK.MaterialConverter.Bake
 
     internal sealed class BakeJob
     {
-        public OutKind Kind; public string Name; public int MaxSize = 4096, FixedWidth, FixedHeight;
+        public OutKind Kind; public string Name; public int MaxSize = 8192, FixedWidth, FixedHeight;   // MaxSize: the largest the settings offer; the conversion lowers it to the one chosen there
         public readonly List<Step> Steps = new List<Step>(); public Matrix4x4 OutUv = Matrix4x4.identity;
         public TextureWrapMode WrapU, WrapV; public bool SplitHdr;
         public bool RampSrgb;                                      // with Kind = Ramp, whether the texture has sRGB on (the convention of each target, q12 §8.1)

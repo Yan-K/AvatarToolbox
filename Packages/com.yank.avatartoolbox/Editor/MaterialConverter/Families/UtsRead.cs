@@ -133,6 +133,7 @@ namespace YanK.MaterialConverter
             sf.zWrite = _shape.kind == UtsKind.Files || (transparent ? s.GetInt("_ZWriteMode", 0) : s.GetInt("_ZWriteMode", 1)) != 0;
             sf.depthPrepass = transparent && (_shape.kind == UtsKind.Files || s.PassEnabled("SRPDefaultUnlit"));
             sf.castShadow = s.PassEnabled("ShadowCaster");
+            Blending.Coverage(sf, s, known: false);
 
             var st = new StencilBlock { reference = s.GetInt("_StencilNo", 1) };
             if (_shape.ownStencil) { st.compare = (CompareFunction)s.GetInt("_StencilComp", 8); st.pass = (StencilOp)s.GetInt("_StencilOpPass", 0); st.fail = (StencilOp)s.GetInt("_StencilOpFail", 0); }
@@ -363,7 +364,7 @@ namespace YanK.MaterialConverter
 
         // ── Emission and outline ──
 
-        void Emission()
+        void Emission(bool dark = false)
         {
             var color = s.GetColor("_Emissive_Color", ColorValue.Black, out _);
             float speed = _shape.animated ? s.GetFloat("_Base_Speed", 0f) : 0f;
@@ -376,9 +377,13 @@ namespace YanK.MaterialConverter
                 if (speed != 0f && On("_Is_ViewCoord_Scroll")) { more = "_Is_ViewCoord_Scroll"; speed = 0f; }
                 if (speed != 0f && On("_Is_PingPong_Base")) { more = "_Is_PingPong_Base"; speed = 0f; }
             }
-            if (color.IsBlack && more == null) return;
             if (more != null) Own("emissionUts", more);
-            if (color.IsBlack) return;
+            if (color.IsBlack && !dark)
+            {
+                // There is no switch, and black is also what a new material has.
+                DarkReader.Read(s, m, _result.report, false, x => DarkReader.IsSetUp(x, s, "_Emissive_Color", ColorValue.Black), () => Emission(true));
+                return;
+            }
 
             var e = new EmissionBlock { color = color, map = Tex("_Emissive_Tex", TexRole.Color), fadeWithAlpha = true };
             Note(F.Emission, nameof(EmissionBlock.color), "_Emissive_Color", 0);

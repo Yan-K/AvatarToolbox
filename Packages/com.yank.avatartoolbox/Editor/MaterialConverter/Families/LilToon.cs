@@ -275,6 +275,9 @@ namespace YanK.MaterialConverter
             End(result, false, brand, shape);
         }
 
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant) =>
+            new LilWriter(new MaterialModel { mainUv = LilUv.Of(target, "_MainTex") }, target, LilShape.Of(variant), new WriteOptions { allowBake = false }, new WriteResult()).Dark(dark);
+
         // Borrowed by Multi; lilToon removes them from every other material, where they do nothing.
         static readonly string[] s_multiKeywords =
         {

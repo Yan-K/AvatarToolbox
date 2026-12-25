@@ -56,6 +56,9 @@ namespace YanK.MaterialConverter
         public override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result) =>
             new VRChatToonStandardWriter(model, target, options, result).Write();
 
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant) =>
+            new VRChatToonStandardWriter(new MaterialModel { mainUv = LilUv.Of(target, "_MainTex") }, target, new WriteOptions(), new WriteResult()).Dark(dark);
+
         /// <summary>From the version without outline to the one with it, the outline stays off as it was.</summary>
         public override bool WriteNative(NativeBag native, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)
         {
@@ -152,6 +155,9 @@ namespace YanK.MaterialConverter
             var w = new VRChatMobileWriter(model, target, options, result);
             if (IsLite(variant, target)) w.StandardLite(); else w.ToonLit();
         }
+
+        /// <summary>Toon Lit has no emission.</summary>
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant) => IsLite(variant, target) && UnityFamily.DarkEmission(dark, target, "_MainTex", false);
 
         /// <summary>Standard Lite's inspector switches emission off on the first look unless the flags say it is on (MaterialEditor.FixupEmissiveFlag).</summary>
         public override bool WriteNative(NativeBag native, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)

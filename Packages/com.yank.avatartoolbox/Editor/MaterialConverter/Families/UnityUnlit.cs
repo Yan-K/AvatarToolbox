@@ -83,6 +83,7 @@ namespace YanK.MaterialConverter
         {
             ReadBlend(r.model.surface, mode, src, dst, src, dst);
             r.model.surface.zWrite = mode == SurfaceMode.Opaque || mode == SurfaceMode.Cutout;
+            Blending.Coverage(r.model.surface, r.source, known: false);
             r.Queue(QueueOffset(r.source, mode));
         }
 
@@ -161,6 +162,9 @@ namespace YanK.MaterialConverter
             else if (variant == UniUnlit) WriteUniUnlit(w, plan, result);
             else WriteBuiltIn(w, plan, variant, result);
         }
+
+        /// <summary>Only HDRP Unlit has a slot for it.</summary>
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant) => variant == Hdrp && UnityWriter.DarkHdrp(dark, target, false);
 
         static void LoseVertexColor(UnityWriter w) => w.LostIf(w.model.baseColor.vertexColor > 0f || w.model.baseColor.vertexAlpha > 0f, BaseVertexColor);
 

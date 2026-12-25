@@ -851,6 +851,14 @@ namespace YanK.MaterialConverter
             if (keeps) Motion(map.transform, at, false);
         }
 
+        /// <summary>One that gives no light now. There is no switch, so it is off by its color. False = it has a mask, or its texture can't go there as it is; then nothing is written.</summary>
+        public bool DarkEmission(EmissionBlock e)
+        {
+            if (!t.Has("_Emissive_Color") || DarkReader.IsMasked(e) || !DarkReader.SameAlpha(e, true) || Live(e.map) != null && !Put(e.map, "_Emissive_Tex")) return false;
+            t.SetColor("_Emissive_Color", ColorValue.Black, 1f);
+            return true;
+        }
+
         /// <summary>Before the ST the UV moves by speed × (U, V), backwards in Double Shade With Feather, and turns by half a turn × speed × rotation.</summary>
         void Motion(UvTransform u, int at, bool maskMoves)
         {

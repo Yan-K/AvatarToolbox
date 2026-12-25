@@ -212,6 +212,20 @@ namespace YanK.MaterialConverter
             }
         }
 
+        /// <summary>The texture and the mask of an emission that gives no light now, or neither when one of them can't go there as it is. The rest is WriteDarkEmission's.</summary>
+        public void DarkTextures(EmissionBlock e)
+        {
+            var map = Live(e.map); bool exact = true;
+            var own = map == null ? null : Own(map, out exact, out _);
+            if (map != null && (!exact || map.slice >= 0 || map.uv == UvSource.Other) || !DarkReader.SameAlpha(e, true)) return;
+            if (DarkReader.IsMasked(e))
+            {
+                float left = Mask(new At("_EmissionMask", F.EmissionMask, nameof(EmissionBlock.mask), 0), e.mask, "_EmissionMaskChannel", "_EmissionMaskInvert");
+                if (Mathf.Abs(left - 1f) > 1e-4f || _result.report.Any(r => r.grade != Grade.Exact)) { t.SetTexture("_EmissionMask", null); return; }
+            }
+            if (map != null) Put(new At("_EmissionMap", F.Emission, nameof(EmissionBlock.map), 0), map, own);
+        }
+
         /// <summary>More than four: the last ones become one texture.</summary>
         void Together(List<(EmissionBlock e, int index)> list)
         {

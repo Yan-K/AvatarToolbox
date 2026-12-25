@@ -67,6 +67,9 @@ namespace YanK.MaterialConverter
             new UtsWriter(model, target, kind == UtsKind.Files ? FileOf(target, variant) : UtsShape.For(model, kind), options, result).Write();
         }
 
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant) =>
+            new UtsWriter(new MaterialModel { mainUv = LilUv.Of(target, "_MainTex") }, target, new UtsShape { kind = KindOf(Variant(variant)?.compatKey) }, new WriteOptions { allowBake = false }, new WriteResult()).DarkEmission(dark);
+
         /// <summary>The names are the same in all of them, so nothing is lost: angel ring, animated emission, all masks. Then the render state is set the way the target has it, as their own converter does (q13 §6).</summary>
         public override bool WriteNative(NativeBag native, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)
         {

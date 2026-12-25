@@ -195,6 +195,7 @@ namespace YanK.MaterialConverter
         public List<RimBlock> rims = new List<RimBlock>();               // rim light; RimShade = a rim whose blend is Multiply
         public BacklightBlock backlight;                          // backlight; null = off
         public List<EmissionBlock> emissions = new List<EmissionBlock>(); // emission, in order
+        public EmissionBlock darkEmission;                        // an emission that gives no light now: black, strength 0, or switched off; an animation or a script lights it. Only when emissions is empty; null = none
         public OutlineBlock outline;                              // outline; null = no outline (the writer always has to switch it off itself)
         public GlitterBlock glitter;                              // glitter; null = off
         public DissolveBlock dissolve;                            // dissolve; null = off
@@ -246,6 +247,7 @@ namespace YanK.MaterialConverter
         public float? cutoff;                                      // clip(alpha − cutoff); 0–1; null = no clipping. Transparent can have a value too
         public float? shadowCutoff;                                // threshold of the shadow and depth passes; null = same as cutoff
         public bool alphaToMask;                                   // Alpha to Coverage; default false
+        public bool alphaToMaskUnset;                              // the source shader has no setting for Alpha to Coverage
         public bool dither;                                        // dithering instead of clipping or transparency; default false
         public CullMode cull = CullMode.Back;                      // Off = double-sided
         public bool flipBackNormal = true;                         // flips the normal on back faces. false for URP's built-in shaders
@@ -652,6 +654,7 @@ namespace YanK.MaterialConverter
         public TexInput colorOverTime;                             // horizontal 1D texture, U = time × colorOverTimeSpeed; null = the color does not change
         public float colorOverTimeSpeed;                           // rounds per second
         public MaterialGlobalIlluminationFlags gi = MaterialGlobalIlluminationFlags.EmissiveIsBlack;  // whether it affects baked lighting
+        public bool off;                                           // only in darkEmission: the source's own switch is off. false = on, but black
     }
 
     /// <summary>Sine: lerp(min, max, sin(2π·(t·frequency + phase))·.5 + .5). Square: max when the sin is above 0, otherwise min.</summary>

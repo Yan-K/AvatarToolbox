@@ -28,7 +28,7 @@ namespace YanK.MaterialConverter
             Blending.Mark(surface, true);
             if (clips) r.Cutoff();
             if (transparent) r.Note(FieldOf(surface.mode), nameof(SurfaceBlock.mode), "_Surface");
-            surface.alphaToMask = s.GetFloat("_AlphaToMask", 0f) != 0f;
+            Blending.Coverage(surface, s);
             surface.zWrite = s.GetFloat("_ZWrite", 1f) != 0f;
             surface.cull = (CullMode)s.GetInt("_Cull", 2);
             if (surface.cull != CullMode.Back) r.Note(SurfaceCull, nameof(SurfaceBlock.cull), "_Cull");
@@ -164,7 +164,7 @@ namespace YanK.MaterialConverter
             if (detected.variant == SimpleLit) { if (m.normal != null) m.normal.first.scale = 1f; } else r.Detail(true);
             if (m.normal != null) m.normal.srpScale = true;
             bool fades = UrpSurface.Read(r, true);
-            if (source.Keyword("_EMISSION")) r.Emission(fades);
+            r.Emission(fades, source.Keyword("_EMISSION"));
             m.lighting.receiveShadow = r.Number("_ReceiveShadows", 1f, LightingReceiveShadow, nameof(LightingBlock.receiveShadow)) != 0f ? 1f : 0f;
 
             r.ExpectKeyword("_ALPHATEST_ON", m.surface.cutoff != null, "_AlphaClip");
@@ -259,6 +259,8 @@ namespace YanK.MaterialConverter
                 UrpSurface.Insist(model, t.Material);
             };
         }
+
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant) => DarkEmission(dark, target, "_BaseMap", true);
 
         static void SetKeywords(IMaterialAccess t, string variant, bool solid, bool emission)
         {

@@ -60,7 +60,7 @@ namespace YanK.MaterialConverter
             Blending.Mark(sf, lit && transparent && blend == 3);
             if (clips) sf.cutoff = Mathf.Clamp01(Number("_Cutoff", 0.5f, F.SurfaceCutout, nameof(SurfaceBlock.cutoff)));
             if (sf.mode != SurfaceMode.Opaque) Note(sf.mode == SurfaceMode.Cutout ? F.SurfaceCutout : F.SurfaceTransparent, nameof(SurfaceBlock.mode), "_Surface");
-            sf.alphaToMask = On("_AlphaToMask");
+            Blending.Coverage(sf, s);
             sf.zWrite = s.GetFloat("_ZWrite", 1f) != 0f;
             sf.zTest = (CompareFunction)s.GetInt("_ZTest", (int)CompareFunction.LessEqual);
             sf.cull = (CullMode)s.GetInt("_Cull", (int)CullMode.Back);
@@ -234,10 +234,13 @@ namespace YanK.MaterialConverter
         {
             bool on = On("_Toggle_EMISSION");
             if (s.Has("_Toggle_EMISSION") && s.Has("_EmissionMap") && mainUv && s.Keyword("_EMISSION") != on) Warn("keywordMismatch", "_Toggle_EMISSION", "_EMISSION");
-            if (!on) return;
             var color = s.GetColor("_EmissionColor", ColorValue.White, out _);
-            if (color.IsBlack) return;
             var map = mainUv ? Main("_EmissionMap", TexRole.Color) : s.GetTexture("_EmissionMap", TexRole.Color, UvBase.Raw);
+            if (!on || color.IsBlack)
+            {
+                if (s.Has("_Toggle_EMISSION") && s.Has("_EmissionColor")) DarkEmission("_EmissionColor", color, map, !on, tint);
+                return;
+            }
             var e = new EmissionBlock { color = color, map = map, fadeWithAlpha = !_premultiplies, gi = s.GlobalIllumination };
             if (tint != null) e.albedoTint = Mathf.Clamp01(s.GetFloat(tint, 0f));
             int i = m.emissions.Count;
@@ -246,6 +249,18 @@ namespace YanK.MaterialConverter
             if (e.albedoTint > 0f) Note(F.Emission, nameof(EmissionBlock.albedoTint), tint, i);
             if (On("_Toggle_AUDIOLINK_EMISSION")) Feature("audioLink", "_Toggle_AUDIOLINK_EMISSION");
             m.emissions.Add(e);
+        }
+
+        /// <summary>An emission that gives no light now, for what lights it later. One that is switched off only counts when someone has given it a texture or a color.</summary>
+        void DarkEmission(string property, ColorValue color, TexInput map, bool off, string tint = null)
+        {
+            // Nothing of it is seen, so a file that is gone is not worth a warning.
+            if (!Live(map)) { if (map != null) (s as MaterialAccess)?.MissingTextures.Remove(map.sourceProperty); map = null; }
+            // Without the shader nothing says what the default is; in Graphlit's own graphs it is white.
+            if (off && map == null && (color.IsBlack || (s.ShaderName == null ? color.Equals(ColorValue.White) : s.IsDefault(property)))) return;
+            m.darkEmission = new EmissionBlock { color = color, map = map, albedoTint = tint == null ? 0f : Mathf.Clamp01(s.GetFloat(tint, 0f)), fadeWithAlpha = !_premultiplies, gi = s.GlobalIllumination, off = off };
+            Note(F.Emission, nameof(EmissionBlock.color), property, 0);
+            if (map != null) Note(F.Emission, nameof(EmissionBlock.map), map.sourceProperty, 0);
         }
 
         void Extras()
@@ -586,17 +601,29 @@ namespace YanK.MaterialConverter
             if (v != null)
             {
                 var color = ColorOf(v, out _);
-                if (color.IsBlack) return;
                 var map = v.texture == null ? null : Texture(v.texture, TexRole.Color, v.uv);
-                m.emissions.Add(new EmissionBlock { color = color, map = map, fadeWithAlpha = !_premultiplies, gi = s.GlobalIllumination });
-                Note(F.Emission, nameof(EmissionBlock.color), v.factors.Select(f => f.property).FirstOrDefault());
-                return;
+                if (!color.IsBlack)
+                {
+                    m.emissions.Add(new EmissionBlock { color = color, map = map, fadeWithAlpha = !_premultiplies, gi = s.GlobalIllumination });
+                    Note(F.Emission, nameof(EmissionBlock.color), v.factors.Select(f => f.property).FirstOrDefault());
+                    return;
+                }
+                // A graph may do without a switch and be black by default: that is not one someone has set up.
+                string own = v.factors.Where(f => f.type == 5).Select(f => f.property).FirstOrDefault();
+                if (own != null)
+                {
+                    if (map != null || On("_Toggle_EMISSION") || v.factors.Any(f => !s.IsDefault(f.property))) DarkEmission(own, color, map, false);
+                    return;
+                }
             }
             string name = First(s, "_EmissionColor");
             if (name == null) return;
             var guess = s.GetColor(name, ColorValue.Black, out _);
-            if (guess.IsBlack) return;
             var tex = Main("_EmissionMap", TexRole.Color);
+            // The wiring of an emission that is switched off ends in a plain 0, or was not followed: its own names are all there is.
+            bool known = s.Has("_Toggle_EMISSION"), off = known && !On("_Toggle_EMISSION");
+            if (off || guess.IsBlack) { if (known) DarkEmission(name, guess, tex, off); return; }
+            if (v != null) return;
             m.emissions.Add(new EmissionBlock { color = guess, map = Live(tex) ? tex : null, fadeWithAlpha = !_premultiplies });
             Guessed(F.Emission, nameof(EmissionBlock.color), name, m.emissions.Count - 1);
         }

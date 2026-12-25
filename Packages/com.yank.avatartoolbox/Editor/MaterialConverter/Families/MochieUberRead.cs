@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.Rendering;
 using YanK.MaterialConverter.Bake;
@@ -82,7 +83,8 @@ namespace YanK.MaterialConverter
                 default:
                     sf.mode = SurfaceMode.Cutout;
                     sf.dither = blend == 2;
-                    sf.alphaToMask = blend != 2 && Int("_ATM") != 0;
+                    Blending.Coverage(sf, s, "_ATM");
+                    if (blend == 2) sf.alphaToMask = false;
                     sf.cutoff = r.Number("_Cutoff", 0.5f, F.SurfaceCutout, nameof(SurfaceBlock.cutoff));
                     break;
             }
@@ -484,7 +486,16 @@ namespace YanK.MaterialConverter
         /// <summary>Two emissions with their own UV, blended by _EmissBlending; the mask and the pulse go for both.</summary>
         void Emission()
         {
-            if (Int("_EmissionToggle") == 0) return;
+            bool on = Int("_EmissionToggle") != 0;
+            if (on) Emissions();
+            // When neither gives light: the first that somebody has set up, or just the first when it is on. One that multiplies never gives any.
+            var slots = new[] { "", "2" }.Where(k => MochieUberRead.BlendOf(Int("_EmissBlending" + k)) != BlendKind.Multiply).ToList();
+            foreach (string k in slots) r.Dark(on ? (bool?)null : true, "_EmissionColor" + k, () => One(k, true), "_EmissionToggle");
+            if (on && slots.Count > 0) r.Dark(false, "_EmissionColor" + slots[0], () => One(slots[0], true), "_EmissionToggle");
+        }
+
+        void Emissions()
+        {
             var mask = Mask("_EmissMask", 3, 0, F.EmissionMask, nameof(EmissionBlock.mask));
             BlinkBlock blink = null;
             if (Int("_PulseToggle") != 0)
@@ -496,38 +507,46 @@ namespace YanK.MaterialConverter
                 if (blink != null) r.Note(F.EmissionBlink, null, "_PulseWaveform", 0, wave >= 2 ? "pulseWave" : null);
                 if (s.GetTexture("_PulseMask", TexRole.Data, UvBase.Raw, false)?.texture != null) m.extra.unsupported.Add(new FeatureNote { id = "pulseMask", property = "_PulseMask" });
             }
-            bool fades = _blend != 5;
-            for (int n = 0; n < 2; n++)
-            {
-                string k = n == 0 ? "" : "2";
-                var color = s.GetColor("_EmissionColor" + k, ColorValue.Black, out _) * Float("_EmissIntensity" + k, 1f);
-                if (color.IsBlack) continue;
-                int i = m.emissions.Count, blend = Int("_EmissBlending" + k);
-                var e = new EmissionBlock { color = color, mask = mask, blink = blink, fadeWithAlpha = fades, gi = s.GlobalIllumination, blend = blend == 1 ? BlendKind.Normal : MochieUberRead.BlendOf(blend), useMapAlpha = blend == 1 };
-                r.Note(F.Emission, nameof(EmissionBlock.color), "_EmissionColor" + k, i);
-                if (blend != 0) r.Note(F.Emission, nameof(EmissionBlock.blend), "_EmissBlending" + k, i, blend == 3 || blend == 6 ? "blendClose" : null);
-                var map = s.GetTexture("_EmissionMap" + k, TexRole.Color, UvBase.Raw, true);
-                if (Has(map))
-                {
-                    map.uv = MochieRead.UvSet(Mathf.Clamp(Int("_EmissUVSet" + k), 0, 2));
-                    var scroll = s.GetVector("_EmissScroll" + k, Vector4.zero);
-                    float spin = Float("_EmissRotSpeed" + k, 0f);
-                    if (n == 1)
-                    {
-                        // (uv + offset) × tiling, and the scroll is frac(t · scroll · .1) × tiling.
-                        var t = map.transform;
-                        t.offset = Vector2.Scale(t.offset, t.tiling);
-                        map.transform.scroll = Vector2.Scale(new Vector2(scroll.x, scroll.y) * 0.1f, t.tiling);
-                    }
-                    else map.transform.scroll = new Vector2(scroll.x, scroll.y);
-                    if (spin != 0f) { map.transform.rotationSpeed = -spin; map.transform.pivot = new Vector2(0.5f, 0.5f); map.transform.order = UvOrder.TileThenRotate; }
-                    e.map = map;
-                    r.Note(F.Emission, nameof(EmissionBlock.map), "_EmissionMap" + k, i);
-                    if (map.uv != UvSource.Uv0) r.Note(F.TexUvSet, null, "_EmissUVSet" + k, i);
-                }
-                m.emissions.Add(e);
-            }
+            foreach (string k in new[] { "", "2" }) One(k, false, mask, blink);
             Feature("lightReactive", "_ReactToggle", Int("_ReactToggle") != 0);
+        }
+
+        /// <param name="k">What its properties end with.</param>
+        /// <param name="dark">Also when it gives no light. It then finds its mask itself.</param>
+        void One(string k, bool dark, ScalarInput mask = null, BlinkBlock blink = null)
+        {
+            var color = s.GetColor("_EmissionColor" + k, ColorValue.Black, out _);
+            float strength = Mathf.Max(0f, Float("_EmissIntensity" + k, 1f));
+            if (dark) mask = Mask("_EmissMask", 3, 0, F.EmissionMask, nameof(EmissionBlock.mask));
+            else
+            {
+                color *= strength; strength = 1f;
+                if (color.IsBlack) return;
+            }
+            int i = m.emissions.Count, blend = Int("_EmissBlending" + k);
+            var e = new EmissionBlock { color = color, strength = strength, mask = mask, blink = blink, fadeWithAlpha = _blend != 5, gi = s.GlobalIllumination, blend = blend == 1 ? BlendKind.Normal : MochieUberRead.BlendOf(blend), useMapAlpha = blend == 1 };
+            r.Note(F.Emission, nameof(EmissionBlock.color), "_EmissionColor" + k, i);
+            if (blend != 0) r.Note(F.Emission, nameof(EmissionBlock.blend), "_EmissBlending" + k, i, blend == 3 || blend == 6 ? "blendClose" : null);
+            var map = s.GetTexture("_EmissionMap" + k, TexRole.Color, UvBase.Raw, true);
+            if (Has(map))
+            {
+                map.uv = MochieRead.UvSet(Mathf.Clamp(Int("_EmissUVSet" + k), 0, 2));
+                var scroll = s.GetVector("_EmissScroll" + k, Vector4.zero);
+                float spin = Float("_EmissRotSpeed" + k, 0f);
+                if (k == "2")
+                {
+                    // (uv + offset) × tiling, and the scroll is frac(t · scroll · .1) × tiling.
+                    var t = map.transform;
+                    t.offset = Vector2.Scale(t.offset, t.tiling);
+                    map.transform.scroll = Vector2.Scale(new Vector2(scroll.x, scroll.y) * 0.1f, t.tiling);
+                }
+                else map.transform.scroll = new Vector2(scroll.x, scroll.y);
+                if (spin != 0f) { map.transform.rotationSpeed = -spin; map.transform.pivot = new Vector2(0.5f, 0.5f); map.transform.order = UvOrder.TileThenRotate; }
+                e.map = map;
+                r.Note(F.Emission, nameof(EmissionBlock.map), "_EmissionMap" + k, i);
+                if (map.uv != UvSource.Uv0) r.Note(F.TexUvSet, null, "_EmissUVSet" + k, i);
+            }
+            m.emissions.Add(e);
         }
 
         /// <summary>The normal pushed out by _OutlineThicc × .01 × _OutlineMult × mask in object space; drawn with _OutlineCol × _OutlineTex, the base color and the light switched on or off.</summary>

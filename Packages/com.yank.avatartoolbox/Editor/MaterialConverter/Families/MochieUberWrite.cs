@@ -726,6 +726,31 @@ namespace YanK.MaterialConverter
             if (blink != null) Pulse(blink, list);
         }
 
+        /// <summary>WriteDarkEmission: the first emission, with the mask in R on the main UV. False = its texture or its mask can't go there as it is.</summary>
+        public bool Dark(EmissionBlock dark)
+        {
+            var map = Live(dark.map);
+            Placed place = default; TexInput mask = null; int channel = 0; float k = DarkReader.Part(dark);
+            bool masked = DarkReader.IsMasked(dark);
+            if (!DarkReader.SameAlpha(dark, false) || map != null && (!Place(map, 2, false, false, UvOrder.TileThenRotate, new Vector2(0.5f, 0.5f), out place) || place.moves)) return false;
+            if (masked && (!Single(Live(dark.mask), out mask, out channel, out k) || channel != 0 || !Fits(mask))) return false;
+            if (map != null)
+            {
+                t.SetTexture("_EmissionMap", map);
+                t.SetTiling("_EmissionMap", place.tiling, place.offset);
+                t.SetInt("_EmissUVSet", place.set);
+                t.SetVector("_EmissScroll", new Vector4(place.scroll.x, place.scroll.y, 0f, 0f));
+            }
+            if (masked) { t.SetTexture("_EmissMask", mask); t.SetInt("_MaskingToggle", 1); t.SetKeyword("_SEPARATE_MASKING_ON", true); }
+            var color = dark.color * (dark.strength * k); float strength = Mathf.Max(1f, color.Max);
+            t.SetColor("_EmissionColor", color * (1f / strength), 1f);
+            t.SetFloat("_EmissIntensity", strength);
+            t.SetInt("_EmissionToggle", dark.off ? 0 : 1);
+            t.SetKeyword("_EMISSION_ON", !dark.off);
+            t.Material.globalIlluminationFlags = UnityFamily.DarkFlags(dark, false);
+            return true;
+        }
+
         static bool SameMask(ScalarInput a, ScalarInput b) => Live(a) == null && Live(b) == null
             || a != null && b != null && a.tex?.texture == b.tex?.texture && a.SingleChannel == b.SingleChannel && a.scale == b.scale && a.offset == b.offset;
 

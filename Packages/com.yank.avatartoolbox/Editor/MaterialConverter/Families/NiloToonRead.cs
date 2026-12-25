@@ -124,6 +124,7 @@ namespace YanK.MaterialConverter
             sf.cull = (CullMode)s.GetInt("_Cull", 2);
             if (sf.cull != CullMode.Back) Note(F.SurfaceCull, nameof(SurfaceBlock.cull), "_Cull");
             sf.flipBackNormal = true;
+            Blending.Coverage(sf, s, known: false);
             sf.castShadow = s.GetFloat("_AllowRenderURPShadowCasterPass", 1f) != 0f && s.PassEnabled("ShadowCaster");
 
             int compare = s.GetInt("_StencilComp", 0), reference = s.GetInt("_StencilRef", 0);
@@ -700,13 +701,21 @@ namespace YanK.MaterialConverter
 
         // ── Emission ──
 
-        void Emission()
+        void Emission(bool dark = false)
         {
-            if (!On("_UseEmission")) return;
-            var color = s.GetColor("_EmissionColor", ColorValue.Black, out _) * s.GetFloat("_EmissionIntensity", 1f);
-            if (color.IsBlack) return;
+            var color = s.GetColor("_EmissionColor", ColorValue.Black, out _); float strength = s.GetFloat("_EmissionIntensity", 1f);
+            if (!dark)
+            {
+                bool on = On("_UseEmission");
+                color *= strength; strength = 1f;
+                if (!on || color.IsBlack)
+                {
+                    DarkReader.Read(s, m, _result.report, !on, on ? (System.Func<EmissionBlock, bool>)null : x => DarkReader.IsSetUp(x, s, "_EmissionColor", ColorValue.Black), () => Emission(true), "_UseEmission");
+                    return;
+                }
+            }
             Note(F.Emission, nameof(EmissionBlock.color), "_EmissionColor");
-            var e = new EmissionBlock { color = color, fadeWithAlpha = true, gi = s.GlobalIllumination };
+            var e = new EmissionBlock { color = color, strength = strength, fadeWithAlpha = true, gi = s.GlobalIllumination };
             e.map = Tex("_EmissionMap", TexRole.Color);
             if (e.map != null)
             {

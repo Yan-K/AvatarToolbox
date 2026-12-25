@@ -64,6 +64,7 @@ namespace YanK.MaterialConverter
             if (lit) surface.flipBackNormal = s.GetInt("_DoubleSidedNormalMode", Mirror) != NoFlip;
             if (lit && twoSided) r.Note(SurfaceFlipBackNormal, nameof(SurfaceBlock.flipBackNormal), "_DoubleSidedNormalMode");
             surface.castShadow = s.PassEnabled("ShadowCaster");
+            surface.alphaToMaskUnset = !s.Has("_AlphaToMask");
 
             int queue = s.RenderQueue;
             if (transparent) r.Queue(queue < 0 ? 0 : queue - 3000, "_TransparentSortPriority");
@@ -81,25 +82,29 @@ namespace YanK.MaterialConverter
         {
             var s = r.source;
             var color = s.GetColor("_EmissiveColor", ColorValue.Black, out _);
-            if (color.IsBlack) return;
-            int i = r.model.emissions.Count;
-            r.Note(ModelField.Emission, nameof(EmissionBlock.color), "_EmissiveColor", i);
-            TexInput map;
-            int uv = lit ? s.GetInt("_UVEmissive", 0) : 0;
-            if (uv == 6) { map = s.GetTexture("_EmissiveColorMap", TexRole.Color, UvBase.Main, false); if (map != null) map.uv = set; }
-            else
+            if (color.IsBlack) r.Dark(null, "_EmissiveColor", Add); else Add();
+
+            void Add()
             {
-                map = s.GetTexture("_EmissiveColorMap", TexRole.Color, UvBase.Raw);
-                if (map != null) map.uv = uv <= 3 ? (UvSource)uv : UvSource.World;
-                if (map != null && !map.transform.IsIdentity) r.Note(EmissionOwnUv, nameof(TexInput.transform), "_EmissiveColorMap_ST", i);
-                if (map != null && uv != 0) r.Note(TexUvSet, null, "_UVEmissive", i);
+                int i = r.model.emissions.Count;
+                r.Note(ModelField.Emission, nameof(EmissionBlock.color), "_EmissiveColor", i);
+                TexInput map;
+                int uv = lit ? s.GetInt("_UVEmissive", 0) : 0;
+                if (uv == 6) { map = s.GetTexture("_EmissiveColorMap", TexRole.Color, UvBase.Main, false); if (map != null) map.uv = set; }
+                else
+                {
+                    map = s.GetTexture("_EmissiveColorMap", TexRole.Color, UvBase.Raw);
+                    if (map != null) map.uv = uv <= 3 ? (UvSource)uv : UvSource.World;
+                    if (map != null && !map.transform.IsIdentity) r.Note(EmissionOwnUv, nameof(TexInput.transform), "_EmissiveColorMap_ST", i);
+                    if (map != null && uv != 0) r.Note(TexUvSet, null, "_UVEmissive", i);
+                }
+                if (map != null) r.Note(ModelField.Emission, nameof(EmissionBlock.map), "_EmissiveColorMap", i);
+                float tint = lit ? s.GetFloat("_AlbedoAffectEmissive", 0f) : 0f;
+                if (tint != 0f) r.Note(ModelField.Emission, nameof(EmissionBlock.albedoTint), "_AlbedoAffectEmissive", i);
+                // 1 = physical light, which the camera's exposure darkens; 0 = as bright on screen as the color says, as everywhere else.
+                if (s.GetFloat("_EmissiveExposureWeight", 1f) != 0f) r.Note(ModelField.Emission, nameof(EmissionBlock.strength), "_EmissiveExposureWeight", i, "hdrpExposure");
+                r.model.emissions.Add(new EmissionBlock { color = color, map = map, albedoTint = tint, fadeWithAlpha = true, gi = s.GlobalIllumination });
             }
-            if (map != null) r.Note(ModelField.Emission, nameof(EmissionBlock.map), "_EmissiveColorMap", i);
-            float tint = lit ? s.GetFloat("_AlbedoAffectEmissive", 0f) : 0f;
-            if (tint != 0f) r.Note(ModelField.Emission, nameof(EmissionBlock.albedoTint), "_AlbedoAffectEmissive", i);
-            // 1 = physical light, which the camera's exposure darkens; 0 = as bright on screen as the color says, as everywhere else.
-            if (s.GetFloat("_EmissiveExposureWeight", 1f) != 0f) r.Note(ModelField.Emission, nameof(EmissionBlock.strength), "_EmissiveExposureWeight", i, "hdrpExposure");
-            r.model.emissions.Add(new EmissionBlock { color = color, map = map, albedoTint = tint, fadeWithAlpha = true, gi = s.GlobalIllumination });
         }
 
         /// <summary>Lit: alpha = lerp(min, max, map.a · color.a). Unlit: lerp(min, max, map.a) · color.a.</summary>

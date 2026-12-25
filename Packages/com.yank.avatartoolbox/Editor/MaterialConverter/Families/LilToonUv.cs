@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace YanK.MaterialConverter
@@ -19,6 +22,16 @@ namespace YanK.MaterialConverter
         static readonly Vector2 Middle = new Vector2(0.5f, 0.5f);
 
         public static UvTransform St(UvTransform t) => new UvTransform { tiling = t.tiling, offset = t.offset };
+        /// <summary>The main UV of a material that is written already: the tiling of its main texture and, in lilToon, the motion.</summary>
+        public static UvTransform Of(IMaterialAccess target, string property)
+        {
+            var t = new UvTransform();
+            target.GetTiling(property, out t.tiling, out t.offset);
+            var v = target.GetVector(property + "_ScrollRotate", Vector4.zero);
+            t.scroll = new Vector2(v.x, v.y); t.rotation = v.z * Mathf.Rad2Deg; t.rotationSpeed = v.w * Mathf.Rad2Deg;
+            return t;
+        }
+
         static bool Turns(UvTransform t) => t.rotation != 0f || t.rotationSpeed != 0f;
 
         /// <summary>In this order and turning around the middle; null = there is no such transform.</summary>
@@ -109,5 +122,45 @@ namespace YanK.MaterialConverter
         }
 
         static bool Near(float a, float b) => Mathf.Abs(a - b) <= 1e-4f * Mathf.Max(1f, Mathf.Abs(b));
+    }
+
+    /// <summary>MaterialModel.darkEmission in the toon families: how one is read that would be read like any other if it gave light, and what a writer asks before it takes one over.</summary>
+    internal static class DarkReader
+    {
+        /// <param name="setUp">Whether somebody has set it up; null = it is on, so it counts whatever is in it.</param>
+        /// <param name="read">Adds the emission to the list, from where it is taken again.</param>
+        /// <param name="toggle">The property that switches it on; null = there is none.</param>
+        public static void Read(IMaterialAccess source, MaterialModel m, List<ReportEntry> report, bool off, Func<EmissionBlock, bool> setUp, Action read, string toggle = null)
+        {
+            var missing = (source as MaterialAccess)?.MissingTextures;
+            var known = missing?.Keys.ToList();
+            int lines = report.Count, notes = m.extra.unsupported.Count;
+            read();
+            var e = m.emissions[0];
+            m.emissions.Clear();
+            bool counts = setUp == null || setUp(e);
+            // Nothing of it is seen, so nothing of it is lost. Only the names stay in the report, for the animation that lights it (AnimationScan).
+            for (int i = report.Count - 1; i >= lines; i--)
+                if (!counts || report[i].kind != ReportKind.Field || report[i].grade != Grade.Exact) report.RemoveAt(i); else report[i].index = 0;
+            m.extra.unsupported.RemoveRange(notes, m.extra.unsupported.Count - notes);
+            if (missing != null) foreach (string property in missing.Keys.Except(known).ToList()) missing.Remove(property);
+            if (!counts) return;
+            m.darkEmission = e; e.off = off;
+            if (toggle != null) report.Add(new ReportEntry { field = ModelField.Emission, index = 0, member = nameof(EmissionBlock.off), property = toggle, isDefault = source.IsDefault(toggle) });
+        }
+
+        /// <summary>It has a texture, or a color that is neither black nor the shader's own.</summary>
+        /// <param name="usual">The default color, for a material that can't be asked: its shader is gone or locked.</param>
+        public static bool IsSetUp(EmissionBlock e, IMaterialAccess source, string color, ColorValue usual) =>
+            e.map?.texture != null || !e.color.IsBlack && !e.color.Equals(usual) && !source.IsDefault(color);
+
+        /// <summary>It has a mask with a texture. Where there is no place for one it would shine all over once it is lit.</summary>
+        public static bool IsMasked(EmissionBlock e) { for (var v = e.mask; v != null; v = v.times) if (v.tex?.texture != null) return true; return false; }
+
+        /// <summary>What a mask without a texture leaves of it.</summary>
+        public static float Part(EmissionBlock e) => e.mask != null && e.mask.IsConstant ? e.mask.Constant : 1f;
+
+        /// <summary>The alpha of its texture does the same as in the source. used = the target multiplies by it.</summary>
+        public static bool SameAlpha(EmissionBlock e, bool used) => e.useMapAlpha == used || !NonToon.HasHoles(e.map);
     }
 }

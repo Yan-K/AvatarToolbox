@@ -108,6 +108,16 @@ namespace YanK.MaterialConverter
             NiloToonScene.Notes(model, Kind(variant, target), options, result);
         }
 
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant)
+        {
+            switch (Kind(variant, target))
+            {
+                case Environment: return UnityFamily.DarkEmission(dark, target, "_BaseMap", true);
+                case StickerAdd: case StickerMultiply: return false;
+                default: return new NiloToonWriter(new MaterialModel { mainUv = LilUv.Of(target, "_BaseMap") }, target, new WriteOptions { allowBake = false }, new WriteResult()).DarkEmission(dark);
+            }
+        }
+
         /// <summary>The values go over as they are; then keywords and passes follow the switches, as the inspector would set them. The queue stays.</summary>
         public override bool WriteNative(NativeBag native, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)
         {

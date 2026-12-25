@@ -128,7 +128,7 @@ namespace YanK.MaterialConverter
                 sf.zWrite = Has("_ZWrite") ? Number("_ZWrite", 1f) != 0f : mode == SurfaceMode.Opaque || mode == SurfaceMode.Cutout;
                 if (Has("_ZTest")) sf.zTest = (CompareFunction)Whole("_ZTest", 4);
                 if (Has("_ColorMask")) sf.colorMask = (ColorWriteMask)Whole("_ColorMask", 15);
-                if (Has("_AlphaToMask")) sf.alphaToMask = Number("_AlphaToMask", 0f) != 0f;
+                if (Has("_AlphaToMask")) sf.alphaToMask = Number("_AlphaToMask", 0f) != 0f; else sf.alphaToMaskUnset = true;
                 if (p[Slot.Cull] != null)
                 {
                     sf.cull = (CullMode)Mathf.Clamp(Whole(p[Slot.Cull], 2), 0, 2);
@@ -237,16 +237,25 @@ namespace YanK.MaterialConverter
                 string color = p[Slot.EmissionColor], mapName = p[Slot.EmissionMap], strengthName = p[Slot.EmissionStrength];
                 if (color == null && mapName == null) return;
                 // A switch the shader has, and that is off: nothing lights up.
-                if (Declares(_shader, "_EMISSION") && !s.Keyword("_EMISSION")) return;
-                var map = mapName == null ? null : s.GetTexture(mapName, TexRole.Color, UvBase.Main, false);
-                var c = color != null ? s.GetColor(color, ColorValue.Black, out _) : map != null ? ColorValue.White : ColorValue.Black;
-                float strength = Number(strengthName, 1f);
-                if (c.IsBlack || strength <= 0f) return;
-                int i = m.emissions.Count;
-                if (color != null) Note(ModelField.Emission, nameof(EmissionBlock.color), color, index: i);
-                if (map != null) Note(ModelField.Emission, nameof(EmissionBlock.map), mapName, index: i);
-                if (strengthName != null) Note(ModelField.Emission, nameof(EmissionBlock.strength), strengthName, index: i);
-                m.emissions.Add(new EmissionBlock { color = c, map = map, strength = strength, gi = s.GlobalIllumination });
+                bool switches = Declares(_shader, "_EMISSION"), off = switches && !s.Keyword("_EMISSION");
+                float strength = Mathf.Max(0f, Number(strengthName, 1f));
+                bool lights = !off && strength > 0f && (color != null ? !s.GetColor(color, ColorValue.Black, out _).IsBlack : s.GetTexture(mapName, TexRole.Color, UvBase.Main, false) != null);
+                if (lights) Add();
+                // Nothing is seen of this one, so nobody would notice a wrong guess: only with names that are clear.
+                else if (Clear(color) && Clear(mapName)) r.Dark(off ? true : switches && color != null ? false : (bool?)null, color ?? mapName, Add);
+
+                bool Clear(string property) => p.ConfidenceOf(property) is FieldConfidence.Sure or FieldConfidence.User;
+
+                void Add()
+                {
+                    var map = mapName == null ? null : s.GetTexture(mapName, TexRole.Color, UvBase.Main, false);
+                    var c = color != null ? s.GetColor(color, ColorValue.Black, out _) : lights || map?.texture != null ? ColorValue.White : ColorValue.Black;
+                    int i = m.emissions.Count;
+                    if (color != null) Note(ModelField.Emission, nameof(EmissionBlock.color), color, index: i);
+                    if (map != null) Note(ModelField.Emission, nameof(EmissionBlock.map), mapName, index: i);
+                    if (strengthName != null) Note(ModelField.Emission, nameof(EmissionBlock.strength), strengthName, index: i);
+                    m.emissions.Add(new EmissionBlock { color = c, map = map, strength = strength, gi = s.GlobalIllumination });
+                }
             }
 
             void Height()

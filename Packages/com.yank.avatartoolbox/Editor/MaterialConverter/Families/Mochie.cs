@@ -117,6 +117,15 @@ namespace YanK.MaterialConverter
             else new MochieStandardWriter(model, target, options, result).Write();
         }
 
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant)
+        {
+            var model = new MaterialModel { mainUv = LilUv.Of(target, "_MainTex") };
+            if (IsGlass(variant)) return new MochieGlassWriter(model, target, new WriteOptions(), new WriteResult()).Dark(dark);
+            model.mainUv.scroll = target.GetVector("_UVMainScroll", Vector4.zero);
+            model.mainUv.rotation = -target.GetFloat("_UVMainRotation", 0f); model.mainUv.order = UvOrder.RotateThenTile;
+            return new MochieStandardWriter(model, target, new WriteOptions(), new WriteResult()).Dark(dark);
+        }
+
         /// <summary>Same shader: the values go over as they are, then Mochie's own setup sets keywords and render state from them. The queue and the version mark stay those of the source.</summary>
         public override bool WriteNative(NativeBag native, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)
         {
@@ -214,6 +223,14 @@ namespace YanK.MaterialConverter
 
         public override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result) =>
             new MochieUberWriter(model, target, HasOutline(variant), options, result).Write();
+
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant)
+        {
+            var model = new MaterialModel { mainUv = LilUv.Of(target, "_MainTex") };
+            model.mainUv.scroll = target.GetVector("_MainTexScroll", Vector4.zero);
+            model.mainUv.rotation = -target.GetFloat("_MainTexRot", 0f); model.mainUv.pivot = Vector2.zero;
+            return new MochieUberWriter(model, target, false, new WriteOptions(), new WriteResult()).Dark(dark);
+        }
 
         public override bool WriteNative(NativeBag native, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)
         {

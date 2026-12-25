@@ -380,6 +380,7 @@ namespace YanK.MaterialConverter
             s.flipBackNormal = On("_FlipBackfaceNormals", true);
             if (!s.flipBackNormal) Note(ModelField.SurfaceFlipBackNormal, null, "_FlipBackfaceNormals");
             s.alphaToMask = On("_AlphaToCoverage");
+            s.alphaToMaskUnset = !_from.Has(Name("_AlphaToCoverage")) && DefaultOf(Name("_AlphaToCoverage")) < 0;
             // Without sharpening the edge is as soft as the texture. Other shaders always sharpen it.
             if (s.alphaToMask && s.mode == SurfaceMode.Cutout && !On("_AlphaSharpenedA2C")) Note(ModelField.SurfaceCutout, nameof(SurfaceBlock.alphaToMask), "_AlphaToCoverage", code: "softEdge");
             s.dither = On("_AlphaDithering");

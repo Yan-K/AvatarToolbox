@@ -35,7 +35,7 @@ namespace YanK.MaterialConverter
             r.Detail(true);
             if (m.normal != null) m.normal.srpScale = true;
             bool fades = UrpSurface.Read(r, true);
-            if (emission) r.Emission(fades);
+            r.Emission(fades, emission);
             m.lighting.receiveShadow = r.Number("_ReceiveShadows", 1f, LightingReceiveShadow, nameof(LightingBlock.receiveShadow)) != 0f ? 1f : 0f;
             if (source.GetFloat("_SplatMapFeatureOnOff", 0f) != 0f) m.extra.unsupported.Add(new FeatureNote { id = "splatMap", property = "_SplatMapFeatureOnOff" });
             if (source.GetFloat("_ScreenSpaceOutlineIntensity", 0f) > 0f) m.extra.unsupported.Add(new FeatureNote { id = "screenOutline", property = "_ScreenSpaceOutlineIntensity" });
@@ -138,6 +138,7 @@ namespace YanK.MaterialConverter
             s.cull = (CullMode)source.GetInt("_Cull", kind == NiloToon.StencilUnlit ? 2 : 0);
             if (s.cull != CullMode.Back) r.Note(SurfaceCull, nameof(SurfaceBlock.cull), "_Cull");
             s.castShadow = false; s.zWrite = false;
+            Blending.Coverage(s, source, known: false);
             if (kind == NiloToon.StencilUnlit) { Stencil(r); return; }
             s.mode = kind == NiloToon.StickerAdd ? SurfaceMode.Additive : SurfaceMode.Multiply;
             (s.srcColor, s.dstColor) = kind == NiloToon.StickerAdd ? (BlendMode.One, BlendMode.One) : (BlendMode.DstColor, BlendMode.Zero);

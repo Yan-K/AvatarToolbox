@@ -333,6 +333,19 @@ namespace YanK.MaterialConverter
             emitted = e;
         }
 
+        /// <summary>WriteDarkEmission for HDRP. There is no switch: the color is what keeps it dark, and that is black already. The keywords go by the texture, as HDRP's validation has them.</summary>
+        public static bool DarkHdrp(EmissionBlock dark, IMaterialAccess target, bool lit)
+        {
+            if (!Dark(dark, out var map, out _)) return false;
+            if (map == null) return true;
+            var w = new UnityWriter(new MaterialModel { mainUv = LilUv.Of(target, lit ? "_BaseColorMap" : "_UnlitColorMap") }, target, SurfaceMode.Opaque, new WriteOptions(), new WriteResult());
+            if (map.slice >= 0 || map.transform.HasMotion || !w.EmissionMapping(map, lit, 0)) return false;
+            target.SetTexture("_EmissiveColorMap", map);
+            target.SetKeyword("_EMISSIVE_COLOR_MAP", true);
+            if (lit) target.SetKeyword("_EMISSIVE_MAPPING_BASE", target.GetFloat("_UVEmissive", 0f) == 6f);
+            return true;
+        }
+
         /// <summary>The emission texture on the main UV, as a baked one is. Lit then samples it with the base map's mapping: its own tiling is unused and hidden, and stays as it was.</summary>
         void BaseMapping(bool lit)
         {

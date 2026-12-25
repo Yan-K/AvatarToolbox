@@ -77,6 +77,8 @@ namespace YanK.MaterialConverter
             }
         }
 
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant) => Variant(variant)?.compatKey != KeyUnlit && GraphlitWriter.DarkEmission(dark, target, true);
+
         /// <summary>Same shader: the values go over as they are, then render state and keywords are set from them, as the inspector would. The queue stays.</summary>
         public override bool WriteNative(NativeBag native, IMaterialAccess target, string variant, WriteOptions options, WriteResult result) => Graphlit.WriteNative(base.WriteNative(native, target, variant, options, result), native, result);
 
@@ -151,6 +153,8 @@ namespace YanK.MaterialConverter
 
         public override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result) =>
             new GraphlitWriter(model, target, options, result).Toon(variant == Outline);
+
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant) => GraphlitWriter.DarkEmission(dark, target, false);
 
         public override bool WriteNative(NativeBag native, IMaterialAccess target, string variant, WriteOptions options, WriteResult result) => Graphlit.WriteNative(base.WriteNative(native, target, variant, options, result), native, result);
 

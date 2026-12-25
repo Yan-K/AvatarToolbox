@@ -140,6 +140,16 @@ namespace YanK.MaterialConverter
             Bake(BakeJobs.Pack(c[0], c[1], c[2], c[3], _uv, _uvMatrix), property, BakeKinds.Masks, field, index, Only(channel), null);
         }
 
+        /// <summary>The color and the switch of an emission that gives no light now, in Standard and Glass: the color up to 1, what is above in _EmissionStrength; on by the GI flags, which the keyword follows.</summary>
+        protected void DarkColor(EmissionBlock dark, ColorValue color)
+        {
+            float strength = Mathf.Max(1f, color.Max);
+            t.SetColor("_EmissionColor", color * (1f / strength), 1f, ValueEncoding.Pow22);
+            t.SetFloat("_EmissionStrength", strength);
+            t.SetKeyword("_EMISSION_ON", !dark.off);
+            t.Material.globalIlluminationFlags = UnityFamily.DarkFlags(dark, false);
+        }
+
         // ── Textures with a UV of their own ──
 
         /// <summary>Where a texture with its own ST is sampled. rotation in degrees as the model counts it.</summary>
@@ -632,6 +642,20 @@ namespace YanK.MaterialConverter
             Kept(F.Emission, nameof(EmissionBlock.color), "_EmissionColor", at);
         }
 
+        /// <summary>WriteDarkEmission: texture and mask on UVs of their own. False = one of them can't go there as it is.</summary>
+        public bool Dark(EmissionBlock dark)
+        {
+            var map = Live(dark.map); var middle = new Vector2(0.5f, 0.5f);
+            Placed place = default, over = default; TexInput mask = null; int channel = 0; float k = DarkReader.Part(dark);
+            bool masked = DarkReader.IsMasked(dark);
+            if (!DarkReader.SameAlpha(dark, false) || map != null && (!Place(map, 4, true, true, UvOrder.RotateThenTile, middle, out place) || place.moves)) return false;
+            if (masked && (!Single(Live(dark.mask), out mask, out channel, out k) || !Place(mask, 4, true, true, UvOrder.RotateThenTile, middle, out over) || over.moves)) return false;
+            if (map != null) Own("_EmissionMap", "_UVEmission", map, place);
+            if (masked) { Own("_EmissionMask", "_UVEmissionMask", mask, over); t.SetInt("_EmissionMaskChannel", channel); }
+            DarkColor(dark, dark.color * (dark.strength * k));
+            return true;
+        }
+
         /// <summary>_EmissionColor stays a color of up to 1; what is above goes into _EmissionStrength.</summary>
         void Color(ColorValue color)
         {
@@ -811,6 +835,15 @@ namespace YanK.MaterialConverter
             t.SetFloat("_Blur", r.blur / 0.1f);
             Near(F.Refraction, nameof(RefractionBlock.strength), "_Refraction", "refractionClose");
             Kept(F.Refraction, nameof(RefractionBlock.color), "_GrabpassTint");
+        }
+
+        /// <summary>WriteDarkEmission. False = it has a mask, or its texture is not on the main UV.</summary>
+        public bool Dark(EmissionBlock dark)
+        {
+            if (!UnityWriter.Dark(dark, out var map, out var color) || map != null && !Fits(map)) return false;
+            if (map != null) { t.SetTexture("_EmissionMap", map); t.SetTiling("_EmissionMap", _uv.tiling, _uv.offset); }
+            DarkColor(dark, color);
+            return true;
         }
 
         /// <summary>_EmissionMap × pow(_EmissionColor, 2.2) × _EmissionStrength on the main UV; anything more is baked into it.</summary>

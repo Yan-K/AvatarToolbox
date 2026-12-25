@@ -117,6 +117,9 @@ namespace YanK.MaterialConverter
         public override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result) =>
             new PotaToonWriter(model, target, KindOf(variant), variant == Face, options, result).Write();
 
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant) =>
+            new PotaToonWriter(new MaterialModel { mainUv = LilUv.Of(target, "_MainTex") }, target, KindOf(variant), variant == Face, new WriteOptions { allowBake = false }, new WriteResult()).DarkEmission(dark);
+
         /// <summary>Same shader: the values go over as they are, then render state, keywords and passes are set from them, as the inspector would. General and Face only go over to themselves.</summary>
         public override bool WriteNative(NativeBag native, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)
         {

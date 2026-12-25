@@ -67,6 +67,18 @@ namespace YanK.MaterialConverter
             target.SetQueue(!_one && _mode == SurfaceMode.Opaque && _queue == 2000 ? -1 : _queue);
         }
 
+        /// <summary>One that gives no light now. There is no switch, so it is off by its color. False = it has a mask, or its texture can't go there as it is; then nothing is written.</summary>
+        public bool DarkEmission(EmissionBlock e)
+        {
+            var map = Live(e.map);
+            if (map != null && (map.transform.HasMotion || !Fits(map)) || DarkReader.IsMasked(e) || !DarkReader.SameAlpha(e, false)) return false;
+            t.SetColor("_EmissionColor", ColorValue.Black, 1f);
+            if (map == null) return true;
+            t.SetTexture("_EmissionMap", map);
+            if (_one) t.SetKeyword("_MTOON_EMISSIVEMAP", true);
+            return true;
+        }
+
         // ── Report ──
 
         ReportEntry Add(Grade grade, F field, string member, string property, string code, int index, params string[] args)

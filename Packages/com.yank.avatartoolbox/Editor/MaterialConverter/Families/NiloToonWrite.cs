@@ -569,6 +569,28 @@ namespace YanK.MaterialConverter
             Kept(F.Emission, nameof(EmissionBlock.colorOverTime), "_EmissionAnimTintRampMap", index);
         }
 
+        /// <summary>One that gives no light now, with the switch as it was. False = its texture or its mask can't go there as it is; then nothing is written.</summary>
+        public bool DarkEmission(EmissionBlock e)
+        {
+            var map = Live(e.map); var st = Vector4.zero;
+            if (map != null && (map.uv != UvSource.Uv0 || map.transform.rotationSpeed != 0f || !OwnSt(map, out st)) || !DarkReader.SameAlpha(e, false)) return false;
+            float part = Mask(e.mask, new MaskSlot("_EmissionMaskMap", "_EmissionMaskMapChannelMask", "_EmissionMaskMapInvertColor", "_EmissionMaskMapRemapStart", "_EmissionMaskMapRemapEnd"), BakeKinds.Masks, F.EmissionMask, nameof(EmissionBlock.mask), 0);
+            if (_result.report.Any(r => r.grade != Grade.Exact)) return false;
+            if (map != null)
+            {
+                t.SetTexture("_EmissionMap", map);
+                t.SetVector("_EmissionMapTilingXyOffsetZw", st);
+                t.SetVector("_EmissionMapUVScrollSpeed", new Vector4(map.transform.scroll.x, map.transform.scroll.y, 0f, 0f));
+            }
+            t.SetColor("_EmissionColor", e.color, 1f);
+            t.SetFloat("_EmissionIntensity", Mathf.Clamp(e.strength * part, 0f, 100f));
+            t.SetFloat("_MultiplyBaseColorToEmissionColor", Mathf.Clamp01(e.albedoTint));
+            t.SetFloat("_UseEmission", e.off ? 0f : 1f);
+            t.SetKeyword("_EMISSION", !e.off);
+            t.Material.globalIlluminationFlags = NiloToonState.EmissionFlags(e.off ? null : e);
+            return true;
+        }
+
         // ── Outline (q7 §5.4) ──
 
         void Outline()

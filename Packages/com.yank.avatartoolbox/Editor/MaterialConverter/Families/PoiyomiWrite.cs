@@ -62,7 +62,27 @@ namespace YanK.MaterialConverter
 
         public override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)
         {
-            if (variant == FakeShadowId) WriteFakeShadow(model, target, result); else new PoiyomiWriter(model, target, variant, options, result).Write();
+            if (variant == FakeShadowId) { WriteFakeShadow(model, target, result); return; }
+            new PoiyomiWriter(model, target, variant, options, result).Write();
+            // Only here the tiling of the source is known: a new main texture takes it away from _MainTex.
+            if (model.darkEmission != null && model.emissions.Count == 0) new PoiyomiWriter(model, target, variant, new WriteOptions { allowBake = false }, new WriteResult()).DarkTextures(model.darkEmission);
+        }
+
+        /// <summary>Its texture and its mask are there already when the slots can show them (PoiyomiWriter.DarkTextures).</summary>
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant)
+        {
+            if (!target.Has("_EnableEmission")) return false;
+            Texture In(string slot) => target.GetTexture(slot, TexRole.Color, UvBase.Raw)?.texture;
+            if (dark.map?.texture != null && In("_EmissionMap") != dark.map.texture || DarkReader.IsMasked(dark) && In("_EmissionMask") == null) return false;
+            float strength = dark.strength * DarkReader.Part(dark);
+            // Up to 20 here, the rest goes into the color.
+            target.SetColor("_EmissionColor", dark.color * Mathf.Max(strength / 20f, 1f), 1f);
+            target.SetFloat("_EmissionStrength", Mathf.Clamp(strength, 0f, 20f));
+            target.SetFloat("_EmissionBaseColorAsMap", dark.albedoTint);
+            target.SetFloat("_EnableEmission", dark.off ? 0f : 1f);
+            if (!dark.off) target.Material.globalIlluminationFlags = dark.gi;
+            PoiyomiKeywords.Apply(target);
+            return true;
         }
 
         static void WriteFakeShadow(MaterialModel m, IMaterialAccess t, WriteResult result)

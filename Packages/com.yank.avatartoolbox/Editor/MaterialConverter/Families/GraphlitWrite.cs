@@ -116,7 +116,8 @@ namespace YanK.MaterialConverter
             if (!OnUv0(v)) { Lost(field, member, index, "uvSet"); return false; }
             bool single = v.SingleChannel >= 0 && v.offset == 0f && (v.times == null || v.times.IsConstant);
             float k = single ? v.scale * (v.times?.Constant ?? 1f) : 1f;
-            if (single && v.SingleChannel == channel && (scale != null && k >= 0f || k == 1f) && Fits(v.tex, _uv, at))
+            // Any of r, g and b will do when they are all the same.
+            if (single && (scale != null && k >= 0f || k == 1f) && Fits(v.tex, _uv, at) && (v.SingleChannel == channel || v.SingleChannel < 3 && channel < 3 && BakeDecision.Look.At(v.tex.texture).IsGray))
             {
                 t.SetTexture(property, v.tex); scale?.Invoke(k);
                 Kept(field, member, property, index);
@@ -168,9 +169,9 @@ namespace YanK.MaterialConverter
             if (s.cull != CullMode.Back) Kept(F.SurfaceCull, nameof(SurfaceBlock.cull), "_Cull");
             if (t.Has("_ZTest")) { t.SetFloat("_ZTest", (float)s.zTest); if (s.zTest != CompareFunction.LessEqual) Kept(F.None, nameof(SurfaceBlock.zTest), "_ZTest"); }
 
-            // The inspector writes depth only when opaque, and turns Alpha to Coverage on with clipping. The source's own choice stays until the next edit.
+            // The inspector writes depth only when opaque, and turns Alpha to Coverage on with clipping. The source's own choice stays until the next edit; a source without one takes the inspector's.
             if (s.zWrite is bool z && z != !Transparent) { _zWrite = z; Near(F.SurfaceTransparent, nameof(SurfaceBlock.zWrite), "_ZWrite", "inspectorResets"); }
-            if (s.alphaToMask != clips) { _alphaToMask = s.alphaToMask; Near(F.SurfaceCutout, nameof(SurfaceBlock.alphaToMask), "_AlphaToMask", "inspectorResets"); }
+            if (s.alphaToMask != clips && !(clips && s.alphaToMaskUnset)) { _alphaToMask = s.alphaToMask; Near(F.SurfaceCutout, nameof(SurfaceBlock.alphaToMask), "_AlphaToMask", "inspectorResets"); }
 
             _queue = Graphlit.Queue(Transparent, clips, false) + s.queueOffset;
             if (s.queueOffset != 0) Kept(F.SurfaceQueue, nameof(SurfaceBlock.queueOffset), null);
@@ -204,12 +205,9 @@ namespace YanK.MaterialConverter
             target.SetQueue(_queue);
         }
 
-        /// <summary>Realtime or baked, as the source has it; baked when it has neither.</summary>
-        static MaterialGlobalIlluminationFlags Flags(MaterialGlobalIlluminationFlags gi)
-        {
-            int flags = (int)gi & ~(int)MaterialGlobalIlluminationFlags.EmissiveIsBlack;
-            return (MaterialGlobalIlluminationFlags)((flags & 3) == 0 ? flags | 2 : flags);
-        }
+        /// <summary>Realtime, baked (2) or none, as the source has it; baked when all it says is that nothing glows.</summary>
+        static MaterialGlobalIlluminationFlags Flags(MaterialGlobalIlluminationFlags gi) =>
+            gi == MaterialGlobalIlluminationFlags.EmissiveIsBlack ? (MaterialGlobalIlluminationFlags)2 : gi & ~MaterialGlobalIlluminationFlags.EmissiveIsBlack;
 
         // ── Lit (q9 §2.5) ──
 
@@ -355,6 +353,13 @@ namespace YanK.MaterialConverter
             float k = times == null ? 1f : times.IsConstant ? times.Constant : Middle(times);
             if (times != null && !times.IsConstant) Near(F.PbrSmoothness, nameof(PbrBlock.smoothness), "_MaskMap", "average");
             var rough = smooth.IsConstant ? ScalarInput.Const(1f - smooth.Constant) : new ScalarInput { tex = smooth.tex, mode = smooth.mode, weights = smooth.weights, scale = -smooth.scale * k, offset = 1f - smooth.offset * k, clamp01 = smooth.clamp01 };
+            // lerp(1, one channel, strength) is what the shader does itself: the strength stays a property that can still be edited.
+            if (ao?.tex != null && ao.SingleChannel >= 0 && ao.times == null && ao.scale >= 0f && ao.scale <= 1f && Mathf.Abs(ao.scale + ao.offset - 1f) < 1e-4f)
+            {
+                t.SetFloat("_OcclusionStrength", ao.scale);
+                Kept(F.Occlusion, nameof(ScalarInput.scale), "_OcclusionStrength");
+                ao = ScalarInput.From(ao.tex, ao.SingleChannel);
+            }
             Bake(BakeJobs.Pack(ao, rough, metal, detail, _uv, _uvMatrix), "_MaskMap", BakeKinds.Masks, F.PbrSmoothness, -1, ColorWriteMask.All, null);
             if (!smooth.IsConstant || pbr) Add(Grade.Baked, F.PbrSmoothness, nameof(PbrBlock.smoothness), "_MaskMap", null, -1);
             if (!metal.IsConstant || pbr) Add(Grade.Baked, F.PbrMetallic, nameof(PbrBlock.metallic), "_MaskMap", null, -1);
@@ -457,12 +462,14 @@ namespace YanK.MaterialConverter
         }
 
         /// <summary>The ST on the raw UV: one that comes on top of the main one is multiplied out.</summary>
-        void RawSt(TexInput t, out Vector2 tiling, out Vector2 offset)
+        void RawSt(TexInput t, out Vector2 tiling, out Vector2 offset) => RawSt(t, _uv, out tiling, out offset);
+
+        static void RawSt(TexInput t, UvTransform mainUv, out Vector2 tiling, out Vector2 offset)
         {
             tiling = t.transform.tiling; offset = t.transform.offset;
             if (t.uvBase != UvBase.Main) return;
-            offset += Vector2.Scale(_uv.offset, tiling);
-            tiling = Vector2.Scale(_uv.tiling, tiling);
+            offset += Vector2.Scale(mainUv.offset, tiling);
+            tiling = Vector2.Scale(mainUv.tiling, tiling);
         }
 
         /// <summary>Lit and Standard Compatible: R of _ParallaxMap plus _ParallaxOffset, traced in steps from height 1 down; the surface is where R = 1 − offset.</summary>
@@ -514,7 +521,7 @@ namespace YanK.MaterialConverter
             var (first, at) = list[0];
             var own = mainUv ? _uvMatrix : Matrix4x4.identity;
             bool alone = list.Count == 1, plain = first.mask == null && !(first.useMapAlpha && Holes(first.map)) && (tint || first.albedoTint == 0f);
-            bool fits = first.map == null || (mainUv ? Fits(first.map) : first.map.uv == UvSource.Uv0 && first.map.slice < 0 && !first.map.transform.HasMotion && first.map.transform.rotation == 0f);
+            bool fits = first.map == null || FitsEmission(first.map, _uv, mainUv);
             if (alone && plain && fits)
             {
                 Emit(t, first, first.color, first.map?.texture);
@@ -558,6 +565,32 @@ namespace YanK.MaterialConverter
             target.SetColor("_EmissionColor", color, 1f);
             target.SetBaked("_EmissionMap", map);
             _emitted = e;
+        }
+
+        /// <summary>The texture lies where the slot of the target samples it.</summary>
+        static bool FitsEmission(TexInput map, UvTransform uv, bool mainUv) =>
+            mainUv ? Fits(map, uv, BakeJobs.Matrix(uv)) : map.uv == UvSource.Uv0 && map.slice < 0 && !map.transform.HasMotion && map.transform.rotation == 0f;
+
+        /// <summary>An emission that gives no light now, written after <see cref="Finish"/>, which has switched emission off: color, texture, and the switch as the source has it.</summary>
+        /// <param name="mainUv">As in <see cref="Emission"/>.</param>
+        /// <returns>False = nothing is written: without its texture or mask, what is dark would light up later as well.</returns>
+        public static bool DarkEmission(EmissionBlock dark, IMaterialAccess target, bool mainUv)
+        {
+            target.GetTiling("_MainTex", out var tiling, out var offset);
+            var uv = new UvTransform { tiling = tiling, offset = offset };
+            var map = Live(dark.map); var mask = Live(dark.mask);
+            if (map != null && !FitsEmission(map, uv, mainUv) || mask != null && !mask.IsConstant || dark.useMapAlpha && Holes(map)) return false;
+            target.SetColor("_EmissionColor", dark.color * (dark.strength * (mask?.Constant ?? 1f)), 1f);
+            if (map != null)
+            {
+                target.SetTexture("_EmissionMap", map);
+                if (!mainUv) { RawSt(map, uv, out tiling, out offset); target.SetTiling("_EmissionMap", tiling, offset); }
+            }
+            if (target.Has("_EmissionMultiplyBase")) target.SetFloat("_EmissionMultiplyBase", Mathf.Clamp01(dark.albedoTint));
+            target.SetFloat("_Toggle_EMISSION", dark.off ? 0f : 1f);
+            target.Material.globalIlluminationFlags = dark.off ? MaterialGlobalIlluminationFlags.EmissiveIsBlack : Flags(dark.gi);
+            Graphlit.Keywords(target);
+            return true;
         }
 
         // ── Standard Compatible (q9 §2.6) ──

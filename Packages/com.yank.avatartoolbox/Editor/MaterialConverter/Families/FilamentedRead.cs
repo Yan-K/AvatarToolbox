@@ -45,7 +45,7 @@ namespace YanK.MaterialConverter
                 foreach (var e in result.report.Where(e => e.field == F.SurfaceTransparent && e.member == nameof(SurfaceBlock.mode))) e.field = F.SurfacePremultipliedTexture;
             }
             Cull(r);
-            m.surface.alphaToMask = s.GetInt("_AlphaToMaskMode", 0) != 0;
+            Blending.Coverage(m.surface, s, "_AlphaToMaskMode");
             if (m.surface.alphaToMask) r.Note(F.SurfaceCutout, nameof(SurfaceBlock.alphaToMask), "_AlphaToMaskMode");
             // Traced in steps into the surface: the top is where it stays.
             if (m.height != null) { m.height.center = 1f; m.height.steepParallax = true; }
@@ -132,11 +132,21 @@ namespace YanK.MaterialConverter
             m.pbr.highlight = s.Keyword("_SPECULARHIGHLIGHTS_OFF") ? 0f : 1f;
             m.pbr.environment = s.Keyword("_GLOSSYREFLECTIONS_OFF") ? 0f : 1f;
             if (s.Has("_MainTexDetail")) ExtraDetail(r);
-            if (s.Has("_EmissionMap") && s.Keyword("_ADD_EMISSION") && s.GetTexture("_EmissionMap", TexRole.Color, UvBase.Main, false) is TexInput glow)
+            if (s.Has("_EmissionMap"))
             {
-                int i = m.emissions.Count;
-                r.Note(F.Emission, nameof(EmissionBlock.map), "_EmissionMap", i);
-                m.emissions.Add(new EmissionBlock { color = ColorValue.White, map = glow, strength = r.Number("_EmissionMapPower", 1f, F.Emission, nameof(EmissionBlock.strength)), gi = s.GlobalIllumination });
+                bool adds = s.Keyword("_ADD_EMISSION"), lights = adds && s.GetFloat("_EmissionMapPower", 1f) > 0f;
+                // Without a texture there is nothing to it, on or off.
+                if (!lights) r.Dark(adds ? (bool?)null : true, "_EmissionMap", Glow);
+                else if (s.GetTexture("_EmissionMap", TexRole.Color, UvBase.Main, false) != null) Glow();
+
+                void Glow()
+                {
+                    var map = s.GetTexture("_EmissionMap", TexRole.Color, UvBase.Main, false);
+                    int i = m.emissions.Count;
+                    r.Note(F.Emission, nameof(EmissionBlock.map), "_EmissionMap", i);
+                    r.Note(F.Emission, nameof(EmissionBlock.strength), "_EmissionMapPower", i);
+                    m.emissions.Add(new EmissionBlock { color = lights || map?.texture != null ? ColorValue.White : ColorValue.Black, map = map, strength = Mathf.Max(0f, s.GetFloat("_EmissionMapPower", 1f)), gi = s.GlobalIllumination });
+                }
             }
             if (s.Has("_EmissionFluro") && s.GetFloat("_EmissionFluro", 0f) > 0f) Unsupported("emissionEdgeFade", "_EmissionFluro");
             if (s.Keyword("_SHADING_CLOTH")) Unsupported("clothShading", "_Shading");
@@ -176,7 +186,7 @@ namespace YanK.MaterialConverter
             Blending.Mark(surface, fade || premultiply);
             surface.zWrite = s.GetFloat("_ZWrite", 1f) >= 0.5f;
             surface.castShadow = s.PassEnabled("ShadowCaster");
-            surface.alphaToMask = s.GetFloat("_AtoCmode", 0f) != 0f;
+            Blending.Coverage(surface, s, "_AtoCmode");
             if (surface.alphaToMask) r.Note(F.SurfaceCutout, nameof(SurfaceBlock.alphaToMask), "_AtoCmode");
             if (clips) { if (s.Has("_Cutoff")) r.Cutoff(); else surface.cutoff = 0f; }
             if (mode != SurfaceMode.Opaque) r.Note(mode == SurfaceMode.Cutout ? F.SurfaceCutout : mode == SurfaceMode.PremultipliedTexture ? F.SurfacePremultipliedTexture : F.SurfaceTransparent, nameof(SurfaceBlock.mode), s.Has("_Mode") ? "_Mode" : "_AtoCmode");

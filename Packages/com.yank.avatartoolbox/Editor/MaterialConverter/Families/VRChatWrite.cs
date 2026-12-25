@@ -688,6 +688,16 @@ namespace YanK.MaterialConverter
             }, _uv);
         }
 
+        /// <summary>WriteDarkEmission. There is no switch: the color is what keeps it dark, and that is black already.</summary>
+        public bool Dark(EmissionBlock dark)
+        {
+            if (!UnityWriter.Dark(dark, out var map, out _) || map != null && (map.transform.HasMotion || !Fits(map, true))) return false;
+            if (map == null) return true;
+            Put("_EmissionMap", map, F.Emission, nameof(EmissionBlock.map), 0);
+            t.SetInt("_EmissionUV", map.uv == UvSource.Uv1 ? 1 : 0);
+            return true;
+        }
+
         /// <summary>Up to 1 it is all color; above, the strength takes the rest up to 2.</summary>
         static void Strength(IMaterialAccess x, ColorValue e, ReportEntry entry)
         {

@@ -110,7 +110,8 @@ namespace YanK.MaterialConverter
                 s.cutoff = cutoff > 0f || mode == 1 ? Mathf.Clamp01(cutoff) : (float?)null;
                 if (s.dither) Note(ModelField.SurfaceDither, nameof(SurfaceBlock.dither), "_NTDitherTex");
             }
-            s.alphaToMask = !_fur && _source.GetFloat("_AlphaToMask", 0f) != 0f;
+            // Fur has no setting: its shells always have it on.
+            Blending.Coverage(s, _source, known: !_fur);
             s.cull = _fur ? CullMode.Off : (CullMode)_source.GetInt("_Cull", 2);
             if (!_fur) Note(ModelField.SurfaceCull, nameof(SurfaceBlock.cull), "_Cull");
             s.zWrite = _fur || _source.GetFloat("_ZWrite", 1f) != 0f;

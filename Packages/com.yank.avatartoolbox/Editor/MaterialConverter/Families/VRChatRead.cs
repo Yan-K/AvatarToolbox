@@ -52,6 +52,7 @@ namespace YanK.MaterialConverter
                 if (sf.cull != CullMode.Back) Note(F.SurfaceCull, nameof(SurfaceBlock.cull), cull);
             }
             sf.castShadow = s.PassEnabled("ShadowCaster");
+            Blending.Coverage(sf, s, known: false);
             r.Queue(s.RenderQueue < 0 ? 0 : s.RenderQueue - standard);
         }
 
@@ -69,6 +70,7 @@ namespace YanK.MaterialConverter
             bool specular = s.Keyword("USE_SPECULAR"), matcap = s.Keyword("USE_MATCAP"), detail = s.Keyword("USE_DETAIL_MAPS"), normals = s.Keyword("USE_NORMAL_MAPS"),
                 occlusion = s.Keyword("USE_OCCLUSION_MAP"), audioLink = s.Keyword("USE_AUDIOLINK"), rim = s.Keyword("USE_RIMLIGHT"), hue = s.Keyword("USE_HUE_SHIFT"), colorMask = s.Keyword("USE_COLOR_MASK");
             Surface("_Culling", 2000);
+            m.surface.alphaToMaskUnset = false;                    // its passes have it switched off
             r.Base("_MainTex", "_Color");
             VertexColor(s.GetFloat("_VertexColor", 0f) != 0f, "_VertexColor");
             if (hue) Hue(detail);
@@ -261,12 +263,17 @@ namespace YanK.MaterialConverter
 
         void Emission()
         {
-            var color = s.GetColor("_EmissionColor", ColorValue.Black, out _) * Mathf.Max(0f, s.GetFloat("_EmissionStrength", 1f));
-            if (color.IsBlack) return;
-            var map = Own("_EmissionMap", TexRole.Color, s.GetInt("_EmissionUV", 0) == 1 ? UvSource.Uv1 : UvSource.Uv0);
-            m.emissions.Add(new EmissionBlock { color = color, map = map, gi = s.GlobalIllumination });
-            Note(F.Emission, nameof(EmissionBlock.color), "_EmissionColor", 0);
-            if (map != null) Note(F.Emission, nameof(EmissionBlock.map), "_EmissionMap", 0);
+            var color = s.GetColor("_EmissionColor", ColorValue.Black, out _);
+            float strength = Mathf.Max(0f, s.GetFloat("_EmissionStrength", 1f));
+            if ((color * strength).IsBlack) r.Dark(null, "_EmissionColor", () => Add(color, strength)); else Add(color * strength, 1f);
+
+            void Add(ColorValue c, float k)
+            {
+                var map = Own("_EmissionMap", TexRole.Color, s.GetInt("_EmissionUV", 0) == 1 ? UvSource.Uv1 : UvSource.Uv0);
+                m.emissions.Add(new EmissionBlock { color = c, map = map, strength = k, gi = s.GlobalIllumination });
+                Note(F.Emission, nameof(EmissionBlock.color), "_EmissionColor", 0);
+                if (map != null) Note(F.Emission, nameof(EmissionBlock.map), "_EmissionMap", 0);
+            }
         }
 
         /// <summary>Thickness in cm along the normal, in world space; color = lerp(color, albedo, from albedo), without light. The mask is read at the raw UV: its ST does nothing.</summary>
@@ -384,6 +391,7 @@ namespace YanK.MaterialConverter
         void Transparent(SurfaceBlock sf)
         {
             sf.zWrite = false; sf.cull = CullMode.Off; sf.castShadow = false;
+            Blending.Coverage(sf, s, known: false);
             Note(F.SurfaceCull, nameof(SurfaceBlock.cull), null);
             Note(sf.mode == SurfaceMode.Additive ? F.SurfaceAdditive : sf.mode == SurfaceMode.Multiply ? F.SurfaceMultiply : F.SurfaceTransparent, nameof(SurfaceBlock.mode), null);
             r.Queue(s.RenderQueue < 0 ? 0 : s.RenderQueue - 3000);
@@ -408,9 +416,8 @@ namespace YanK.MaterialConverter
             Note(F.PbrEnvironment, nameof(PbrBlock.environment), "_GlossyReflections");
             r.NormalMap();
             r.Occlusion();
-            bool emits = !s.GetColor("_EmissionColor", ColorValue.Black, out _).IsBlack;
-            r.ExpectKeyword("_EMISSION", emits, "_EmissionColor");
-            if (emits) r.Emission(false);
+            // As in Standard: the shader goes by the keyword, whatever the color is.
+            r.Emission(false, s.Keyword("_EMISSION"));
             bool details = s.GetTexture("_DetailAlbedoMap", TexRole.Color, UvBase.Raw, false)?.texture != null || s.GetTexture("_DetailNormalMap", TexRole.Normal, UvBase.Raw, false)?.texture != null;
             r.ExpectKeyword("_DETAIL", details, "_DetailAlbedoMap");
             if (details) r.Detail(false);

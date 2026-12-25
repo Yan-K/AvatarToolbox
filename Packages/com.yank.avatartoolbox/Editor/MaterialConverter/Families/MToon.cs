@@ -81,6 +81,9 @@ namespace YanK.MaterialConverter
         public override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result) =>
             new MToonWriter(model, target, IsOne(variant), IsUrp(variant), options, result).Write();
 
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant) =>
+            new MToonWriter(new MaterialModel { mainUv = LilUv.Of(target, "_MainTex") }, target, IsOne(variant), IsUrp(variant), new WriteOptions { allowBake = false }, new WriteResult()).DarkEmission(dark);
+
         /// <summary>Same version: the values go over as they are, then the render state and the keywords are set from them, as the inspector would. The queue stays.</summary>
         public override bool WriteNative(NativeBag native, IMaterialAccess target, string variant, WriteOptions options, WriteResult result)
         {

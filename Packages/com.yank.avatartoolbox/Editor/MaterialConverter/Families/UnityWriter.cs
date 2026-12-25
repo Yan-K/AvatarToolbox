@@ -107,6 +107,10 @@ namespace YanK.MaterialConverter
         Fit FitOf(TexInput t) =>
             t == null ? Fit.Nothing : t.uv != UvSource.Uv0 ? Fit.OtherUv : t.slice < 0 && Same(BakeJobs.UvMatrix(t, uv), _uvMatrix) ? Fit.Direct : Fit.Resample;
 
+        /// <summary>For a material that is written already: a slot that goes with this main UV samples the texture as the source does. None always fits.</summary>
+        public static bool Fits(TexInput t, UvTransform mainUv) =>
+            t == null || t.uv == UvSource.Uv0 && t.slice < 0 && !t.transform.HasMotion && Same(BakeJobs.UvMatrix(t, mainUv), BakeJobs.Matrix(mainUv));
+
         static bool OnUv0(ScalarInput v) => v == null || (v.tex == null || v.tex.uv == UvSource.Uv0) && OnUv0(v.times);
 
         /// <summary>It is this channel of its texture and nothing else.</summary>

@@ -2,6 +2,12 @@
 
 ## Unreleased
 - Pose Editor: hides its handles while another tool (Motion Master) has the Scene view, pressing Edit brings them back
+- Material Converter: an emission that is black or switched off keeps its texture and color, so animations and scripts can still light it
+- Material Converter: cutout materials get Alpha to Coverage in Graphlit when the source shader has no setting for it
+- Material Converter: in Graphlit the occlusion strength stays on its slider, and grayscale height maps stay without Create Textures
+- Fixed: Material Converter changed an emission's Global Illumination from None to Baked in Graphlit
+- Fixed: Material Converter made textures of at most 4096 with Max Size at 8192
+- Fixed: Material Converter lit the switched-off emission of VRChat Standard Lite and Mochie Glass
 
 ## 2.1.0 - 2026-12-24
 - Pose Editor: follows the Animation window and Timeline, writes keys there with Auto Key and Key

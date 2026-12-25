@@ -71,7 +71,7 @@ namespace YanK.MaterialConverter
             r.Height(0.02f);
             r.Detail(false);
             // Not the flags, which only say what the next edit will make of it.
-            if (s.Keyword("_EMISSION")) r.Emission(fades);
+            r.Emission(fades, s.Keyword("_EMISSION"));
 
             r.ExpectKeyword("_NORMALMAP", m.normal != null, "_BumpMap");
             if (variant != Specular) r.ExpectKeyword("_METALLICGLOSSMAP", !m.pbr.metallic.IsConstant, "_MetallicGlossMap");
@@ -94,6 +94,7 @@ namespace YanK.MaterialConverter
             Blending.Mark(surface, premultiply);
             surface.zWrite = s.GetFloat("_ZWrite", 1f) >= 0.5f;
             surface.castShadow = s.PassEnabled("ShadowCaster");
+            Blending.Coverage(surface, s, known: false);
             if (clips) r.Cutoff();
             r.Queue(QueueOffset(s, mode));
 
@@ -127,6 +128,7 @@ namespace YanK.MaterialConverter
             m.surface.zWrite = !transparent;
             m.surface.castShadow = s.PassEnabled("ShadowCaster");
             m.surface.alphaToMask = cutout && vertexLit;
+            m.surface.alphaToMaskUnset = !m.surface.alphaToMask;
             if (cutout) r.Cutoff();
             if (soft) { m.surface.cull = CullMode.Off; r.Note(SurfaceCutout, nameof(SurfaceBlock.mode), null, code: "softEdge"); }
             r.Queue(QueueOffset(s, mode));
@@ -280,6 +282,8 @@ namespace YanK.MaterialConverter
                 t.SetQueue(queue == 2000 ? -1 : Mathf.Clamp(queue, 0, 5000));
             };
         }
+
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant) => DarkEmission(dark, target, "_MainTex", false);
 
         static void SetKeywords(IMaterialAccess t, string variant, int menu, bool emission)
         {

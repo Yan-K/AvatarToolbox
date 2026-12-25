@@ -487,5 +487,13 @@ namespace YanK.MaterialConverter
             t.SetBaked("_EmissionMap", map);
             emitted = e;
         }
+
+        /// <summary>For WriteDarkEmission: what a shader without a mask for it can take. False = write nothing: without its mask, what is dark would light up later as well.</summary>
+        public static bool Dark(EmissionBlock dark, out TexInput map, out ColorValue color)
+        {
+            map = Live(dark.map);
+            color = dark.color * (dark.strength * DarkReader.Part(dark));
+            return !DarkReader.IsMasked(dark) && DarkReader.SameAlpha(dark, false);
+        }
     }
 }

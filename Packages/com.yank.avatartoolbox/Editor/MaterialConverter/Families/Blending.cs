@@ -20,6 +20,16 @@ namespace YanK.MaterialConverter
             }
         }
 
+        /// <summary>For readers: Alpha to Coverage as the source has it, or that its shader has no setting for it.</summary>
+        /// <param name="usual">What counts in a material that does not say.</param>
+        /// <param name="known">False = no shader of this kind is known to have it: when the shader is missing, a saved value is left from another one.</param>
+        public static void Coverage(SurfaceBlock s, IMaterialAccess source, string property = "_AlphaToMask", bool usual = false, bool known = true)
+        {
+            bool has = source.Has(property) && (known || source.Broken != BrokenKind.ShaderMissing);
+            s.alphaToMask = has ? source.GetFloat(property, 0f) != 0f : usual;
+            s.alphaToMaskUnset = !has;
+        }
+
         public static bool IgnoresAlpha(SurfaceBlock s) =>
             s.mode == SurfaceMode.Additive ? s.srcColor == BlendMode.One : s.mode == SurfaceMode.SoftAdditive ? s.srcColor == BlendMode.OneMinusDstColor : s.mode == SurfaceMode.Multiply && s.dstColor == BlendMode.Zero;
 

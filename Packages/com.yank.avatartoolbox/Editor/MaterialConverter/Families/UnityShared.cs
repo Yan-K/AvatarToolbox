@@ -72,6 +72,22 @@ namespace YanK.MaterialConverter
             return (MaterialGlobalIlluminationFlags)flags;
         }
 
+        /// <summary>The flags of an emission that gives no light now. On goes without the baked bit: with it the inspectors switch a black one off (MaterialEditor.FixupEmissiveFlag), and baking gets nothing from it anyway. URP takes realtime for on.</summary>
+        internal static MaterialGlobalIlluminationFlags DarkFlags(EmissionBlock dark, bool urp) =>
+            dark.off ? MaterialGlobalIlluminationFlags.EmissiveIsBlack : (MaterialGlobalIlluminationFlags)((int)dark.gi & ~6 | (urp ? 1 | s_directEmission : 0));
+
+        /// <summary>WriteDarkEmission under the names of Standard and URP Lit: color, texture, and the switch as the source has it. Keyword and flags agree, so the next edit leaves them alone.</summary>
+        /// <param name="main">The texture whose ST the emission goes with.</param>
+        internal static bool DarkEmission(EmissionBlock dark, IMaterialAccess target, string main, bool urp)
+        {
+            if (!UnityWriter.Dark(dark, out var map, out var color) || !UnityWriter.Fits(map, LilUv.Of(target, main))) return false;
+            target.SetColor("_EmissionColor", color, 1f);
+            if (map != null) target.SetTexture("_EmissionMap", map);
+            target.SetKeyword("_EMISSION", !dark.off);
+            target.Material.globalIlluminationFlags = DarkFlags(dark, urp);
+            return true;
+        }
+
         protected static bool HasTexture(IMaterialAccess target, string property) => target.Has(property) && target.Material.GetTexture(property) != null;
 
         protected static TargetCaps Can(int emissions, ModelField[] exact, ModelField[] approx, ModelField[] bake)
@@ -222,15 +238,33 @@ namespace YanK.MaterialConverter
             if (map != null && !map.IsMissing) model.height = new HeightBlock { map = ScalarInput.From(map, 1), amplitude = Number("_Parallax", fallback, ModelField.Height, nameof(HeightBlock.amplitude)) };
         }
 
-        public void Emission(bool fades)
+        /// <param name="on">The shader's switch for it.</param>
+        public void Emission(bool fades, bool on = true)
         {
-            var map = source.GetTexture("_EmissionMap", TexRole.Color, UvBase.Main, false);
             var color = source.GetColor("_EmissionColor", ColorValue.Black, out _);
-            if (color.IsBlack) return;
-            int i = model.emissions.Count;
-            Note(ModelField.Emission, nameof(EmissionBlock.color), "_EmissionColor", i);
-            if (map != null) Note(ModelField.Emission, nameof(EmissionBlock.map), "_EmissionMap", i);
-            model.emissions.Add(new EmissionBlock { color = color, map = map, fadeWithAlpha = fades, gi = source.GlobalIllumination });
+            if (on && !color.IsBlack) Add(); else Dark(!on, "_EmissionColor", Add);
+
+            void Add()
+            {
+                var map = source.GetTexture("_EmissionMap", TexRole.Color, UvBase.Main, false);
+                int i = model.emissions.Count;
+                Note(ModelField.Emission, nameof(EmissionBlock.color), "_EmissionColor", i);
+                if (map != null) Note(ModelField.Emission, nameof(EmissionBlock.map), "_EmissionMap", i);
+                model.emissions.Add(new EmissionBlock { color = color, map = map, fadeWithAlpha = fades, gi = source.GlobalIllumination });
+            }
+        }
+
+        /// <summary>An emission that gives no light now (MaterialModel.darkEmission), when there is none that does. One that is on counts as it is. One that is off, or black in a shader without a switch, is what every new material has: somebody has to have set it up.</summary>
+        /// <param name="off">Null = the shader has no switch for it.</param>
+        /// <param name="color">The property of its color.</param>
+        /// <param name="add">Reads it into the list, as one that gives light.</param>
+        /// <param name="toggle">The property that switches it on; null = there is none.</param>
+        public void Dark(bool? off, string color, Action add, string toggle = null)
+        {
+            if (model.emissions.Count > 0 || model.darkEmission != null) return;
+            // Without the shader nothing says what the default is; most have white.
+            var usual = source.ShaderName == null ? ColorValue.White : ColorValue.Black;
+            DarkReader.Read(source, model, _report, off == true, off == false ? null : (Func<EmissionBlock, bool>)(e => DarkReader.IsSetUp(e, source, color, usual)), add, toggle);
         }
 
         /// <param name="urp">The ST comes on top of the main one, there is only the first UV set, and the color has a strength.</param>

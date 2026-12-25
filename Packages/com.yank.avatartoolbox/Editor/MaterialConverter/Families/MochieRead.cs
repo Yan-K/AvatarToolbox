@@ -61,7 +61,7 @@ namespace YanK.MaterialConverter
             if (clips) r.Cutoff();
             if (sf.mode != SurfaceMode.Opaque) r.Note(sf.mode == SurfaceMode.Cutout ? F.SurfaceCutout : F.SurfaceTransparent, nameof(SurfaceBlock.mode), "_BlendMode");
             sf.zWrite = Float("_ZWrite", 1f) >= 0.5f;
-            sf.alphaToMask = Int("_AlphaToMask") != 0;
+            Blending.Coverage(sf, s);
             sf.cull = (CullMode)Int("_Culling", 2);
             if (sf.cull != CullMode.Back) r.Note(F.SurfaceCull, nameof(SurfaceBlock.cull), "_Culling");
             sf.castShadow = s.PassEnabled("ShadowCaster");
@@ -280,12 +280,18 @@ namespace YanK.MaterialConverter
         /// <summary>texture × pow(_EmissionColor, 2.2) × _EmissionStrength × mask × pulse, on its own UV. It is on by the GI flags, as the next edit sets the keyword.</summary>
         void Emission()
         {
-            var flags = s.GlobalIllumination;
-            var color = s.GetColor("_EmissionColor", ColorValue.Black, out _, ValueEncoding.Pow22) * Float("_EmissionStrength", 1f);
-            bool on = flags != MaterialGlobalIlluminationFlags.EmissiveIsBlack && !((flags & MochieState.BakedEmission) != 0 && color.IsBlack);
-            if (s.Keyword("_EMISSION_ON") != on) r.Warn("keywordMismatch", "_EmissionColor", "_EMISSION_ON");
-            if (!on || color.IsBlack) return;
-            var e = new EmissionBlock { color = color, fadeWithAlpha = !_premultiplied, gi = flags };
+            var color = s.GetColor("_EmissionColor", ColorValue.Black, out _, ValueEncoding.Pow22);
+            float strength = Mathf.Max(0f, Float("_EmissionStrength", 1f));
+            bool on = MochieRead.Emits(s, color), drawn = s.Keyword("_EMISSION_ON");
+            if (drawn != on) r.Warn("keywordMismatch", "_EmissionColor", "_EMISSION_ON");
+            if (on && !(color * strength).IsBlack) Emission(color * strength, 1f);
+            // A black one can be lit as long as it is drawn, whatever the next edit does.
+            else r.Dark(!on && !(drawn && color.IsBlack), "_EmissionColor", () => Emission(color, strength));
+        }
+
+        void Emission(ColorValue color, float strength)
+        {
+            var e = new EmissionBlock { color = color, strength = strength, fadeWithAlpha = !_premultiplied, gi = s.GlobalIllumination };
             r.Note(F.Emission, nameof(EmissionBlock.color), "_EmissionColor", 0);
             r.Note(F.Emission, nameof(EmissionBlock.strength), "_EmissionStrength", 0);
             e.map = MochieRead.Own(s, r, "_EmissionMap", TexRole.Color, "_UVEmission");
@@ -329,6 +335,13 @@ namespace YanK.MaterialConverter
     {
         /// <summary>_UV…Set: 0–4 are UV sets, 5 world and 6 local planar.</summary>
         public static UvSource UvSet(int set) => set switch { 0 => UvSource.Uv0, 1 => UvSource.Uv1, 2 => UvSource.Uv2, 3 => UvSource.Uv3, 5 => UvSource.World, 6 => UvSource.Object, _ => UvSource.Other };
+
+        /// <summary>Whether Mochie's inspector keeps _EMISSION_ON: by the GI flags, and off for a black one that is baked (MaterialEditor.FixupEmissiveFlag).</summary>
+        public static bool Emits(IMaterialAccess s, ColorValue color)
+        {
+            var flags = s.GlobalIllumination;
+            return flags != MaterialGlobalIlluminationFlags.EmissiveIsBlack && !((flags & MochieState.BakedEmission) != 0 && color.IsBlack);
+        }
 
         /// <summary>A texture of Mochie Standard with its own ST, UV set, scroll and rotation (prefix _UVEmission and the like).</summary>
         public static TexInput Own(IMaterialAccess s, UnityReader r, string property, TexRole role, string prefix)
@@ -395,6 +408,7 @@ namespace YanK.MaterialConverter
             m.surface.cull = (CullMode)Int("_Culling", 2);
             if (m.surface.cull != CullMode.Back) r.Note(F.SurfaceCull, nameof(SurfaceBlock.cull), "_Culling");
             m.surface.castShadow = s.PassEnabled("ShadowCaster");
+            Blending.Coverage(m.surface, s, known: false);
         }
 
         /// <summary>Base color × tint over the background × grab tint: transparent, refracting. Roughness and metallic each a texture times a number.</summary>
@@ -451,7 +465,7 @@ namespace YanK.MaterialConverter
             }
             m.lighting.model = Int("_LitBaseColor", 1) != 0 ? LightingModel.Lambert : LightingModel.Unlit;
             if (m.lighting.model == LightingModel.Unlit) m.lighting.unlit = 1f;
-            Emission(Float("_EmissionStrength", 1f), true);
+            Emission(MochieRead.Emits(s, s.GetColor("_EmissionColor", ColorValue.Black, out _)), Float("_EmissionStrength", 1f), true);
             if (Int("_RainToggle") != 0) m.extra.unsupported.Add(new FeatureNote { id = "weather", property = "_RainToggle" });
             m.extra.vrcFallback = s.GetTag("VRCFallback");
         }
@@ -483,7 +497,7 @@ namespace YanK.MaterialConverter
             int lighting = Int("_LightingToggle");
             m.lighting.model = lighting == 0 ? LightingModel.Unlit : LightingModel.Lambert;
             m.lighting.unlit = lighting == 0 ? 1f : 0f;
-            if (Int("_Emission") != 0) Emission(1f, true);
+            Emission(Int("_Emission") != 0, 1f, true, "_Emission");
             if (s.GetTexture("_SecondTex", TexRole.Color, UvBase.Raw, false)?.texture != null) m.extra.unsupported.Add(new FeatureNote { id = "secondTexture", property = "_SecondTex" });
             foreach (var (id, p) in new[] { ("softParticles", "_Softening"), ("alphaDistance", "_Falloff"), ("colorFilter", "_Filtering"), ("flipbookBlending", "_FlipbookBlending") })
                 if (Int(p) != 0) m.extra.unsupported.Add(new FeatureNote { id = id, property = p });
@@ -503,10 +517,12 @@ namespace YanK.MaterialConverter
             r.Note(F.BaseColor, nameof(BaseBlock.color), null, code: "emissionGlow");
             var map = s.GetTexture("_MainTex", TexRole.Color, UvBase.Main, false);
             r.St("_MainTex", out m.mainUv.tiling, out m.mainUv.offset);
-            var color = s.GetColor("_Color", ColorValue.White, out _) * Float("_EmissionIntensity", 1f);
-            if (!color.IsBlack)
+            var color = s.GetColor("_Color", ColorValue.White, out _);
+            float intensity = Mathf.Max(0f, Float("_EmissionIntensity", 1f));
+            if ((color * intensity).IsBlack) r.Dark(null, "_Color", () => Glow(color, intensity)); else Glow(color * intensity, 1f);
+            void Glow(ColorValue c, float strength)
             {
-                m.emissions.Add(new EmissionBlock { color = color, map = map, fadeWithAlpha = true, gi = s.GlobalIllumination });
+                m.emissions.Add(new EmissionBlock { color = c, map = map, strength = strength, fadeWithAlpha = true, gi = s.GlobalIllumination });
                 r.Note(F.Emission, nameof(EmissionBlock.color), "_Color", 0);
                 if (map != null) r.Note(F.Emission, nameof(EmissionBlock.map), "_MainTex", 0);
             }
@@ -542,18 +558,23 @@ namespace YanK.MaterialConverter
             float km = Float("_Metallic", 0f);
             m.pbr = new PbrBlock { metallic = metal != null ? ScalarInput.From(metal, 0, km) : ScalarInput.Const(km), smoothness = ScalarInput.Const(1f - Float("_Roughness", 0f)), fadeWithAlpha = false };
             r.Note(F.PbrSmoothness, nameof(PbrBlock.smoothness), "_Roughness");
-            if (Int("_EmissionToggle") != 0) Emission(1f, false);
+            Emission(Int("_EmissionToggle") != 0, 1f, false, "_EmissionToggle");
             m.extra.unsupported.Add(new FeatureNote { id = "water", property = null });
         }
 
-        void Emission(float strength, bool fades)
+        /// <param name="toggle">The property that says whether it is on; null = the GI flags do.</param>
+        void Emission(bool on, float strength, bool fades, string toggle = null)
         {
-            var color = s.GetColor("_EmissionColor", ColorValue.Black, out _, s.Has("_EmissionStrength") && s.Has("_GrabpassTint") ? ValueEncoding.Pow22 : ValueEncoding.Auto) * strength;
-            if (color.IsBlack) return;
-            var map = s.GetTexture("_EmissionMap", TexRole.Color, UvBase.Main, false);
-            m.emissions.Add(new EmissionBlock { color = color, map = map, fadeWithAlpha = fades, gi = s.GlobalIllumination });
-            r.Note(F.Emission, nameof(EmissionBlock.color), "_EmissionColor", 0);
-            if (map != null) r.Note(F.Emission, nameof(EmissionBlock.map), "_EmissionMap", 0);
+            var color = s.GetColor("_EmissionColor", ColorValue.Black, out _, s.Has("_EmissionStrength") && s.Has("_GrabpassTint") ? ValueEncoding.Pow22 : ValueEncoding.Auto);
+            if (on && !(color * strength).IsBlack) Add(color * strength, 1f); else r.Dark(!on, "_EmissionColor", () => Add(color, Mathf.Max(0f, strength)), toggle);
+
+            void Add(ColorValue c, float k)
+            {
+                var map = s.GetTexture("_EmissionMap", TexRole.Color, UvBase.Main, false);
+                m.emissions.Add(new EmissionBlock { color = c, map = map, strength = k, fadeWithAlpha = fades, gi = s.GlobalIllumination });
+                r.Note(F.Emission, nameof(EmissionBlock.color), "_EmissionColor", 0);
+                if (map != null) r.Note(F.Emission, nameof(EmissionBlock.map), "_EmissionMap", 0);
+            }
         }
     }
 }

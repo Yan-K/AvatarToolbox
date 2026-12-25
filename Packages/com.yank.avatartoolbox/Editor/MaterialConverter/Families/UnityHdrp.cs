@@ -238,6 +238,8 @@ namespace YanK.MaterialConverter
             };
         }
 
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant) => UnityWriter.DarkHdrp(dark, target, true);
+
         static bool Live(TexInput t) => t != null && t.texture != null;
 
         /// <summary>The copy of an HDRP material is validated once more, as HDRP itself does with a new file.</summary>

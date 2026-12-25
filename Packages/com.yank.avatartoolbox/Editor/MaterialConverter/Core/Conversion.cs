@@ -396,7 +396,25 @@ namespace YanK.MaterialConverter
             // From here on it belongs to whoever saves it.
             item.result.hideFlags = HideFlags.None;
             item.write.finish?.Invoke(item.target);
+            DarkEmission(item);
             Report(item);
+        }
+
+        /// <summary>After finish, which switches emission off when there is none that gives light. A native copy has it already, and Map Only leaves behind what is not to be seen.</summary>
+        static void DarkEmission(ConversionItem item)
+        {
+            var model = item.model;
+            if (model.darkEmission == null || model.emissions.Count > 0 || item.native || item.options.mapOnly) return;
+            var report = item.write.report;
+            if (!item.family.WriteDarkEmission(model.darkEmission, item.target, item.variant))
+            {
+                report.Add(new ReportEntry { grade = Grade.Dropped, field = ModelField.Emission, index = 0, code = "notInTarget" });
+                return;
+            }
+            // Under the same name, so that the animation that lights it does not count as broken (AnimationScan).
+            foreach (var e in item.read.report)
+                if (e.kind == ReportKind.Field && (e.field == ModelField.Emission || e.field == ModelField.EmissionOwnUv) && e.property != null && item.target.Has(e.property))
+                    report.Add(new ReportEntry { field = e.field, index = e.index, member = e.member, property = e.property });
         }
 
         void Save(ConversionItem item)

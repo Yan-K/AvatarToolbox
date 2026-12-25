@@ -270,7 +270,7 @@ namespace YanK.MaterialConverter
                 s.srcColor = solid ? BlendMode.One : BlendMode.SrcAlpha; s.srcAlpha = BlendMode.One;
                 s.dstColor = s.dstAlpha = solid ? BlendMode.Zero : BlendMode.OneMinusSrcAlpha;
                 s.colorOp = s.alphaOp = BlendOp.Add;
-                s.alphaToMask = false;
+                s.alphaToMask = s.alphaToMaskUnset = false;
             }
             if ((copy & CopyState.RenderQueue) == 0) s.queueOffset = 0;
             if ((copy & CopyState.ZWrite) == 0) s.zWrite = null;
@@ -375,6 +375,8 @@ namespace YanK.MaterialConverter
         public abstract Shader PickShader(MaterialModel model, WriteOptions options, out string variant);
         /// <summary>target is a new material made with the shader from PickShader, everything is at its default. variant is the one PickShader gave, never null. Must not read model.native (only the generic family does, for properties of the same name).</summary>
         public abstract void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result);
+        /// <summary>Called after finish, only when the model has no emission that gives light. Writes one that gives none now, so that what lights it later finds its texture and color. The look must not change. False = no place for it.</summary>
+        public virtual bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant) => false;
         public abstract TargetCaps Caps(string variant);
         /// <summary>Map Only: whether this number or color stays as Write left it (true) or goes back to the shader's default (false). Null = as <see cref="MapOnly"/> finds by itself: render state stays, and what a texture made Write change to a switch, a choice, 0 or 1, or from black to a color.
         /// Only for exceptions, like a strength that is 0 by default and gets something in between.</summary>
@@ -429,6 +431,7 @@ namespace YanK.MaterialConverter
         }
 
         public sealed override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result) => ShaderFamilies.Generic.Write(model, target, GenericFamily.IdOf(target.Material.shader), options, result);
+        public sealed override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant) => ShaderFamilies.Generic.WriteDarkEmission(dark, target, GenericFamily.IdOf(target.Material.shader));
         public sealed override TargetCaps Caps(string variant) => ShaderFamilies.Generic.Caps(GenericFamily.IdOf(Variant(variant)?.Load()));
     }
 

@@ -186,7 +186,7 @@ namespace YanK.MaterialConverter
             float cutoff = s.GetFloat("_Cutoff", 0.5f);
             if (SeesAlpha && !shape.refraction && (shape.body == LilBody.Cutout || cutoff > 0.0015f)) { x.cutoff = cutoff; Note(F.SurfaceCutout, nameof(SurfaceBlock.cutoff), "_Cutoff"); }
             if (Blends) x.shadowCutoff = Number("_SubpassCutoff", 0.5f, F.SurfaceCutout, nameof(SurfaceBlock.shadowCutoff));
-            x.alphaToMask = s.GetFloat("_AlphaToMask", shape.body == LilBody.Cutout ? 1f : 0f) != 0f;
+            Blending.Coverage(x, s, usual: shape.body == LilBody.Cutout);
             if (shape.body == LilBody.Cutout && On("_UseDither"))
             {
                 x.dither = Flag("_UseDither", false, F.SurfaceDither, nameof(SurfaceBlock.dither));
@@ -305,8 +305,7 @@ namespace YanK.MaterialConverter
             if (On("_UseMatCap2nd")) Matcap("_MatCap2nd");
             if (On("_UseRim")) Rim();
             if (On("_UseGlitter")) Glitter();
-            if (On("_UseEmission")) Emission("_Emission");
-            if (On("_UseEmission2nd")) Emission("_Emission2nd");
+            Emissions("_Emission", "_Emission2nd");
             if (shape.refraction || shape.gem) Refraction();
             if (shape.fur) Fur();
             Udim();
@@ -621,13 +620,30 @@ namespace YanK.MaterialConverter
             b.faces = Faces(Flag("_BacklightBackfaceMask", true, F.Backlight, nameof(BacklightBlock.faces)));
         }
 
-        void Emission(string n)
+        /// <summary>Those that are on. When none of them gives light, only the first of these, or else the first that is off and has been set up (MaterialModel.darkEmission). One that multiplies never gives any.</summary>
+        void Emissions(params string[] names)
+        {
+            if (names.Any(Lights)) { foreach (string n in names) if (On("_Use" + n.Substring(1))) Emission(n); return; }
+            foreach (bool off in new[] { false, true })
+                foreach (string n in names)
+                    if (m.darkEmission == null && On("_Use" + n.Substring(1)) != off && s.GetInt(n + "BlendMode", 1) != (int)BlendKind.Multiply)
+                        DarkReader.Read(s, m, _report, off, off ? e => DarkReader.IsSetUp(e, s, n + "Color", ColorValue.White) : (System.Func<EmissionBlock, bool>)null, () => Emission(n, true), "_Use" + n.Substring(1));
+        }
+
+        /// <summary>It is on and changes something.</summary>
+        bool Lights(string n)
+        {
+            var color = s.GetColor(n + "Color", ColorValue.White, out float alpha); var blend = (BlendKind)s.GetInt(n + "BlendMode", 1);
+            return On("_Use" + n.Substring(1)) && !(color.IsBlack && (blend == BlendKind.Add || blend == BlendKind.Screen)) && (shape.lite || alpha * s.GetFloat(n + "Blend", 1f) > 0f);
+        }
+
+        void Emission(string n, bool dark = false)
         {
             int i = m.emissions.Count;
             var color = s.GetColor(n + "Color", ColorValue.White, out float alpha);
             var blend = (BlendKind)s.GetInt(n + "BlendMode", 1);
             // Adding black does nothing.
-            if (color.IsBlack && (blend == BlendKind.Add || blend == BlendKind.Screen)) return;
+            if (!dark && color.IsBlack && (blend == BlendKind.Add || blend == BlendKind.Screen)) return;
             Note(F.Emission, nameof(EmissionBlock.color), n + "Color", i);
             int uv = s.GetInt(n + "Map_UVMode", 0);
             var e = new EmissionBlock { color = color, blend = blend, fadeWithAlpha = true, useMapAlpha = !shape.lite, gi = s.GlobalIllumination };
@@ -838,7 +854,7 @@ namespace YanK.MaterialConverter
                 r.shadowMask = Number("_RimShadowMask", 0f, F.Rim, nameof(RimBlock.shadowMask), 0);
                 m.rims.Add(r);
             }
-            if (On("_UseEmission")) Emission("_Emission");
+            Emissions("_Emission");
         }
     }
 }

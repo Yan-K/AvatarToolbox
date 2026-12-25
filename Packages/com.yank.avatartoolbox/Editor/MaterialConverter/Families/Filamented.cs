@@ -154,6 +154,8 @@ namespace YanK.MaterialConverter
 
         public override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result) =>
             new Writer(model, target, IsMain(variant) ? variant : Metallic, options, result).Write();
+
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant) => DarkEmission(dark, target, "_MainTex", false);
     }
 
     /// <summary>Filamented's own settings, which no other family has. They are only written again when the target is Filamented too; until then their notes stand in the model.</summary>

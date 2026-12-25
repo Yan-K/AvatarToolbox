@@ -446,6 +446,17 @@ namespace YanK.MaterialConverter
             LostIf(Live(e.colorOverTime) != null, F.Emission, nameof(EmissionBlock.colorOverTime), first);
         }
 
+        /// <summary>One that gives no light now. There is no switch, so it is off by its color. False = Eye, Gem and Fur have none, an unlit material glows with its main texture there, or its texture or its mask can't go there as it is; then nothing is written.</summary>
+        public bool DarkEmission(EmissionBlock e)
+        {
+            if (!t.Has("_EmissionMap") || !t.GetColor("_EmissionColor", ColorValue.Black, out _).IsBlack || t.GetTexture("_EmissionMap", TexRole.Color, UvBase.Raw) != null) return false;
+            bool masked = DarkReader.IsMasked(e);
+            if (masked && Simple || !DarkReader.SameAlpha(e, false) || Live(e.map) != null && !Put(e.map, "_EmissionMap", Simple, "_EmissionMapUV")) return false;
+            if (!masked || Mask(e.mask, "_EmissionMask", false, "_EmissionMapUV", "_EmissionMaskCH", 1, F.EmissionMask, nameof(EmissionBlock.mask), 0)) return true;
+            t.SetTexture("_EmissionMap", null);
+            return false;
+        }
+
         /// <summary>Unlit: the base and the shadow are black and the main texture glows, so the color does not change with the light (q8 §B9). Done last, after the main texture was baked.</summary>
         void Unlit(IMaterialAccess target)
         {

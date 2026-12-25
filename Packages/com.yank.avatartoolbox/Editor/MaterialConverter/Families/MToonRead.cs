@@ -77,7 +77,7 @@ namespace YanK.MaterialConverter
             if (test) sf.cutoff = Mathf.Clamp01(Number("_Cutoff", 0.5f, F.SurfaceCutout, nameof(SurfaceBlock.cutoff)));
             if (sf.mode != SurfaceMode.Opaque) Note(sf.mode == SurfaceMode.Cutout ? F.SurfaceCutout : F.SurfaceTransparent, nameof(SurfaceBlock.mode), _one ? "_AlphaMode" : "_BlendMode");
             sf.zWrite = s.GetFloat(p + "ZWrite", 1f) != 0f;
-            sf.alphaToMask = s.GetFloat(p + "AlphaToMask", 0f) != 0f;
+            Blending.Coverage(sf, s, p + "AlphaToMask");
             sf.cull = (CullMode)s.GetInt(p + "CullMode", 2);
             if (sf.cull != CullMode.Back) Note(F.SurfaceCull, nameof(SurfaceBlock.cull), _one ? "_DoubleSided" : "_CullMode");
             sf.castShadow = s.PassEnabled("ShadowCaster");
@@ -275,10 +275,15 @@ namespace YanK.MaterialConverter
             m.rims.Add(r);
         }
 
-        void Emission()
+        void Emission(bool dark = false)
         {
             var color = s.GetColor("_EmissionColor", ColorValue.Black, out _);
-            if (color.IsBlack) return;
+            if (color.IsBlack && !dark)
+            {
+                // Black is the only way to switch it off, and also what a new material has.
+                DarkReader.Read(s, m, _result.report, false, x => DarkReader.IsSetUp(x, s, "_EmissionColor", ColorValue.Black), () => Emission(true));
+                return;
+            }
             var e = new EmissionBlock { color = color, fadeWithAlpha = true };
             Note(F.Emission, nameof(EmissionBlock.color), "_EmissionColor");
             e.map = Tex("_EmissionMap", TexRole.Color);

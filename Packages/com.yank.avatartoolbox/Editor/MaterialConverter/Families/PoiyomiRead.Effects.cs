@@ -215,42 +215,50 @@ namespace YanK.MaterialConverter
 
         void Emissions()
         {
-            bool world = _detected.variant != null && _detected.variant.Contains("World");
-            for (int n = 0; n < 4; n++)
-            {
-                string s = PoiyomiNames.Suffix(n);
-                if (!On("_EnableEmission" + s)) continue;
-                int i = _model.emissions.Count;
-                var color = Col("_EmissionColor" + s, Color.white, out float a);
-                // Before 10.0 the alpha did nothing.
-                float strength = Num("_EmissionStrength" + s, 0f) * (Before10 ? 1f : a);
-                if (strength <= 0f || color.IsBlack) continue;
-                var e = new EmissionBlock
+            for (int n = 0; n < 4; n++) if (On("_EnableEmission" + PoiyomiNames.Suffix(n))) Emission(n);
+            // When none gives light: the first that is on, but black or without strength; otherwise the first that is off and has been set up.
+            foreach (bool off in new[] { false, true })
+                for (int n = 0; n < 4; n++)
                 {
-                    color = color, map = Map("_EmissionMap" + s, TexRole.Color, ModelField.Emission, nameof(EmissionBlock.map), i), useMapAlpha = true, strength = strength,
-                    mask = Mask("_EmissionMask" + s, ModelField.EmissionMask, nameof(EmissionBlock.mask), i, "_EmissionMask" + s + "Channel", 0, "_EmissionMaskInvert" + s),
-                    albedoTint = Num("_EmissionBaseColorAsMap" + s, 0f), fluorescence = Num("_EmissionFluorescence" + s, 0f), blend = On("_EmissionReplace" + n) ? BlendKind.Normal : BlendKind.Add, fadeWithAlpha = _fades
-                };
-                if (world) e.gi = _source.GlobalIllumination;
-                if (On("_EmissionBlinkingEnabled" + s))
-                {
-                    float turns = Num("_EmissiveBlink_Velocity" + s, 4f) / (2f * Mathf.PI);
-                    e.blink = new BlinkBlock
-                    {
-                        min = Num("_EmissiveBlink_Min" + s, 0f), max = Num("_EmissiveBlink_Max" + s, 1f), frequency = turns, phase = Num("_EmissionBlinkingOffset" + s, 0f) * turns,
-                        wave = Int("_EmissiveBlink_Mode" + s) == 1 ? BlinkWave.Square : BlinkWave.Sine
-                    };
-                    Note(ModelField.EmissionBlink, nameof(BlinkBlock.frequency), "_EmissiveBlink_Velocity" + s, i);
+                    if (_model.emissions.Count > 0 || _model.darkEmission != null) return;
+                    int slot = n; string s = PoiyomiNames.Suffix(n);
+                    if (On("_EnableEmission" + s) != off) DarkReader.Read(_from, _model, _report, off, off ? e => DarkReader.IsSetUp(e, _from, "_EmissionColor" + s, ColorValue.White) : (System.Func<EmissionBlock, bool>)null, () => Emission(slot, true), "_EnableEmission" + s);
                 }
-                Note(ModelField.Emission, nameof(EmissionBlock.color), "_EmissionColor" + s, i); Note(ModelField.Emission, nameof(EmissionBlock.strength), "_EmissionStrength" + s, i);
-                _model.emissions.Add(e);
+        }
 
-                UnknownIf(On("_ScrollingEmission" + s), "emissionScroll", "_ScrollingEmission" + s);
-                UnknownIf(On("_EmissionCenterOutEnabled" + s), "emissionCenterOut", "_EmissionCenterOutEnabled" + s);
-                UnknownIf(On("_EnableGITDEmission" + s), "emissionInDark", "_EnableGITDEmission" + s);
-                UnknownIf(On("_EmissionHueShiftEnabled" + s) && (Num("_EmissionHueShift" + s, 0f) != 0f || Num("_EmissionHueShiftSpeed" + s, 0f) != 0f || Num("_EmissionSaturation" + s, 0f) != 0f), "effectHue", "_EmissionHueShiftEnabled" + s);
-                Global("_EmissionMask" + n + "GlobalMask");
+        void Emission(int n, bool dark = false)
+        {
+            string s = PoiyomiNames.Suffix(n);
+            int i = _model.emissions.Count;
+            var color = Col("_EmissionColor" + s, Color.white, out float a);
+            // Before 10.0 the alpha did nothing.
+            float strength = Num("_EmissionStrength" + s, 0f) * (Before10 ? 1f : a);
+            if (!dark && (strength <= 0f || color.IsBlack)) return;
+            var e = new EmissionBlock
+            {
+                color = color, map = Map("_EmissionMap" + s, TexRole.Color, ModelField.Emission, nameof(EmissionBlock.map), i), useMapAlpha = true, strength = strength,
+                mask = Mask("_EmissionMask" + s, ModelField.EmissionMask, nameof(EmissionBlock.mask), i, "_EmissionMask" + s + "Channel", 0, "_EmissionMaskInvert" + s),
+                albedoTint = Num("_EmissionBaseColorAsMap" + s, 0f), fluorescence = Num("_EmissionFluorescence" + s, 0f), blend = On("_EmissionReplace" + n) ? BlendKind.Normal : BlendKind.Add, fadeWithAlpha = _fades
+            };
+            if (_detected.variant != null && _detected.variant.Contains("World")) e.gi = _source.GlobalIllumination;
+            if (On("_EmissionBlinkingEnabled" + s))
+            {
+                float turns = Num("_EmissiveBlink_Velocity" + s, 4f) / (2f * Mathf.PI);
+                e.blink = new BlinkBlock
+                {
+                    min = Num("_EmissiveBlink_Min" + s, 0f), max = Num("_EmissiveBlink_Max" + s, 1f), frequency = turns, phase = Num("_EmissionBlinkingOffset" + s, 0f) * turns,
+                    wave = Int("_EmissiveBlink_Mode" + s) == 1 ? BlinkWave.Square : BlinkWave.Sine
+                };
+                Note(ModelField.EmissionBlink, nameof(BlinkBlock.frequency), "_EmissiveBlink_Velocity" + s, i);
             }
+            Note(ModelField.Emission, nameof(EmissionBlock.color), "_EmissionColor" + s, i); Note(ModelField.Emission, nameof(EmissionBlock.strength), "_EmissionStrength" + s, i);
+            _model.emissions.Add(e);
+
+            UnknownIf(On("_ScrollingEmission" + s), "emissionScroll", "_ScrollingEmission" + s);
+            UnknownIf(On("_EmissionCenterOutEnabled" + s), "emissionCenterOut", "_EmissionCenterOutEnabled" + s);
+            UnknownIf(On("_EnableGITDEmission" + s), "emissionInDark", "_EnableGITDEmission" + s);
+            UnknownIf(On("_EmissionHueShiftEnabled" + s) && (Num("_EmissionHueShift" + s, 0f) != 0f || Num("_EmissionHueShiftSpeed" + s, 0f) != 0f || Num("_EmissionSaturation" + s, 0f) != 0f), "effectHue", "_EmissionHueShiftEnabled" + s);
+            Global("_EmissionMask" + n + "GlobalMask");
         }
 
         // ── Outline ──

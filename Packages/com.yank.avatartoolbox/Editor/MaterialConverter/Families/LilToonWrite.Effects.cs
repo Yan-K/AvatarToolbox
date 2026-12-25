@@ -360,6 +360,32 @@ namespace YanK.MaterialConverter
             if (Blends && !e.fadeWithAlpha) Near(F.Emission, nameof(EmissionBlock.fadeWithAlpha), n + "Color", "fadeTogether", i);
         }
 
+        /// <summary>One that gives no light now: into the first slot, with the switch as it was. False = there is no such slot, or its texture or its mask can't go there as it is; then nothing is written.</summary>
+        public bool Dark(EmissionBlock e)
+        {
+            const string n = "_Emission";
+            var at = new At(n + "Map", LilSlot.RawMotion, F.Emission, nameof(EmissionBlock.map), 0, 4);
+            var map = Live(e.map); bool exact = true;
+            var own = map == null ? null : LilUv.Own(map, at.slot, uv, out exact, out _);
+            if (!t.Has("_UseEmission") || map != null && (!exact || map.slice >= 0 || !OnSet(at, map)) || !DarkReader.SameAlpha(e, !shape.lite) || shape.lite && DarkReader.IsMasked(e)) return false;
+            float strength = e.strength * DarkReader.Part(e);
+            if (DarkReader.IsMasked(e))
+            {
+                var over = new At(n + "BlendMask", LilSlot.RawMotion, F.EmissionMask, nameof(EmissionBlock.mask), 0);
+                var mask = Live(e.mask);
+                // One channel of a gray texture is the same as its color.
+                bool gray = mask.tex != null && mask.SingleChannel >= 0 && mask.SingleChannel < 3 && BakeDecision.Look.At(mask.tex.texture).IsGray && !NonToon.HasHoles(mask.tex);
+                strength = e.strength * (gray ? Mask3(over, new ScalarInput { tex = mask.tex, mode = MaskMode.Rgb, scale = mask.scale, offset = mask.offset, clamp01 = mask.clamp01, times = mask.times }) : EmissionMask(over, e));
+                if (_result.report.Any(r => r.grade != Grade.Exact)) { Set(over, null, new UvTransform()); return false; }
+            }
+            if (map != null) Set(at, map, own);
+            t.SetColor(n + "Color", e.color * (shape.lite ? strength : Mathf.Max(strength, 1f)), 1f);
+            if (!shape.lite) { t.SetFloat(n + "Blend", Mathf.Clamp01(strength)); t.SetFloat(n + "BlendMode", (float)BlendKind.Add); t.SetFloat(n + "MainStrength", Mathf.Clamp01(e.albedoTint)); }
+            Flag("_UseEmission", !e.off);
+            if (!e.off) t.Material.globalIlluminationFlags = e.gi;
+            return true;
+        }
+
         void Blink(EmissionBlock e, int i, string n, ref float strength)
         {
             if (!(e.blink is BlinkBlock b)) return;

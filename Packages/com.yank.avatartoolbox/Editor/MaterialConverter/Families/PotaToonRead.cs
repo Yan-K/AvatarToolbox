@@ -88,6 +88,7 @@ namespace YanK.MaterialConverter
             var sf = m.surface;
             sf.cull = (CullMode)s.GetInt("_Cull", 2);
             if (sf.cull != CullMode.Back) Note(F.SurfaceCull, nameof(SurfaceBlock.cull), "_Cull");
+            Blending.Coverage(sf, s, known: false);
             if (_kind == PotaKind.Fur)
             {
                 // The body is always opaque; Transparent only fades the tips.
@@ -425,10 +426,15 @@ namespace YanK.MaterialConverter
             m.matcaps.AddRange(add);
         }
 
-        void Emission()
+        void Emission(bool dark = false)
         {
             var color = s.GetColor("_EmissionColor", ColorValue.Black, out float strength);
-            if (strength <= 0f || color.Max <= 1e-5f) return;
+            if (!dark && (strength <= 0f || color.Max <= 1e-5f))
+            {
+                // There is no switch, and black is also what a new material has.
+                DarkReader.Read(s, m, _result.report, false, x => DarkReader.IsSetUp(x, s, "_EmissionColor", ColorValue.Black), () => Emission(true));
+                return;
+            }
             var e = new EmissionBlock { color = color, strength = strength, fadeWithAlpha = true, gi = s.GlobalIllumination };
             e.map = Tex("_EmissionMap", TexRole.Color, Simple, "_EmissionMapUV");
             if (!Simple) e.mask = Mask("_EmissionMask", "_EmissionMaskCH", 1, false, "_EmissionMapUV");

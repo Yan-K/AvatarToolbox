@@ -12,6 +12,25 @@ namespace YanK.MaterialConverter
         /// <summary>Same name and type first, then what the model holds for the slots the names tell. Reads model.native for the first, the only writer that may.</summary>
         public override void Write(MaterialModel model, IMaterialAccess target, string variant, WriteOptions options, WriteResult result) => new Writer(model, target, options, result).Run();
 
+        /// <summary>The switch is _EMISSION where the shader has it; without it, or when the shader's own settings turn it on again, the color has to keep it dark.</summary>
+        public override bool WriteDarkEmission(EmissionBlock dark, IMaterialAccess target, string variant)
+        {
+            var shader = target.Material.shader; var to = ShaderProfile.Of(shader);
+            string color = to[Slot.EmissionColor], mapName = to[Slot.EmissionMap], strength = to[Slot.EmissionStrength], main = to[Slot.BaseMap];
+            // A texture alone would light up.
+            if (color == null || !UnityWriter.Dark(dark, out var map, out var value) || map != null && mapName == null || !UnityWriter.Fits(map, main != null ? LilUv.Of(target, main) : new UvTransform())) return false;
+            target.SetColor(color, value, 1f);
+            if (strength != null) target.SetFloat(strength, 1f);
+            if (map != null) target.SetTexture(mapName, map);
+            bool switches = Declares(shader, "_EMISSION");
+            if (switches) target.SetKeyword("_EMISSION", !dark.off);
+            to.ApplyDrawers(target);
+            target.Material.globalIlluminationFlags = DarkFlags(dark, ActivePipeline.Current == PipelineMask.Urp);
+            Validate(target.Material);
+            if (!switches || target.Keyword("_EMISSION")) target.SetColor(color, ColorValue.Black, 1f);
+            return true;
+        }
+
         sealed class Writer
         {
             readonly MaterialModel m;
