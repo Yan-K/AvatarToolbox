@@ -108,5 +108,20 @@ namespace YanK.PhysicsConverter
             }
             return Fit(samples, targetAxis);
         }
+
+        /// <summary>The same curve in less of the range: what was at 1 is at <paramref name="share"/>.</summary>
+        public static AnimationCurve Shorten(AnimationCurve curve, float share)
+        {
+            var shorter = CurveParam.Clone(curve);
+            var keys = shorter.keys;
+            for (int i = 0; i < keys.Length; i++)
+            {
+                keys[i].time *= share;
+                keys[i].inTangent /= share;
+                keys[i].outTangent /= share;
+            }
+            shorter.keys = keys;
+            return shorter;
+        }
     }
 }

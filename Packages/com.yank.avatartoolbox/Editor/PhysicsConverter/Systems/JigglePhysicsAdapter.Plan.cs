@@ -49,6 +49,8 @@ namespace YanK.PhysicsConverter
             public bool ExcludesRoot;
             /// <summary>Parents come first.</summary>
             public readonly List<Joint> Joints = new List<Joint>();
+            /// <summary>The bones that its root had to be moved up by. They stand still, and its own joints come after them.</summary>
+            public readonly List<Transform> Before = new List<Transform>();
             /// <summary>What it leaves out, before the others are considered.</summary>
             public readonly List<Transform> Excluded = new List<Transform>();
             public Dictionary<BoneSample, JiggleForce> Forces;
@@ -57,6 +59,8 @@ namespace YanK.PhysicsConverter
             public float LimitSoften;
 
             public bool IsNew => Component.NewId != 0;
+            /// <summary>Where the bones begin that it is there for.</summary>
+            public Transform OwnRoot => Before.Count > 0 ? Joints[Before.Count].Bone : Root;
             public IEnumerable<BoneSample> Segments => Joints.SelectMany(j => j.Segments);
             public bool HasRadius => Joints.Count > 0 ? Joints.Exists(j => !j.IsOwnEnd && j.Sample.Radius > 0f) : Set.Chains.Exists(c => c.Bones.Exists(b => b.Radius > 0f));
         }
@@ -159,7 +163,9 @@ namespace YanK.PhysicsConverter
 
             var rig = RigFrom(chain, 0, moves, roots);
             var children = rig.Joints[0].Children;
-            if (!rig.ExcludesRoot || children.Count <= kMostChildren) return new List<Rig> { rig };
+            // What leads to the root of another one is not left out in the end, so it is one more child.
+            bool HasRoom() => children.Count + rig.Root.Cast<Transform>().Count(t => !children.Exists(c => c.Bone == t) && roots.Exists(r => r.IsChildOf(t))) <= kMostChildren;
+            if (!rig.ExcludesRoot || HasRoom()) return new List<Rig> { rig };
             return children.Select(c => bones.IndexOf(c.Sample)).Where(i => moves[i]).Select(i => RigFrom(chain, i, moves, roots)).ToList();
         }
 
@@ -390,8 +396,6 @@ namespace YanK.PhysicsConverter
             // Without these two the component takes the rest for old data and changes it.
             Write(kData + "hasSerializedData", FieldValue.Of(true));
             Write(kData + "serializedVersion", FieldValue.Of(kVersion));
-            Write(kData + "rootBone", FieldValue.Of(ObjectRef.To(rig.Root)));
-            Write(kData + "excludeRoot", FieldValue.Of(rig.ExcludesRoot));
             Write("animatedParameters", FieldValue.Of(false));
             Write(kInput + "advancedToggle", FieldValue.Of(true));
             Write(kInput + "collisionToggle", FieldValue.Of(collides));

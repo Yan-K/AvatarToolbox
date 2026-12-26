@@ -23,6 +23,7 @@ namespace YanK.PhysicsConverter
         private readonly ScanResult _scan;
         private readonly List<SessionDraft> _sessions = new List<SessionDraft>();
         private readonly Dictionary<SystemId, Issue> _cannotWrite = new Dictionary<SystemId, Issue>();
+        private List<Helper> _helpers = new List<Helper>();
         private readonly Dictionary<SourceItem, HashSet<Transform>> _simulated = new Dictionary<SourceItem, HashSet<Transform>>();
 
         public Planning(IReadOnlyList<ISystemAdapter> adapters, ITypeFinder types, ScanResult scan, ConversionRequest request)
@@ -407,6 +408,8 @@ namespace YanK.PhysicsConverter
                            where added.Helper != HelperKind.None
                            select new Helper { Object = ObjectRef.New(added.NewId).AsTransform, Added = added, Owner = draft, Anchor = AnchorOf(added.Parent) }).ToList();
 
+            _helpers = helpers;
+
             if (helpers.Count > 0)
             {
                 var sources = new HashSet<SourceItem>(converted.Select(d => d.Source));
@@ -441,6 +444,8 @@ namespace YanK.PhysicsConverter
             foreach (var helper in inside)
                 if (!helper.Owner.Needs.Contains(draft)) helper.Owner.Needs.Add(draft);
         }
+
+        public IEnumerable<ObjectRef> HelpersOn(Transform bone) => _helpers.Where(h => h.Anchor == bone).Select(h => h.Object);
 
         private static List<Helper> Inside(IEnumerable<Chain> chains, List<Helper> helpers)
         {

@@ -13,7 +13,8 @@ namespace YanK.PhysicsConverter
     /// </summary>
     public sealed partial class JigglePhysicsAdapter : IPhysicsAdapter, ISceneCheck
     {
-        private const string kData = "jiggleRigData.", kInput = kData + "jiggleTreeInputParameters.", kColliders = kData + "jiggleColliders";
+        private const string kData = "jiggleRigData.", kInput = kData + "jiggleTreeInputParameters.", kColliders = kData + "jiggleColliders", kExcluded = kData + "excludedTransforms";
+        private static readonly string[] kCurves = { "stiffness", "angleLimit", "stretch", "drag", "airDrag", "gravity", "collisionRadius" };
         private const string kGrabLock = kData + "lockFromGrabbing", kGrabStretch = kData + "maxGrabStretch";
         private const string kVersion = "v0.0.2";
         /// <summary>The steps per second that the values were most likely made for: Unity's default, and that of Basis.</summary>
@@ -160,7 +161,7 @@ namespace YanK.PhysicsConverter
                 {
                     var rig = new ReadRig { Component = component, Root = fields.FindProperty(kData + "rootBone")?.objectReferenceValue as Transform, Excluded = new HashSet<Transform>() };
                     rig.IsOn = rig.Root && ((Behaviour)component).enabled && IsActive(component.transform, context.Root);
-                    var excluded = fields.FindProperty(kData + "excludedTransforms");
+                    var excluded = fields.FindProperty(kExcluded);
                     for (int i = 0; excluded != null && i < excluded.arraySize; i++)
                         if (excluded.GetArrayElementAtIndex(i).objectReferenceValue is Transform t && t) rig.Excluded.Add(t);
                     rigs.Add(rig);
@@ -206,7 +207,7 @@ namespace YanK.PhysicsConverter
         private bool ReadChains(Fields fields, ChainSet set, IReadOnlyList<ReadRig> rigs, ReadContext context)
         {
             var root = set.RootField;
-            set.Exclusions.AddRange(fields.References<Transform>(kData + "excludedTransforms", Feature.Exclusions).Where(t => t).Distinct());
+            set.Exclusions.AddRange(fields.References<Transform>(kExcluded, Feature.Exclusions).Where(t => t).Distinct());
             var others = new HashSet<Transform>(rigs.Where(r => r.Root && r.Root != root).Select(r => r.Root));
             var skinned = SkinnedIn(context);
             var rules = new WalkRules

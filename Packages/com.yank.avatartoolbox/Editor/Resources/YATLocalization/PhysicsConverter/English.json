@@ -18,6 +18,7 @@
     "ypcReferenced": "{0} uses this component and will lose it",
     "ypcReEnables": "An animation turns the original component back on",
     "ypcExcludedFrom": "Adds {0} to the ignore list of {1}",
+    "ypcLetIn": "Removes {0} from the ignore list of {1}",
     "ypcAddsObject": "Adds {0}",
     "ypcAddsAsset": "Adds {0}",
     "ypcLongChain": "Long chains swing differently in {0}",

@@ -18,6 +18,7 @@
     "ypcReferenced": "{0} がこのコンポーネントを使用しており、参照が失われます",
     "ypcReEnables": "アニメーションが元のコンポーネントを再びオンにします",
     "ypcExcludedFrom": "{1} の無視リストに {0} を追加します",
+    "ypcLetIn": "{1} の無視リストから {0} を外します",
     "ypcAddsObject": "{0} を追加します",
     "ypcAddsAsset": "{0} を追加します",
     "ypcLongChain": "長いチェーンは {0} では揺れ方が変わります",

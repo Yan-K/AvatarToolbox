@@ -18,6 +18,7 @@
     "ypcReferenced": "{0} 使用了此组件，转换后会失去引用",
     "ypcReEnables": "有动画会重新打开原来的组件",
     "ypcExcludedFrom": "将 {0} 加入 {1} 的忽略列表",
+    "ypcLetIn": "将 {0} 从 {1} 的忽略列表移除",
     "ypcAddsObject": "添加 {0}",
     "ypcAddsAsset": "添加 {0}",
     "ypcLongChain": "长链在 {0} 中的摆动方式不同",

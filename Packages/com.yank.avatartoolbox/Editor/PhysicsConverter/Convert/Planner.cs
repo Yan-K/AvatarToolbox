@@ -151,6 +151,9 @@ namespace YanK.PhysicsConverter
         /// <summary>The target's objects for a collider, planned when the first chain asks for them.</summary>
         public IReadOnlyList<ObjectRef> Colliders(ColliderSpec collider) => collider != null ? _planning.Colliders(_draft, collider) : Array.Empty<ObjectRef>();
 
+        /// <summary>What the plan adds right below a bone. Only known when the exclusions are planned.</summary>
+        public IEnumerable<ObjectRef> HelpersOn(Transform bone) => _planning.HelpersOn(bone);
+
         /// <summary>
         /// Plans something that several items need once for every key. For a collider that takes more than itself to plan, the key
         /// is a tuple that starts with the <see cref="ColliderSpec"/>.

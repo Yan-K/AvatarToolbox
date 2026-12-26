@@ -18,6 +18,7 @@
     "ypcReferenced": "{0}에서 이 컴포넌트를 사용 중이며 참조를 잃게 됩니다",
     "ypcReEnables": "애니메이션이 원본 컴포넌트를 다시 켭니다",
     "ypcExcludedFrom": "{1}의 무시 목록에 {0} 추가",
+    "ypcLetIn": "{1}의 무시 목록에서 {0} 제거",
     "ypcAddsObject": "{0} 추가",
     "ypcAddsAsset": "{0} 추가",
     "ypcLongChain": "긴 체인은 {0}에서 다르게 흔들립니다",

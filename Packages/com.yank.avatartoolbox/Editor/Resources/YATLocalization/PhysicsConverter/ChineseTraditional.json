@@ -18,6 +18,7 @@
     "ypcReferenced": "{0} 使用了這個元件，轉換後會失去參照",
     "ypcReEnables": "有動畫會重新開啟原本的元件",
     "ypcExcludedFrom": "將 {0} 加入 {1} 的忽略清單",
+    "ypcLetIn": "將 {0} 從 {1} 的忽略清單移除",
     "ypcAddsObject": "新增 {0}",
     "ypcAddsAsset": "新增 {0}",
     "ypcLongChain": "長鏈在 {0} 中的擺動方式不同",
