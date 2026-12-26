@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.1.3 - 2026-12-26
+- Fixed: 2.1.2 was missing on npm
+
 ## 2.1.2 - 2026-12-26
 - New: can be installed and updated in Unity's Package Manager from npm, see Install in the README
 
