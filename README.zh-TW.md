@@ -24,7 +24,15 @@
 - VCC / ALCOM：加入 [Explosive Theorem Lab. 的 VPM 清單](https://xtlcdn.github.io/vpm/)，再把 Yan-K Avatar Toolbox 加到專案
 - Booth：從 [Booth 頁面](https://yan-k.booth.pm/items/8191277)取得
 - GitHub：從 [Releases](https://github.com/Yan-K/AvatarToolbox/releases) 下載 `.unitypackage`，再匯入 Unity
-- Package Manager：先安裝 [Git](https://git-scm.com/)，在 Unity 的 Package Manager 選 `+` > `Install package from git URL…`（Unity 2022.3 是 `Add package from git URL…`），貼上：
+- Package Manager：開啟 `Edit` > `Project Settings` > `Package Manager`，用下面的內容新增一個 Scoped Registry，再到 Package Manager 的 `My Registries` 安裝 Yan-K Avatar Toolbox
+
+  ```text
+  Name: Yan-K
+  URL: https://registry.npmjs.org
+  Scope: com.yank
+  ```
+
+- Git：先安裝 [Git](https://git-scm.com/)，在 Unity 的 Package Manager 選 `+` > `Install package from git URL…`（Unity 2022.3 是 `Add package from git URL…`），貼上：
 
   ```text
   https://github.com/Yan-K/AvatarToolbox.git?path=/Packages/com.yank.avatartoolbox
