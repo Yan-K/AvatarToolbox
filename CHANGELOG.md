@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.1.2 - 2026-12-26
+- New: can be installed and updated in Unity's Package Manager from npm, see Install in the README
+
 ## 2.1.1 - 2026-12-26
 - Pose Editor: hides its handles while another tool (Motion Master) has the Scene view, pressing Edit brings them back
 - Material Converter: an emission that is black or switched off keeps its texture and color, so animations and scripts can still light it
