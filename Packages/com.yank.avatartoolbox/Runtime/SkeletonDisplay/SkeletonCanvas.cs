@@ -61,7 +61,9 @@ namespace YanK
         // Some in turn, so none is filled again right after it was drawn.
         private static readonly Mesh[] s_meshes = new Mesh[4];
         private static int s_turn;
-        private static Material s_material;
+        /// <summary>One for each part of the mesh, as they blend differently.</summary>
+        private static readonly Material[] s_materials = new Material[4];
+        private static CommandBuffer s_buffer;
 
         /// <param name="size">The view in pixels.</param>
         /// <param name="scale">How many pixels a line of width 1 has.</param>
@@ -105,18 +107,18 @@ namespace YanK
             }
             var mesh = Fill();
 
-            var before = RenderTexture.active;
-            RenderTexture.active = _texture;
+            // Not Graphics.DrawMeshNow: while the Scene view draws, that uses its camera whatever GL.LoadPixelMatrix has set.
+            s_buffer.Clear();
+            s_buffer.SetRenderTarget(_texture);
             // The edges' colour: where they fade out, it is mixed in.
-            GL.Clear(false, true, new Color32(s_edge.r, s_edge.g, s_edge.b, 0));
+            s_buffer.ClearRenderTarget(false, true, new Color32(s_edge.r, s_edge.g, s_edge.b, 0));
+            s_buffer.SetViewProjectionMatrices(Matrix4x4.identity, Matrix4x4.Ortho(0f, s_size.x, 0f, s_size.y, -1f, 100f));
+            for (int i = 0; i < s_materials.Length; i++) s_buffer.DrawMesh(mesh, Matrix4x4.identity, s_materials[i], i, 0);
+
+            var before = RenderTexture.active;
+            // It leaves the camera's matrices behind, and GUI is drawn next.
             GL.PushMatrix();
-            GL.LoadPixelMatrix(0f, s_size.x, 0f, s_size.y);
-            // First how much each pixel covers: the edges all alike, however many lie on each other, and all of it below a fill.
-            Pass(mesh, 0, BlendMode.One, BlendMode.OneMinusSrcAlpha);
-            Pass(mesh, 1, BlendMode.Zero, BlendMode.SrcAlpha);
-            Pass(mesh, 2, BlendMode.One, BlendMode.OneMinusSrcAlpha);
-            // Then the colours, one shape over the other. This leaves the alpha as it is.
-            Pass(mesh, 3, BlendMode.DstAlpha, BlendMode.OneMinusSrcAlpha);
+            Graphics.ExecuteCommandBuffer(s_buffer);
             GL.PopMatrix();
             RenderTexture.active = before;
 
@@ -379,24 +381,19 @@ namespace YanK
             return mesh;
         }
 
-        private static void Pass(Mesh mesh, int part, BlendMode source, BlendMode target)
-        {
-            s_material.SetInt("_SrcBlend", (int)source);
-            s_material.SetInt("_DstBlend", (int)target);
-            s_material.SetPass(0);
-            Graphics.DrawMeshNow(mesh, Matrix4x4.identity, part);
-        }
-
         private static bool Prepare()
         {
-            if (s_material != null && s_meshes[0] != null) return true;
+            if (s_materials[0] != null && s_meshes[0] != null) return true;
             var shader = Shader.Find("Hidden/Internal-Colored");
             if (shader == null) return false;
             Forget();
-            s_material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave, name = "Skeleton Display" };
-            s_material.SetInt("_Cull", (int)CullMode.Off);
-            s_material.SetInt("_ZWrite", 0);
-            s_material.SetInt("_ZTest", (int)CompareFunction.Always);
+            // First how much each pixel covers: the edges all alike, however many lie on each other, and all of it below a fill.
+            s_materials[0] = Make(shader, BlendMode.One, BlendMode.OneMinusSrcAlpha);
+            s_materials[1] = Make(shader, BlendMode.Zero, BlendMode.SrcAlpha);
+            s_materials[2] = Make(shader, BlendMode.One, BlendMode.OneMinusSrcAlpha);
+            // Then the colours, one shape over the other. This leaves the alpha as it is.
+            s_materials[3] = Make(shader, BlendMode.DstAlpha, BlendMode.OneMinusSrcAlpha);
+            s_buffer = new CommandBuffer { name = "Skeleton Display" };
             for (int i = 0; i < s_meshes.Length; i++)
             {
                 s_meshes[i] = new Mesh { hideFlags = HideFlags.HideAndDontSave, name = "Skeleton Display" };
@@ -404,6 +401,17 @@ namespace YanK
             }
             AssemblyReloadEvents.beforeAssemblyReload += Forget;
             return true;
+        }
+
+        private static Material Make(Shader shader, BlendMode source, BlendMode target)
+        {
+            var material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave, name = "Skeleton Display" };
+            material.SetInt("_SrcBlend", (int)source);
+            material.SetInt("_DstBlend", (int)target);
+            material.SetInt("_Cull", (int)CullMode.Off);
+            material.SetInt("_ZWrite", 0);
+            material.SetInt("_ZTest", (int)CompareFunction.Always);
+            return material;
         }
 
         private static void Forget()
@@ -414,8 +422,13 @@ namespace YanK
                 if (s_meshes[i] != null) Object.DestroyImmediate(s_meshes[i]);
                 s_meshes[i] = null;
             }
-            if (s_material != null) Object.DestroyImmediate(s_material);
-            s_material = null;
+            for (int i = 0; i < s_materials.Length; i++)
+            {
+                if (s_materials[i] != null) Object.DestroyImmediate(s_materials[i]);
+                s_materials[i] = null;
+            }
+            s_buffer?.Release();
+            s_buffer = null;
         }
     }
 }

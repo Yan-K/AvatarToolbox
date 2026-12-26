@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Fixed: the Skeleton Display overlay drew the skeletons in the Scene view mirrored and in the wrong place, or not at all
+
 ## 2.1.4 - 2026-12-26
 - Fixed: Physics Converter refused chains for JigglePhysics when their root is below a bone that another chain ignores, such as long hair tails; they now convert and move
 - Fixed: the Update button showed up for the version that is already installed, after a local package had been updated in place
