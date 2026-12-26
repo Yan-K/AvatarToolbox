@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditorInternal;
@@ -63,6 +64,9 @@ namespace YanK
 		/// </summary>
 		public static void CheckOnWindowOpen()
 		{
+			// A package that was updated in place does not always reload the scripts.
+			_currentVersion = null;
+
 			// Surface a cached result immediately so the button can show without waiting on network.
 			if (string.IsNullOrEmpty(_latestVersion))
 			{
@@ -221,27 +225,28 @@ namespace YanK
 			return best;
 		}
 
+		[Serializable]
+		private class PackageFile { public string version; }
+
+		/// <summary>
+		/// The version in the package's own file. The Package Manager only knows the one it saw when it last resolved the
+		/// packages, which stays the old one when the files of a local package are updated.
+		/// </summary>
 		private static string ResolveCurrentVersion()
 		{
-			try
-			{
-				var info = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(YanKUpdateChecker).Assembly);
-				if (info != null && !string.IsNullOrEmpty(info.version)) return info.version;
-			}
-			catch { /* fall through to manual read */ }
+			UnityEditor.PackageManager.PackageInfo info = null;
+			try { info = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(YanKUpdateChecker).Assembly); }
+			catch { /* the file is still there */ }
 
 			try
 			{
-				var asset = AssetDatabase.LoadAssetAtPath<TextAsset>("Packages/com.yank.avatartoolbox/package.json");
-				if (asset != null)
-				{
-					var m = Regex.Match(asset.text, "\"version\"\\s*:\\s*\"([0-9.]+)\"");
-					if (m.Success) return m.Groups[1].Value;
-				}
+				string file = Path.Combine(info != null ? info.resolvedPath : Path.GetFullPath("Packages/com.yank.avatartoolbox"), "package.json");
+				string version = JsonUtility.FromJson<PackageFile>(File.ReadAllText(file))?.version;
+				if (!string.IsNullOrEmpty(version)) return version;
 			}
-			catch { /* ignore */ }
+			catch { /* what the Package Manager knows has to do */ }
 
-			return null;
+			return string.IsNullOrEmpty(info?.version) ? null : info.version;
 		}
 
 		// ------------------------------------------------------------------
