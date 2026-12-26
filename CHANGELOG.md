@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.1 - 2026-12-26
 - Pose Editor: hides its handles while another tool (Motion Master) has the Scene view, pressing Edit brings them back
 - Material Converter: an emission that is black or switched off keeps its texture and color, so animations and scripts can still light it
 - Material Converter: cutout materials get Alpha to Coverage in Graphlit when the source shader has no setting for it
