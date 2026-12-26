@@ -22,6 +22,6 @@ All tools are in the `Tools/Yan-K` menu.
 
 ## Links
 
-- Guide: [English](https://github.com/Yan-K/Unity-AvatarToolbox#readme) | [繁體中文](https://github.com/Yan-K/Unity-AvatarToolbox/blob/main/README.zh-TW.md) | [日本語](https://github.com/Yan-K/Unity-AvatarToolbox/blob/main/README.ja.md) | [한국어](https://github.com/Yan-K/Unity-AvatarToolbox/blob/main/README.ko.md)
-- [Changelog](https://github.com/Yan-K/Unity-AvatarToolbox/blob/main/CHANGELOG.md)
-- [MIT License](https://github.com/Yan-K/Unity-AvatarToolbox/blob/main/LICENSE)
+- Guide: [English](https://github.com/Yan-K/AvatarToolbox#readme) | [繁體中文](https://github.com/Yan-K/AvatarToolbox/blob/main/README.zh-TW.md) | [日本語](https://github.com/Yan-K/AvatarToolbox/blob/main/README.ja.md) | [한국어](https://github.com/Yan-K/AvatarToolbox/blob/main/README.ko.md)
+- [Changelog](https://github.com/Yan-K/AvatarToolbox/blob/main/CHANGELOG.md)
+- [MIT License](https://github.com/Yan-K/AvatarToolbox/blob/main/LICENSE)

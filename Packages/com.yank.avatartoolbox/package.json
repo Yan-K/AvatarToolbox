@@ -11,7 +11,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Yan-K/Unity-AvatarToolbox.git",
+    "url": "git+https://github.com/Yan-K/AvatarToolbox.git",
     "directory": "Packages/com.yank.avatartoolbox"
   },
   "url": "https://github.com/Yan-K/AvatarToolbox",
