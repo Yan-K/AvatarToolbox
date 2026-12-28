@@ -144,7 +144,7 @@ namespace YanK.PoseEditor
             var found = new PoseMask();
             var pose = PoseClip.Read(clip, Target.Frame, Rig, kept, found);
             if (!found.IsWhole) Complete(pose, found, kept);
-            if (!given && data.clip == clip && data.frame == Target.Frame && PoseClip.Agrees(data.pose, pose, IsLedAside))
+            if (!given && data.clip == clip && data.frame == Target.Frame && PoseClip.Agrees(data.pose, pose, Rig, IsLedAside))
             {
                 // Its mix, its start, its pins and what its eyes look at are still good.
                 data.kept.Clear();
@@ -178,7 +178,7 @@ namespace YanK.PoseEditor
         {
             var data = Data;
             var target = Target;
-            bool isNew = target.IsNew;
+            bool isNew = target.IsNew, other = IsAtOther;
             var clip = target.Make();
             if (clip == null) return;
             // Without this Redo would give back the pose as it was before the clip was made: not keyed.
@@ -198,6 +198,8 @@ namespace YanK.PoseEditor
             // What it was before the mix isn't what the clip has any more.
             if (data.mix.on) data.mix.edited = data.mix.Shows;
             See(clip, target.Frame);
+            // What it was there for, such as an expression, was never read: the next update does, or saving would leave it out.
+            if (other) _seenChanges = -1;
             if (wrote) target.Written();
         }
     }
