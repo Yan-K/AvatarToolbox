@@ -16,7 +16,7 @@ namespace YanK
 		// private and not readonly; a window that was closed starts empty.
 		private List<string> pendingRootPaths = new List<string>();
 		private List<string> sourceGuids = new List<string>();
-		// The files that were not ticked when the scripts were reloaded, by GUID.
+		// The files that were not ticked when the scripts were reloaded or the sources changed last, by GUID.
 		private List<string> untickedGuids = new List<string>();
 		// For the paths in the tree, as of when it was made: a file that was moved since then is not found by its path.
 		private Dictionary<string, string> assetGuids = new Dictionary<string, string>();
@@ -297,7 +297,7 @@ namespace YanK
 		// A script reload took the tree away, but not what it was made from.
 		private bool AwaitsTree => rootNode == null && pendingRootPaths.Count > 0;
 
-		// Before a script reload.
+		// Before a script reload, and before other sources make another tree.
 		private void KeepTicks()
 		{
 			// Not seen since the last one: what was kept then still holds.
@@ -332,12 +332,18 @@ namespace YanK
 			pendingRootPaths.AddRange(paths);
 			sourceGuids = guids;
 
+			CollectWithTicks();
+			RefreshExport();
+		}
+
+		// The same files unticked as when KeepTicks looked; what was not there then is ticked.
+		private void CollectWithTicks()
+		{
 			CollectFromSources();
 			HashSet<string> unticked = new HashSet<string>(untickedGuids);
 			foreach (PackageAssetNode leaf in EnumerateLeaves(rootNode))
 				if (unticked.Contains(assetGuids[leaf.FullPath]))
 					leaf.IsChecked = false;
-			RefreshExport();
 		}
 
 		private static bool IsAsset(string path)

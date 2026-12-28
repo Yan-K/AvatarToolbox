@@ -11,7 +11,12 @@ namespace YanK
 	public partial class SmartPackageTool
 	{
 		private const float SourceRowHeight = 22f;
+		// Until the user drags the list higher or lower, and again after a double-click.
 		private const int SourceRowsShown = 4;
+		// How many rows of the tree a list of sources that is dragged higher leaves.
+		private const int TreeRowsLeft = 3;
+		// What options that are open above the tree always get.
+		private const float LeastOptions = 80f;
 		// As in SmartPackage.uss.
 		private const float LayoutLabelWidth = 100f;
 		// As wide as the name a folder gets at first can be.
@@ -19,6 +24,11 @@ namespace YanK
 
 		private VisualElement exportHead, exportEmpty, exportPage, exportFoot;
 		private ListView sourceList;
+		private YanKGrip sourceGrip;
+		// How many of the sources the user wants to see at once, and how many do in this window.
+		[NonSerialized] private int sourceRows = SourceRowsShown, shownSourceRows = 1;
+		private YanKFold optionFold;
+		private VisualElement treeBar;
 		private Button addSources, addFirstSources, tickAll, tickNone, sortButton, resetExtensions, exportButton;
 		private ToolbarSearchField searchField;
 		private AssetTree exportTree;
@@ -40,21 +50,29 @@ namespace YanK
 			exportButton.AddToClassList("sp-end");
 			sourceList = YanKUI.List(pendingRootPaths, SourceRowHeight, MakeSource, BindSource);
 			sourceList.AddToClassList("sp-sources");
-			return exportHead = YanKUI.Box("sp-head",
+			sourceRows = Mathf.Max(1, EditorPrefs.GetInt(Prefs.SourceRows, SourceRowsShown));
+			sourceGrip = new YanKGrip(() => sourceList.layout.height);
+			sourceGrip.Dragged += DragSources;
+			sourceGrip.Ended += SaveSourceRows;
+			sourceGrip.ResetRequested += ResetSourceRows;
+			exportHead = YanKUI.Box("sp-head",
 				YanKUI.Head(
 					Wrap(
 						addSources,
 						YanKUI.Button(null, L("yspClearSources", "Clear"), ClearSources),
 						YanKUI.Button(null, L("yspReload", "Reload"), ReloadFromSources),
 						exportButton),
-					sourceList),
+					sourceList,
+					sourceGrip),
 				BuildLayout());
+			exportHead.RegisterCallback<GeometryChangedEvent>(_ => FitSources());
+			return exportHead;
 		}
 
 		private VisualElement MakeSource()
 		{
 			VisualElement row = YanKUI.Box("sp-source", new YanKObject());
-			row.Add(YanKUI.Button(null, L("yspRemove", "Remove"), () => RemoveSource((int)row.userData)));
+			row.Add(YanKUI.Flat("close", () => RemoveSource((int)row.userData), L("yspRemove", "Remove"), 14f));
 			return row;
 		}
 
@@ -94,23 +112,28 @@ namespace YanK
 		{
 			List<string> added = paths.ToList();
 			if (added.Count == 0) return;
+			KeepTicks();
 			pendingRootPaths.AddRange(added);
 			sourceGuids.AddRange(added.Select(path => AssetDatabase.AssetPathToGUID(path)));
-			ReloadFromSources();
+			CollectWithTicks();
+			RefreshExport();
 		}
 
 		private void RemoveSource(int index)
 		{
 			if (index < 0 || index >= pendingRootPaths.Count) return;
+			KeepTicks();
 			pendingRootPaths.RemoveAt(index);
 			sourceGuids.RemoveAt(index);
-			ReloadFromSources();
+			CollectWithTicks();
+			RefreshExport();
 		}
 
 		private void ClearSources()
 		{
 			pendingRootPaths.Clear();
 			sourceGuids.Clear();
+			untickedGuids.Clear();
 			ReloadFromSources();
 		}
 
@@ -124,6 +147,66 @@ namespace YanK
 			bool any = NewSelection().Any();
 			addSources.SetEnabled(any);
 			addFirstSources.SetEnabled(any);
+		}
+
+		// --- How many of the sources show at once ---
+
+		// As many as the user wants, unless there are fewer or the window has no room for them.
+		private void FitSources()
+		{
+			int count = pendingRootPaths.Count;
+			// So few all show, as there is nothing to drag then.
+			bool few = count <= SourceRowsShown;
+			shownSourceRows = few ? Mathf.Max(1, count) : Mathf.Min(sourceRows, MostSourceRows());
+			sourceList.style.height = shownSourceRows * SourceRowHeight;
+			YanKUI.Show(sourceGrip, !few);
+		}
+
+		// The first few rows take their place in any window: only what is dragged higher makes room for the tree.
+		private int MostSourceRows()
+		{
+			VisualElement pages = exportPage.parent;
+			// What the list and the page share, also where the head already takes more than the window has.
+			float shared = pages.parent.layout.height - exportFoot.layout.height - pages.layout.y - exportPage.layout.y + sourceList.layout.height;
+			float room = shared - LeastPage();
+			int fit = float.IsNaN(room) ? 0 : Mathf.FloorToInt(room / SourceRowHeight);
+			// The layout is rounded to whole pixels, so with another row there can seem to be a little more or less room. Without
+			// some to spare the list would go back and forth between two heights.
+			if (fit > shownSourceRows)
+				fit = Mathf.Max(shownSourceRows, Mathf.FloorToInt((room - 4f) / SourceRowHeight));
+			return Mathf.Clamp(fit, SourceRowsShown, Mathf.Max(SourceRowsShown, pendingRootPaths.Count));
+		}
+
+		// How high the page has to be for a few rows of the tree, below its bar and the options as FitOptions lets them be.
+		private float LeastPage()
+		{
+			float least = treeBar.layout.height + TreeRowsLeft * AssetTree.RowHeight;
+			if (wide) return least;
+			least += optionFold.layout.height;
+			if (!optionFold.IsOpen) return least;
+			least -= optionScroll.layout.height;
+			return Mathf.Min(least + optionScroll.contentContainer.layout.height, Mathf.Max(least + LeastOptions, least * 2f));
+		}
+
+		private void DragSources(float height)
+		{
+			int rows = Mathf.Clamp(Mathf.RoundToInt(height / SourceRowHeight), 1, MostSourceRows());
+			// Held back by the window, the list has not become what the user wants: that comes back in a higher one.
+			if (rows == shownSourceRows) return;
+			sourceRows = rows;
+			FitSources();
+		}
+
+		private void ResetSourceRows()
+		{
+			sourceRows = SourceRowsShown;
+			SaveSourceRows();
+			FitSources();
+		}
+
+		private void SaveSourceRows()
+		{
+			EditorPrefs.SetInt(Prefs.SourceRows, sourceRows);
 		}
 
 		private VisualElement BuildLayout()
@@ -201,9 +284,10 @@ namespace YanK
 				RefreshExportValues();
 			};
 			noFiles = YanKUI.Text(L("yspNoFiles", "No files"), "sp-none");
-			exportPage = YanKUI.Box("yk-page",
-				BuildOptions(),
-				YanKUI.Box("sp-main", BuildTreeBar(), exportTree.View, noFiles));
+			VisualElement main = YanKUI.Box("sp-main", BuildTreeBar(), exportTree.View, noFiles);
+			// Also when the options above it open.
+			main.RegisterCallback<GeometryChangedEvent>(_ => FitSources());
+			exportPage = YanKUI.Box("yk-page", BuildOptions(), main);
 			exportPage.EnableInClassList("sp-page--wide", wide);
 			exportPage.RegisterCallback<GeometryChangedEvent>(_ => FitOptions());
 			return exportPage;
@@ -228,7 +312,7 @@ namespace YanK
 			showChoice.At(1).tooltip = L("yspShowExportedTip", "The files where they will be in the package.");
 			showChoice.Picked += index => ShowOriginal(index == 0);
 			showGroup = Group(YanKUI.Text(L("yspShow", "Show")), showChoice);
-			return YanKUI.Box("sp-bar", Wrap(files, showGroup));
+			return treeBar = YanKUI.Box("sp-bar", Wrap(files, showGroup));
 		}
 
 		// What stays together where the line is broken.
@@ -393,10 +477,10 @@ namespace YanK
 			typeBlock.Add(YanKUI.Title(L("yspTypeFilter", "Type Filter")));
 			typeBlock.Add(typeRows = YanKUI.Box("sp-types"));
 
-			var fold = new YanKFold(L("yspOptions", "Options"), Prefs.OptionsOpen, false);
-			fold.AddToClassList("sp-options");
-			fold.Add(optionScroll);
-			return fold;
+			optionFold = new YanKFold(L("yspOptions", "Options"), Prefs.OptionsOpen, false);
+			optionFold.AddToClassList("sp-options");
+			optionFold.Add(optionScroll);
+			return optionFold;
 		}
 
 		// Above the tree, open options take half of the page at most.
@@ -404,7 +488,7 @@ namespace YanK
 		{
 			float height = exportPage.layout.height;
 			if (float.IsNaN(height) || height < 1f) return;
-			optionScroll.style.maxHeight = wide ? new StyleLength(StyleKeyword.None) : new StyleLength(Mathf.Max(80f, height * 0.5f));
+			optionScroll.style.maxHeight = wide ? new StyleLength(StyleKeyword.None) : new StyleLength(Mathf.Max(LeastOptions, height * 0.5f));
 		}
 
 		private void ExcludeExtensions(string text)
@@ -456,7 +540,7 @@ namespace YanK
 		private void RefreshExport()
 		{
 			if (!IsBuilt) return;
-			sourceList.style.height = Mathf.Clamp(pendingRootPaths.Count, 1, SourceRowsShown) * SourceRowHeight;
+			FitSources();
 			sourceList.RefreshItems();
 			RefreshAddSources();
 			ShowLayout();

@@ -135,6 +135,77 @@ namespace YanK
 		private void Put(bool open) => EnableInClassList("yk-fold--closed", !open);
 	}
 
+	/// <summary>
+	/// A short bar below something whose height the user sets. It only tells what the mouse asks for: how much of it there is room
+	/// for, and what is kept, is up to the tool.
+	/// </summary>
+	public sealed class YanKGrip : VisualElement
+	{
+		// So much the mouse may slip in a click.
+		private const float kSlip = 3f;
+		private readonly Func<float> _height;
+		private float _from, _start;
+		private bool _dragging;
+
+		/// <summary>The height the mouse asks for at every step of a drag, however low or high; then that the drag is over.</summary>
+		public event Action<float> Dragged;
+		public event Action Ended;
+		/// <summary>A double-click.</summary>
+		public event Action ResetRequested;
+
+		/// <param name="height">How high it is now; asked when a drag begins.</param>
+		public YanKGrip(Func<float> height)
+		{
+			_height = height;
+			AddToClassList("yk-grip");
+			var bar = YanKUI.Box("yk-grip__bar");
+			bar.pickingMode = PickingMode.Ignore;
+			Add(bar);
+			RegisterCallback<PointerDownEvent>(Press);
+			RegisterCallback<PointerMoveEvent>(Move);
+			RegisterCallback<PointerUpEvent>(e =>
+			{
+				if (!this.HasPointerCapture(e.pointerId)) return;
+				e.StopPropagation();
+				this.ReleasePointer(e.pointerId);
+			});
+			RegisterCallback<PointerCaptureOutEvent>(_ => End());
+		}
+
+		private void Press(PointerDownEvent e)
+		{
+			if (e.button != 0) return;
+			e.StopPropagation();
+			if (e.clickCount == 2)
+			{
+				ResetRequested?.Invoke();
+				return;
+			}
+			_from = e.position.y;
+			_start = _height();
+			this.CapturePointer(e.pointerId);
+		}
+
+		private void Move(PointerMoveEvent e)
+		{
+			if (!this.HasPointerCapture(e.pointerId)) return;
+			float way = e.position.y - _from;
+			if (!_dragging && Mathf.Abs(way) < kSlip) return;
+			_dragging = true;
+			// The bar may stay behind the mouse, which then is no longer on it.
+			AddToClassList("yk-grip--dragged");
+			Dragged?.Invoke(_start + way);
+		}
+
+		private void End()
+		{
+			if (!_dragging) return;
+			_dragging = false;
+			RemoveFromClassList("yk-grip--dragged");
+			Ended?.Invoke();
+		}
+	}
+
 	/// <summary>Unity's object field that shows only the object's name, not its type behind it.</summary>
 	public sealed class YanKField : ObjectField
 	{

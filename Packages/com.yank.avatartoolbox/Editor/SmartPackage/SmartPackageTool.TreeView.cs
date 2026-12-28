@@ -193,7 +193,7 @@ namespace YanK
 			public readonly Image Picture = new Image { scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
 			public readonly Label Name = YanKUI.Text(null, "yk-name");
 			public readonly Label Count = YanKUI.Text(null, "sp-count");
-			public readonly Button Close = YanKUI.Button(null, L("yspRemove", "Remove"), null);
+			public readonly Button Close = YanKUI.Flat("close", null, L("yspRemove", "Remove"), 14f);
 			private readonly Label origin = YanKUI.Text(null, "sp-row__origin");
 			private readonly VisualElement indent = YanKUI.Box("sp-row__indent");
 			private readonly VisualElement closedArrow = new YanKIcon("right", 10f), openArrow = new YanKIcon("down", 10f);
@@ -271,6 +271,8 @@ namespace YanK
 		/// </summary>
 		private sealed class AssetTree
 		{
+			public const float RowHeight = 20f;
+
 			private readonly List<TreeItem> items = new List<TreeItem>();
 			private readonly Action<List<TreeItem>> fill;
 			private readonly Func<PackageAssetNode, PackageAssetNode.ToggleState> state;
@@ -287,7 +289,7 @@ namespace YanK
 				this.fill = fill;
 				this.state = state;
 				this.bind = bind;
-				View = YanKUI.List(items, 20f, Make, Bind);
+				View = YanKUI.List(items, RowHeight, Make, Bind);
 				View.selectionType = SelectionType.Single;
 				View.selectionChanged += _ => picked = Has(View.selectedIndex) ? items[View.selectedIndex].Node : null;
 				View.RegisterCallback<KeyDownEvent>(OnKey, TrickleDown.TrickleDown);
