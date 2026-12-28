@@ -7,12 +7,36 @@
 - New: MagicaCloth2 Location in the settings of Physics Converter can put all of them on the avatar root
 - New: Merge Same Settings in Physics Converter puts chains with the same settings into one MagicaCloth2, Dynamic Bone or VRM 0.x component when they swing the same in it (off by default)
 - New: select rows in the list of Physics Converter and press Merge to put any chains into one component, with the settings of the row selected first; the list shows what changes, and Split takes them apart again
+- Pose Editor: Edit no longer switches itself back on after Play Mode, an upload or a bake, when Unity starts, or when an avatar is selected; dragging a character in still switches it on
+- Pose Editor: Edit goes off when another tool (Motion Master) takes the Scene view, and stays off until you press it
+- Pose Editor: when several poses are sent to Idle Master, every character there can be chosen for each; choosing one that another pose goes to swaps the two
+- Pose Editor: a clip of only some body parts or extra bones changes only those, and the clip field keeps its clip
+- Pose Editor: Save asks first when it would replace another clip than the one the clip field shows
 - Fixed: Physics Converter added a YPC End for every chain that ends at the same place on a bone, which made MagicaCloth2 swing differently; such chains now share one
 - Fixed: Physics Converter stopped JigglePhysics chains that were converted earlier when a chain that ignores the bone above them was converted later
 - Fixed: Physics Converter left JigglePhysics chains without their colliders when the chain above them was converted earlier
 - Fixed: the Skeleton Display overlay drew the skeletons in the Scene view mirrored and in the wrong place, or not at all
 - Fixed: Smart Package ticked every file again when a source was added or removed
 - Fixed: Smart Package opened every closed folder again when a source was added or removed
+- Fixed: Pose Editor made both frames of a two-frame animation the same when saving
+- Fixed: Pose Editor lost the expression of a clip when a pose was keyed into it and then saved
+- Fixed: Pose Editor wrote a whole pose into the expression clip of another character with Key
+- Fixed: Pose Editor let the pose of one character replace another's with Key when both were at the same frame of the same clip
+- Fixed: Pose Editor wrote the curves of an extra bone again after they were deleted
+- Fixed: Pose Editor moved the avatar to the origin with clips that rotate the avatar's own object
+- Fixed: Pose Editor listed the extra bones of the last character after an Undo that goes to another one, and could show errors
+- Fixed: Pose Editor could show an error when an avatar was added while a bone was selected
+- Fixed: Pose Editor closed without asking about unsaved changes that were left after a clip of only some body parts was loaded
+- Fixed: Pose Editor could save a pose into the clip a character had before, when its clip was changed while a name was typed
+- Fixed: Pose Editor could put two restored poses on the same avatar after a crash
+- Fixed: Pose Editor backed up unsaved poses only after the next edit when Keep Unsaved Poses After a Crash was switched back on
+- Fixed: Pose Editor could send a pose to the wrong character when the list in Idle Master changed while choosing
+- Fixed: Pose Editor selected a whole closed group of extra bones when another one was added with Ctrl
+- Fixed: Pose Editor showed the worn clothes with Show Only This on unworn ones of the same folder
+- Fixed: Pose Editor's Paste Mirrored, Pin, Reset and Mirror shortcuts changed the last character while the empty page for a new one was open
+- Fixed: Pose Editor deleted a Skeleton Display on a parent object when Show Skeleton in Game View was switched off; now it only disables it
+- Fixed: Pose Editor did not tell characters with the same name apart in the menu for adding one; it now shows their parent object or scene as well
+- Fixed: Pose Editor could not turn the spine by dragging on avatars without a Chest bone
 
 ## 2.1.4 - 2026-12-26
 - Fixed: Physics Converter refused chains for JigglePhysics when their root is below a bone that another chain ignores, such as long hair tails; they now convert and move
