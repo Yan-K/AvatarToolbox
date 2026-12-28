@@ -38,6 +38,8 @@ namespace YanK.PoseEditor
         private string[] _words = Array.Empty<string>();
         private int _primary = PoseStage.Nothing;
         private bool _open = true, _restOpen, _telling, _refreshing;
+        /// <summary>The list was clicked with Ctrl last: that row is added or taken out, the others stay.</summary>
+        private bool _toggles;
 
         /// <summary>An eye was clicked: these chains are to show, or not.</summary>
         public event Action<IReadOnlyList<ExtraChain>, bool> ShownRequested;
@@ -90,6 +92,7 @@ namespace YanK.PoseEditor
             _list.selectionChanged += _ => OnPicked();
             _list.itemsChosen += _ => Fold(_list.selectedItem as Item);
             _list.RegisterCallback<KeyDownEvent>(OnKey, TrickleDown.TrickleDown);
+            _list.RegisterCallback<PointerDownEvent>(e => _toggles = e.actionKey, TrickleDown.TrickleDown);
             Add(_list);
             Refresh();
         }
@@ -199,6 +202,7 @@ namespace YanK.PoseEditor
 
         private void OnKey(KeyDownEvent e)
         {
+            _toggles = false;
             if (e.keyCode != KeyCode.LeftArrow && e.keyCode != KeyCode.RightArrow || !(_list.selectedItem is Item item)) return;
             if (item.Chain != null) return;
             Fold(item, e.keyCode == KeyCode.RightArrow);
@@ -210,7 +214,7 @@ namespace YanK.PoseEditor
         private void OnPicked()
         {
             if (_refreshing) return;
-            var chains = _list.selectedIndices.Where(i => i >= 0 && i < _items.Count && _items[i].Group != null).SelectMany(i => ChainsOf(_items[i])).Distinct().ToList();
+            var chains = _list.selectedIndices.Where(i => i >= 0 && i < _items.Count && _items[i].Group != null).SelectMany(PickedAt).Distinct().ToList();
             // Only the row that opens the rest: nothing to select, and nothing to lose either.
             if (chains.Count == 0 && _list.selectedIndex >= 0) return;
             _telling = true;
@@ -224,19 +228,30 @@ namespace YanK.PoseEditor
             }
         }
 
+        /// <summary>What a selected row stands for: a closed group marked for some of its chains only for those while others are added with Ctrl, else for all of it.</summary>
+        private IReadOnlyList<ExtraChain> PickedAt(int row)
+        {
+            var item = _items[row];
+            var had = _toggles && item.Chain == null && !IsListed(row) ? item.Group.Chains.FindAll(HasSelected) : null;
+            return had != null && had.Count > 0 ? had : ChainsOf(item);
+        }
+
         private static IReadOnlyList<ExtraChain> ChainsOf(Item item) => item.Chain != null ? new[] { item.Chain } : (IReadOnlyList<ExtraChain>)item.Group.Chains;
+
+        private bool HasSelected(ExtraChain chain) => Array.Exists(chain.Bones, _selected.Contains);
+
+        /// <summary>Chains of the group in this row have rows of their own below it.</summary>
+        private bool IsListed(int row) => row + 1 < _items.Count && _items[row + 1].Chain != null;
 
         /// <summary>Marks the rows of the chains with something selected; of a closed group the group's, of an open one only when it is all of them.</summary>
         private void SelectRows()
         {
-            bool Has(ExtraChain chain) => Array.Exists(chain.Bones, _selected.Contains);
             _rows.Clear();
             for (int i = 0; i < _items.Count; i++)
             {
                 var item = _items[i];
                 if (item.Group == null || _selected.Count == 0) continue;
-                bool listed = i + 1 < _items.Count && _items[i + 1].Chain != null;
-                if (item.Chain != null ? Has(item.Chain) : listed ? item.Group.Chains.TrueForAll(Has) : item.Group.Chains.Exists(Has)) _rows.Add(i);
+                if (item.Chain != null ? HasSelected(item.Chain) : IsListed(i) ? item.Group.Chains.TrueForAll(HasSelected) : item.Group.Chains.Exists(HasSelected)) _rows.Add(i);
             }
             _list.SetSelectionWithoutNotify(_rows);
         }

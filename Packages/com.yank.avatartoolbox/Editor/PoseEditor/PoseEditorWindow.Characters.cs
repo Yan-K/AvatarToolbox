@@ -484,13 +484,38 @@ namespace YanK.PoseEditor
         {
             var menu = new GenericMenu();
             var there = SceneAvatars();
-            foreach (var avatar in there)
+            var names = NamesOf(there);
+            for (int i = 0; i < there.Count; i++)
             {
-                var each = avatar;
-                Add(menu, Item(string.Empty, each.name), () => AddCharacters(new[] { each }));
+                var each = there[i];
+                Add(menu, Item(string.Empty, names[i]), () => AddCharacters(new[] { each }));
             }
             if (there.Count == 0) menu.AddDisabledItem(Item(T("ypeNoOtherAvatar", "No Other Humanoid in the Scene")));
             return menu;
+        }
+
+        /// <summary>
+        /// The avatars' names, each only once: a menu doesn't take two alike. Those with the same name have the object they are in
+        /// behind it, or else the scene, "Hero (StageA)", and where that is the same too a number.
+        /// </summary>
+        private static string[] NamesOf(IReadOnlyList<Animator> avatars)
+        {
+            var names = avatars.Select(a => a.name).ToArray();
+            var several = new HashSet<string>(names.GroupBy(n => n).Where(g => g.Count() > 1).Select(g => g.Key));
+            var taken = new HashSet<string>();
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (several.Contains(names[i]))
+                {
+                    var parent = avatars[i].transform.parent;
+                    string place = parent != null ? parent.name : avatars[i].gameObject.scene.name;
+                    // A scene that was never saved has no name.
+                    if (!string.IsNullOrEmpty(place)) names[i] += " (" + place + ")";
+                }
+                string name = names[i];
+                for (int n = 2; !taken.Add(names[i]); n++) names[i] = name + " (" + n + ")";
+            }
+            return names;
         }
 
         private VisualElement BuildEmpty() => _empty = Box("pe-empty", new PoseIcon("avatar", 56f), Text(T("ypeDropAvatar", "Drop an avatar here"), "pe-empty__text"));
