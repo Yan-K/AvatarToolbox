@@ -5,7 +5,7 @@ namespace YanK.PoseEditor
 {
     /// <summary>
     /// Whose controls are in the Scene view. When several tools have some, only one of them draws and hears the mouse and the keys: the one that was opened
-    /// last, or whose switch was pressed last. The others hide theirs and keep all they have; their switch shows off, and pressing it is the way back.
+    /// last, or whose switch was pressed last. The others hide theirs, and pressing their switch is the way back. Edit here goes off for good.
     /// </summary>
     /// <remarks>
     /// <para>An agreement between tools that know nothing of each other, so none has to be installed for another, and any tool can join. All there is to it are

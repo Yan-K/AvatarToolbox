@@ -322,7 +322,7 @@ namespace YanK.PoseEditor
         }
 
         /// <summary>Another avatar in the same place, in one Undo step: a loaded or edited pose goes over to it with all that belongs to it, an untouched scene pose doesn't.</summary>
-        private void SetAvatar(Animator avatar)
+        private void SetAvatar(Animator avatar, bool edit = true)
         {
             if (avatar == Avatar) return;
             var last = Data;
@@ -346,12 +346,13 @@ namespace YanK.PoseEditor
                 return;
             }
             EndStage();
-            _editing = true;
+            _editing = edit;
             _emptied = false;
             if (last == null)
             {
                 _doc.Add(avatar);
-                StartStage();
+                if (edit) StartStage();
+                else RefreshState();
                 return;
             }
             // Its bones have other numbers, and it has another name.
@@ -360,7 +361,8 @@ namespace YanK.PoseEditor
             Undo.IncrementCurrentGroup();
             Undo.RegisterCompleteObjectUndo(_doc, "Change Avatar");
             Put(last, avatar);
-            StartStage();
+            if (edit) StartStage();
+            else RefreshState();
         }
 
         /// <summary>
@@ -439,9 +441,7 @@ namespace YanK.PoseEditor
                 RefreshState();
                 return;
             }
-            // Edit stays on for the next one.
-            EndStage();
-            RefreshState();
+            StopEditing();
         }
 
         // ── Adding ──

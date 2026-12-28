@@ -12,8 +12,6 @@ namespace YanK.PoseEditor
     {
         /// <summary>The SDK builds: its panel says so a moment before it copies the avatar.</summary>
         public static event Action Starting;
-        /// <summary>That is over, whatever came of it. Also comes without a build.</summary>
-        public static event Action Over;
         /// <summary>NDMF has made this copy and is about to work on it. It says nothing before it copies.</summary>
         public static event Action<GameObject> Copied;
 
@@ -43,11 +41,10 @@ namespace YanK.PoseEditor
             }
         }
 
-        /// <param name="state">Idle, Building or Uploading. An upload no longer needs the avatar.</param>
+        /// <param name="state">Idle, Building or Uploading.</param>
         private static void OnPanel<T>(object sender, T state)
         {
-            var told = state.ToString() == "Building" ? Starting : Over;
-            Guard(() => told?.Invoke());
+            if (state.ToString() == "Building") Guard(() => Starting?.Invoke());
         }
 
         /// <param name="what">One of several kinds, each a class of its own.</param>

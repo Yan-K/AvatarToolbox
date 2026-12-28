@@ -15,11 +15,17 @@ namespace YanK.PoseEditor
     {
         /// <summary>The whole name is for the window's title and the header; anywhere else it is <see cref="kName"/>.</summary>
         private const string kTitle = "Yan-K Pose Editor", kName = "Pose Editor";
+        /// <summary>A window was there since Unity was started.</summary>
+        private const string kStartedKey = "YanK.PoseEditor.Started";
 
         [SerializeField] private PoseStageDocument _doc;
         /// <summary>The document's name. A layout file only keeps this of it: the window that comes out of one finds its document by it (<see cref="PoseKeeper"/>).</summary>
         [SerializeField] private string _docName;
-        [SerializeField] private bool _editing = true;
+        /// <summary>
+        /// Switched on by the user, by the button or by putting a character or a clip here. Whatever ends Edit switches it off: apart from a reload of the
+        /// scripts it never comes back by itself.
+        /// </summary>
+        [SerializeField] private bool _editing;
         [SerializeField] private PosePage _page = PosePage.Body;
         /// <summary>The joints selected when the stage was last taken down, for after a script reload or Edit off and on.</summary>
         [SerializeField] private List<int> _wasSelected = new List<int>();
@@ -40,8 +46,6 @@ namespace YanK.PoseEditor
         [NonSerialized] private PoseHandles _handles;
         [NonSerialized] private PoseAutosave _autosave;
         [NonSerialized] private bool _resume;
-        /// <summary>Edit only makes way for a build, and comes back after it.</summary>
-        [NonSerialized] private bool _building;
         /// <summary>A window that is maximized while this one is there all the same: not the reason for this one to go.</summary>
         [NonSerialized] private EditorWindow _maximized;
 
@@ -108,10 +112,12 @@ namespace YanK.PoseEditor
             YanKLocalization.LanguageChanged += OnLanguage;
             IdleMasterLink.PreviewAsked += HandOver;
             BuildLink.Starting += OnBuildStarting;
-            BuildLink.Over += OnBuildOver;
             BuildLink.Copied += OnAvatarCopied;
             EditorApplication.quitting += PoseKeeper.Quit;
             YanKUpdateChecker.CheckOnWindowOpen();
+            // The layout Unity starts with has it as it was when Unity was closed.
+            if (!SessionState.GetBool(kStartedKey, false)) _editing = false;
+            SessionState.SetBool(kStartedKey, true);
             // On the next update: after a script reload other windows may still be giving the avatar back.
             _resume = true;
         }
@@ -127,7 +133,6 @@ namespace YanK.PoseEditor
             YanKLocalization.LanguageChanged -= OnLanguage;
             IdleMasterLink.PreviewAsked -= HandOver;
             BuildLink.Starting -= OnBuildStarting;
-            BuildLink.Over -= OnBuildOver;
             BuildLink.Copied -= OnAvatarCopied;
             EditorApplication.quitting -= PoseKeeper.Quit;
             EndStage();
@@ -163,37 +168,23 @@ namespace YanK.PoseEditor
 
         private void OnPlayMode(PlayModeStateChange change)
         {
-            if (change == PlayModeStateChange.ExitingEditMode) EndStage();
-            else if (change == PlayModeStateChange.EnteredEditMode) Resume();
-            RefreshState();
+            if (change == PlayModeStateChange.ExitingEditMode && _editing) StopEditing();
+            else RefreshState();
         }
 
-        /// <summary>The VRChat SDK is about to copy an avatar: they all stand as in the scene until it is done.</summary>
+        /// <summary>The VRChat SDK is about to copy an avatar: they all have to stand as in the scene.</summary>
         private void OnBuildStarting()
         {
-            if (_stage == null && !_resume) return;
-            _building = true;
-            _resume = false;
-            EndStage();
-            RefreshState();
+            if (_editing) StopEditing();
         }
 
-        private void OnBuildOver()
-        {
-            if (!_building) return;
-            _building = false;
-            _resume = true;
-        }
-
-        /// <summary>NDMF only tells once it has copied an avatar, so the copy is put right too. The bake is over by the next update.</summary>
+        /// <summary>NDMF only tells once it has copied an avatar, so the copy is put right too.</summary>
         private void OnAvatarCopied(GameObject copy)
         {
             var original = _stage?.Preview.OriginalOf(copy.transform);
             if (original == null) return;
-            EndStage();
+            StopEditing();
             PosePreview.Align(original, copy.transform);
-            _resume = true;
-            RefreshState();
         }
 
         private void Tick()
@@ -210,6 +201,13 @@ namespace YanK.PoseEditor
             if (_maximized != null && !_maximized.maximized) _maximized = null;
             if (_maximized == null && focusedWindow != null && focusedWindow != this && focusedWindow.maximized) _maximized = focusedWindow;
             if (_stage == null) return;
+            // Another tool has the Scene view. What is held is finished first: else the mouse would never be let go.
+            SceneTurn.PoseEditor.Look();
+            if (SceneTurn.PoseEditor.Yields && !_handles.IsHeld)
+            {
+                SetEditing(false);
+                return;
+            }
             // First: it lets go of the avatars that were deleted.
             _stage.Tick();
             // Taken over by another preview, or no avatar is left.
@@ -242,6 +240,7 @@ namespace YanK.PoseEditor
             }
             if (_stage == null)
             {
+                _editing = false;
                 RefreshState();
                 return;
             }
@@ -312,7 +311,7 @@ namespace YanK.PoseEditor
                 _stage?.KeyDue();
                 StopEditing();
             }
-            // Another tool had the Scene view: everything is as it was.
+            // Another tool only just took the Scene view.
             else if (_stage != null) SceneTurn.PoseEditor.Take();
             else
             {
@@ -354,19 +353,13 @@ namespace YanK.PoseEditor
                 bool mixing = _wasMixing;
                 _stage.Undone();
                 FitAvatars();
-                if (_stage.Actors.Count == 0) EndStage();
+                if (_stage.Actors.Count == 0) StopEditing();
                 else
                 {
                     // A mix is back: its list too.
                     if (IsBuilt && !mixing && !_mixOpen && Actor.IsMixing) OpenMix(true);
                     return;
                 }
-            }
-            else if (_editing && !Playing && _doc.actors.Exists(d => d.animator != null))
-            {
-                // The last character was taken off, and is back.
-                StartStage();
-                return;
             }
             RefreshState();
             // What was saved may be unsaved again.
@@ -409,7 +402,7 @@ namespace YanK.PoseEditor
             if (_stage == null)
             {
                 // In Play Mode the avatars of the scene may only be gone until it ends.
-                if (Avatar == null && !_emptied && (Data == null || !Playing) && FromSelection() is Animator animator) SetAvatar(animator);
+                if (Avatar == null && !_emptied && (Data == null || !Playing) && FromSelection() is Animator animator) SetAvatar(animator, false);
                 return;
             }
             // What is selected here is to be there when the Scene view is back.

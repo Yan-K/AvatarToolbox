@@ -80,7 +80,7 @@ namespace YanK.PoseEditor
         [NonSerialized] private bool _hadTurn;
 
         /// <summary>
-        /// Another tool took the Scene view, or it is back. Edit shows off meanwhile, but isn't: the poses, what is selected and the avatars' preview stay.
+        /// Another tool took the Scene view, which ends Edit with the next <see cref="Tick"/>, or once what is held is let go.
         /// </summary>
         private void OnTurn()
         {
@@ -132,8 +132,6 @@ namespace YanK.PoseEditor
         /// <summary>Once per editor update while Edit is on.</summary>
         private void TickScene()
         {
-            // Also while no Scene view is open: the window shows it.
-            SceneTurn.PoseEditor.Look();
             if (Comparing && (!InternalEditorUtility.isApplicationActive || _heldIn != null && focusedWindow != _heldIn)) Compare(false);
             var isolation = (_isolation.IsOn, _isolation.IsTaken);
             if (isolation == _shownIsolation) return;

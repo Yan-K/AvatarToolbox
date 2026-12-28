@@ -225,7 +225,10 @@ namespace YanK.PoseEditor
             _sendPanel = null;
         }
 
-        /// <summary>A line for each character: whom in Idle Master its pose is for. The same avatar is chosen already; one that isn't there would be added.</summary>
+        /// <summary>
+        /// A line for each character: whom in Idle Master its pose is for. The same avatar is chosen already; one that isn't there would be added. Each can go
+        /// to anyone there: the line that had the one chosen gets what this one had.
+        /// </summary>
         private void ShowSendPanel(PoseActorData[] ours, Animator[] there)
         {
             HideSendPanel();
@@ -233,6 +236,12 @@ namespace YanK.PoseEditor
             var slots = ours.Select(d => Array.IndexOf(there, d.animator)).ToArray();
             var buttons = new Button[ours.Length];
             string Target(int i) => slots[i] < 0 ? T("ypeSendAdd", "New Character") : NameIn(there, slots[i]);
+            bool CanAdd(int i) => Array.IndexOf(there, _doc.Find(ids[i])?.animator) < 0;
+            void Give(int i, int slot)
+            {
+                slots[i] = slot;
+                buttons[i].Q<Label>().text = Target(i);
+            }
             var card = Box("pe-panel__card", Box("pe-title", Text(T("ypeSend", "Send to Idle Master"), "pe-title__text")));
             for (int i = 0; i < ours.Length; i++)
             {
@@ -245,17 +254,21 @@ namespace YanK.PoseEditor
                     for (int s = 0; s < there.Length; s++)
                     {
                         int slot = s;
-                        // Only one pose for each.
-                        if (there[s] != null) Add(menu, Item(string.Empty, NameIn(there, s)), () => Choose(slot), slots[each] == s || Array.IndexOf(slots, s) < 0, slots[each] == s);
+                        if (there[s] != null) Add(menu, Item(string.Empty, NameIn(there, s)), () => Choose(slot), true, slots[each] == s);
                     }
-                    menu.AddSeparator(string.Empty);
-                    Add(menu, Item(T("ypeSendAdd", "New Character")), () => Choose(IdleMasterLink.Same), Array.IndexOf(there, _doc.Find(ids[each])?.animator) < 0, slots[each] < 0);
+                    if (CanAdd(each))
+                    {
+                        menu.AddSeparator(string.Empty);
+                        Add(menu, Item(T("ypeSendAdd", "New Character")), () => Choose(IdleMasterLink.Same), true, slots[each] < 0);
+                    }
                     Drop(menu, buttons[each]);
                 });
                 void Choose(int slot)
                 {
-                    slots[each] = slot;
-                    buttons[each].Q<Label>().text = Target(each);
+                    int had = slots[each], other = slot < 0 ? -1 : Array.IndexOf(slots, slot);
+                    // Without a place to change to it stays, and Send says that there are two poses for one.
+                    if (other >= 0 && other != each && (had < 0 ? CanAdd(other) : there[had] != null)) Give(other, had);
+                    Give(each, slot);
                 }
                 buttons[i].AddToClassList("pe-mix__source");
                 buttons[i].Add(Space());
@@ -266,6 +279,13 @@ namespace YanK.PoseEditor
             {
                 // One can have been removed meanwhile.
                 var left = Enumerable.Range(0, ids.Length).Where(i => _doc.Find(ids[i]) != null).ToArray();
+                // Told while the panel is still there to choose others in.
+                var twice = left.Where(i => slots[i] >= 0 && left.Count(k => slots[k] == slots[i]) > 1).ToArray();
+                if (twice.Length > 0)
+                {
+                    Say(string.Join(", ", twice.Select(i => NameOf(_doc.Find(ids[i])))) + ": " + Reason(4));
+                    return;
+                }
                 Send(left.Select(i => _doc.Find(ids[i])).ToArray(), Still(there, left.Select(i => slots[i]).ToArray()));
             });
             send.AddToClassList("pe-primary");
