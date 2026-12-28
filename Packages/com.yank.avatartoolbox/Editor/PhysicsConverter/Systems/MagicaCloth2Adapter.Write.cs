@@ -43,7 +43,7 @@ namespace YanK.PhysicsConverter
         /// <summary>False when there is no place for it. The reason has been reported.</summary>
         private bool AddCloth(ChainSet set, Group group, bool springs, PlanContext context)
         {
-            var place = PlaceOf(set, group, context);
+            var place = PlaceOf(set.Host.transform, TiesOf(set, group, springs), context);
             if (!place)
             {
                 context.Report(On(set.Host, new Issue(IssueLevel.Error, "ypcUnevenScale", "No place with an even scale for the component above {0}", set.Host)));
@@ -85,25 +85,96 @@ namespace YanK.PhysicsConverter
 
         #region Where it goes
 
+        // Measured: an object that leans less, or is closer to the origin of the avatar, makes no difference that can be seen.
+        private const float kMostLean = 10f, kMostAside = 0.01f;
+
         /// <summary>
-        /// The object for the component, null when there is none. It takes out the movement of that object, so it must not be one
-        /// that is simulated. Scales that are uneven or negative make the component fail.
+        /// What ties a component to certain objects. Without these it swings the same on any: the bones are put back before the
+        /// component looks at its object, so it never takes its own swing for movement, not even on a bone that it moves itself.
         /// </summary>
-        private static Transform PlaceOf(ChainSet set, Group group, PlanContext context)
+        private readonly struct Ties
         {
-            bool IsFit(Transform t)
+            /// <summary>It takes out the movement of the avatar in the world, and for that it goes by its object.</summary>
+            public readonly bool World;
+            /// <summary>Where gravity pulls to when it has a falloff, otherwise zero. The falloff takes this for a direction of the object, which is right only for one that is upright.</summary>
+            public readonly Vector3 Falloff;
+
+            public Ties(bool world, Vector3 falloff)
             {
-                var scale = t.lossyScale;
-                return context.CanWrite(t) && !context.IsSimulated(t) && Shapes.IsUniform(scale) && scale.x > 0f && scale.y > 0f && scale.z > 0f;
+                World = world;
+                Falloff = falloff;
             }
 
-            var source = context.Root.Root.transform;
-            for (int i = 0; i < set.Inertias.Count; i++)
-                if (!set.Inertias[i].Reference && SharesOf(set, group, i).most > 0f && IsFit(source)) return source;
-            for (var t = set.Host.transform; t; t = t.parent)
+            /// <summary>How far apart the two objects are in what the falloff goes by, in degrees; without a second one, how far the first is from upright.</summary>
+            public float Lean(Transform on, Transform other = null) => Vector3.Angle(on.rotation * Falloff, other ? other.rotation * Falloff : Falloff);
+        }
+
+        private static Ties TiesOf(ChainSet set, Group group, bool springs)
+        {
+            bool world = Enumerable.Range(0, set.Inertias.Count).Any(i => !set.Inertias[i].Reference && SharesOf(set, group, i).most > 0f);
+            return new Ties(world, !springs && group.Gravity > 0f && group.Falloff > 0f ? group.Down : Vector3.zero);
+        }
+
+        /// <summary>
+        /// The object for a component, null when there is none: <paramref name="wanted"/> where it swings the same there, or what the
+        /// user has chosen for all.
+        /// </summary>
+        private static Transform PlaceOf(Transform wanted, Ties ties, PlanContext context)
+        {
+            var avatar = context.Root.Root.transform;
+            var reason = WhyNot(wanted, ties, context);
+            var place = reason == null ? wanted : PlaceAbove(wanted, ties, context);
+            // Then everything above it is in a chain or not part of the source. It still works there, only not quite the same.
+            bool differs = !place && CanHold(wanted, context) && ties.Lean(wanted) >= kMostLean;
+            if (!place && CanHold(wanted, context)) place = wanted;
+
+            if (context.Options.MagicaLocation == MagicaLocation.AvatarRoot && CanHold(avatar, context))
+            {
+                differs = place && ties.Lean(avatar, place) >= kMostLean;
+                place = avatar;
+            }
+            else if (place && place != wanted)
+                context.Report(On(place.gameObject, new Issue(IssueLevel.Note, reason.Value.key, reason.Value.text, place.gameObject, wanted.gameObject)));
+            if (differs)
+                context.Report(On(place.gameObject, new Issue(IssueLevel.Approximate, "ypcPlaceSwing", "Swings differently on {0}, because of gravity falloff", place.gameObject) { Feature = Feature.GravityFalloff }));
+            return place;
+        }
+
+        /// <summary>
+        /// What would go wrong with the component on this object, as a text about the object it goes on instead and this one. Null
+        /// when it swings the same here.
+        /// </summary>
+        private static (string key, string text)? WhyNot(Transform t, Ties ties, PlanContext context)
+        {
+            if (!context.CanWrite(t)) return ("ypcPlaceLocked", "Added to {0}, because {1} cannot be edited");
+            if (!CanHold(t, context)) return ("ypcPlaceScale", "Added to {0}, because MagicaCloth2 does not support the scale of {1}");
+            if (ties.Lean(t) >= kMostLean) return ("ypcPlaceTilted", "Added to {0}, because {1} is tilted, which changes gravity falloff");
+            if (!ties.World) return null;
+            if (!context.IsStill(t)) return ("ypcPlaceMoves", "Added to {0}, because {1} can move by itself, which changes movement damping");
+            // Turning the avatar would move it around.
+            if (!IsAtOrigin(t, context.Root)) return ("ypcPlaceAside", "Added to {0}, because {1} is not at the same position, which changes movement damping");
+            return null;
+        }
+
+        /// <summary>The avatar itself for what takes out its movement, otherwise the nearest object that is in no chain.</summary>
+        private static Transform PlaceAbove(Transform wanted, Ties ties, PlanContext context)
+        {
+            bool IsFit(Transform t) => CanHold(t, context) && !context.IsSimulated(t);
+            var avatar = context.Root.Root.transform;
+            if (ties.World && IsFit(avatar)) return avatar;
+            for (var t = wanted; t; t = t.parent)
                 if (IsFit(t)) return t;
             return null;
         }
+
+        /// <summary>Whether it can be added and works there at all: scales that are uneven or negative make it fail.</summary>
+        private static bool CanHold(Transform t, PlanContext context)
+        {
+            var scale = t.lossyScale;
+            return context.CanWrite(t) && Shapes.IsUniform(scale) && scale.x > 0f && scale.y > 0f && scale.z > 0f;
+        }
+
+        private static bool IsAtOrigin(Transform t, SourceRoot root) => Vector3.Distance(t.position, root.Root.transform.position) <= kMostAside;
 
         /// <summary>The objects that turn the original off but not the new one: from its own object up to where both meet. Those further up turn off both.</summary>
         private static List<GameObject> ObjectsAbove(GameObject host, Transform place)
@@ -168,7 +239,6 @@ namespace YanK.PhysicsConverter
             float world = 1f, local = 1f;
             bool anyLocal = false, anyWorld = false;
             var root = group.Trees[0].From.Root;
-            var source = context.Root.Root.transform;
             for (int i = 0; i < set.Inertias.Count; i++)
             {
                 var (share, least, most) = SharesOf(set, group, i);
@@ -185,8 +255,9 @@ namespace YanK.PhysicsConverter
                 world *= 1f - share;
                 anyWorld = true;
                 if (!inertia.Rotation && !group.Carried) context.Report(new Issue(IssueLevel.Approximate, "ypcTurnsToo", "{0} also follows turning, not only movement", Id) { Feature = Feature.Inertia });
-                // The root of a chain goes wherever the object above it goes.
-                bool same = inertia.Reference ? inertia.Reference == place || inertia.Reference == root && ChainFit.AnchorOf(root) == place : place == source;
+                // The root of a chain goes wherever the object above it goes, and what does not move by itself wherever the avatar goes.
+                bool same = inertia.Reference && (inertia.Reference == place || inertia.Reference == root && ChainFit.AnchorOf(root) == place)
+                    || context.IsStill(place) && (!inertia.Reference || context.IsStill(inertia.Reference));
                 if (!same)
                     context.Report(new Issue(IssueLevel.Approximate, "ypcInertiaWorld", "Movement damping follows {0} instead of {1}", place, inertia.Reference ? inertia.Reference : (object)"ypcWorld") { Feature = Feature.InertiaReference });
             }

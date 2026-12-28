@@ -38,6 +38,7 @@ namespace YanK.PhysicsConverter
             options.DynamicBoneSteps = (DynamicBoneSteps)Mathf.Clamp(EditorPrefs.GetInt(kPrefix + nameof(options.DynamicBoneSteps), (int)options.DynamicBoneSteps), 0, 1);
             options.DynamicBoneFps = EditorPrefs.GetFloat(kPrefix + nameof(options.DynamicBoneFps), options.DynamicBoneFps);
             options.JiggleStepRate = Mathf.Clamp(EditorPrefs.GetFloat(kPrefix + nameof(options.JiggleStepRate), options.JiggleStepRate), kMinStepRate, kMaxStepRate);
+            options.MagicaLocation = (MagicaLocation)Mathf.Clamp(EditorPrefs.GetInt(kPrefix + nameof(options.MagicaLocation), (int)options.MagicaLocation), 0, 1);
             return options;
         }
 
@@ -91,7 +92,8 @@ namespace YanK.PhysicsConverter
                     options.DynamicBoneFps, usual.DynamicBoneFps),
                 Number(nameof(options.JiggleStepRate), "JigglePhysics Rate",
                     "Physics steps per second in the project that will use the result (1 / Fixed Timestep)",
-                    options.JiggleStepRate, usual.JiggleStepRate)));
+                    options.JiggleStepRate, usual.JiggleStepRate),
+                LocationChoice(options.MagicaLocation)));
             return page;
         }
 
@@ -106,18 +108,32 @@ namespace YanK.PhysicsConverter
         private VisualElement StepsChoice(DynamicBoneSteps value)
         {
             const string name = nameof(ConvertOptions.DynamicBoneSteps);
-            string tip = L("ypc" + name + "Tooltip",
-                "How often Dynamic Bone steps. Default: every frame, smooth; at frame rates other than Dynamic Bone FPS it swings a little differently. Normal: Dynamic Bone FPS times a second; when the game runs at another frame rate it swings differently, and at higher ones clearly less");
-            var modes = new List<string> { L("ypc" + name + "EveryFrame", "Default (every frame)"), L("ypc" + name + "FixedRate", "Normal (fixed rate)") };
-            var field = new DropdownField(modes, (int)value) { tooltip = tip };
+            return Choice(name, "Dynamic Bone Update Mode",
+                "How often Dynamic Bone steps. Default: every frame, smooth; at frame rates other than Dynamic Bone FPS it swings a little differently. Normal: Dynamic Bone FPS times a second; when the game runs at another frame rate it swings differently, and at higher ones clearly less",
+                (int)value, (int)DynamicBoneSteps.EveryFrame, L("ypc" + name + "EveryFrame", "Default (every frame)"), L("ypc" + name + "FixedRate", "Normal (fixed rate)"));
+        }
+
+        /// <summary>Where the MagicaCloth2 components that are written go, in the order of <see cref="MagicaLocation"/>.</summary>
+        private VisualElement LocationChoice(MagicaLocation value)
+        {
+            const string name = nameof(ConvertOptions.MagicaLocation);
+            return Choice(name, "MagicaCloth2 Location",
+                "The object that MagicaCloth2 is added to. Original Object: where the original component is. When it would swing differently there, it goes on an object above it, and the list says why. Avatar Root: all on the root. Some chains swing differently there, and the list says which",
+                (int)value, (int)MagicaLocation.OriginalObject, L("ypc" + name + "OriginalObject", "Original Object"), L("ypc" + name + "AvatarRoot", "Avatar Root"));
+        }
+
+        private VisualElement Choice(string name, string text, string tip, int value, int usual, params string[] choices)
+        {
+            tip = L("ypc" + name + "Tooltip", tip);
+            var field = new DropdownField(new List<string>(choices), value) { tooltip = tip };
             field.RegisterValueChangedCallback(_ =>
             {
-                if (field.index == EditorPrefs.GetInt(kPrefix + name, (int)DynamicBoneSteps.EveryFrame)) return;
+                if (field.index == EditorPrefs.GetInt(kPrefix + name, usual)) return;
                 EditorPrefs.SetInt(kPrefix + name, field.index);
                 Replan();
             });
-            var row = YanKUI.Row(L("ypc" + name, "Dynamic Bone Update Mode"), field);
-            // Lined up with the numbers below it.
+            var row = YanKUI.Row(L("ypc" + name, text), field);
+            // Lined up with the numbers next to it.
             row.AddToClassList("ypc-number");
             row.Q<Label>(className: "yk-row__label").tooltip = tip;
             return row;

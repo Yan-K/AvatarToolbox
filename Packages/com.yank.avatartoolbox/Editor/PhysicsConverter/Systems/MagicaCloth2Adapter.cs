@@ -7,6 +7,15 @@ using UnityEngine.SceneManagement;
 
 namespace YanK.PhysicsConverter
 {
+    /// <summary>The object that the MagicaCloth2 components that are written go on.</summary>
+    public enum MagicaLocation
+    {
+        /// <summary>Where the original is, or where it swings the same when it would not there.</summary>
+        OriginalObject,
+        /// <summary>All of them on the root of the source, also those that swing differently there.</summary>
+        AvatarRoot,
+    }
+
     /// <summary>
     /// MagicaCloth2, as far as it moves bones: BoneCloth, and BoneSpring when the user wants it. This part has the types; reading,
     /// writing, the marks on the bones and the colliders are in the other parts.

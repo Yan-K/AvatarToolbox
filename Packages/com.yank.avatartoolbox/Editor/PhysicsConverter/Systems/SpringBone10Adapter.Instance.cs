@@ -133,7 +133,7 @@ namespace YanK.PhysicsConverter
         private static string FieldOf(string humanName) => humanName.Replace(" ", string.Empty);
 
         /// <summary>By name, as the avatar itself has them. Animator.GetBoneTransform knows nothing of an object that never ran, such as one in a prefab file.</summary>
-        private static Dictionary<string, Transform> HumanBones(Animator animator)
+        internal static Dictionary<string, Transform> HumanBones(Animator animator)
         {
             var human = animator.avatar.humanDescription.human;
             var named = ByName(animator.transform);

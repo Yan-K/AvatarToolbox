@@ -26,7 +26,7 @@ namespace YanK.PhysicsConverter
                     return null;
                 }
 
-                ReadForces(fields, component.transform, set, spring);
+                ReadForces(fields, component.transform, set, spring, context);
                 ReadLimits(fields, set);
                 ReadCollision(fields, set, marks, spring, context);
                 ReadExtras(fields, set, spring, context);
@@ -109,7 +109,7 @@ namespace YanK.PhysicsConverter
 
         #region Forces
 
-        private static void ReadForces(Fields fields, Transform own, ChainSet set, bool spring)
+        private static void ReadForces(Fields fields, Transform own, ChainSet set, bool spring, ReadContext context)
         {
             var damping = Curved(fields, "damping", Feature.Keep);
             CurveParam stiffness = null;
@@ -133,7 +133,7 @@ namespace YanK.PhysicsConverter
                 // It stays behind less than others that swing like this, as if it went along a little with what the root is fixed to.
                 holds.Add(bone, response.Return >= 1e-4f ? MagicaMath.HoldFor(response, lag) : 0f);
             }
-            ReadInertia(fields, own, set, holds);
+            ReadInertia(fields, own, set, holds, context);
             ReadGravity(fields, set, spring, stiffness, damping, attenuation);
         }
 
@@ -185,7 +185,7 @@ namespace YanK.PhysicsConverter
             }
         }
 
-        private static void ReadInertia(Fields fields, Transform own, ChainSet set, Dictionary<BoneSample, float> holds)
+        private static void ReadInertia(Fields fields, Transform own, ChainSet set, Dictionary<BoneSample, float> holds, ReadContext context)
         {
             string path = Data + Inertia;
             float world = Mathf.Clamp01(fields.Float(path + "worldInertia", Feature.Inertia, 1f)), local = Mathf.Clamp01(fields.Float(path + "localInertia", Feature.Inertia, 1f));
@@ -199,7 +199,7 @@ namespace YanK.PhysicsConverter
                 Follow(set, new InertiaFollow { Reference = anchor, Rotation = false }, (chain, bone) => IsHere(chain) ? holds[bone] : 0f);
                 Follow(set, new InertiaFollow { Reference = anchor }, (chain, bone) => IsHere(chain) ? 1f - local * (1f - depth * (1f - bone.Axis.ComponentDepth * bone.Axis.ComponentDepth)) : 0f);
             }
-            Follow(set, new InertiaFollow { Reference = own }, (chain, bone) => 1f - world);
+            if (world < 1f) Follow(set, new InertiaFollow { Reference = MoverOf(own, context) }, (chain, bone) => 1f - world);
 
             fields.Float(path + "movementInertiaSmoothing", Feature.SpeedLimits, 0f);
             foreach (string limit in kSpeedLimits)
@@ -212,6 +212,20 @@ namespace YanK.PhysicsConverter
             else fields.Inactive(path + "anchorInertia");
             fields.Int(path + "teleportMode", Feature.Teleport, 0);
             fields.Ignore(path + "teleportDistance", path + "teleportRotation");
+        }
+
+        /// <summary>
+        /// The avatar for an object that does not move by itself and is where the avatar is: that is what the component goes by there,
+        /// and other systems can follow the avatar but not such an object. Animations are not known yet while reading.
+        /// </summary>
+        private static Transform MoverOf(Transform own, ReadContext context)
+        {
+            var avatar = context.Root.Root.transform;
+            if (!own.IsChildOf(avatar) || !IsAtOrigin(own, context.Root)) return own;
+            var body = context.Shared((SystemId.MagicaCloth2, "body", avatar), () => References.BodyOf(context.Root));
+            for (var t = own; t != avatar; t = t.parent)
+                if (body.Contains(t)) return own;
+            return avatar;
         }
 
         /// <summary>Adds an inertia to the model, unless no bone follows it.</summary>

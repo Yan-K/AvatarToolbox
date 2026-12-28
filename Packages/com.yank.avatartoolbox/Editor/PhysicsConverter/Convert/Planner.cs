@@ -37,6 +37,8 @@ namespace YanK.PhysicsConverter
         public float DynamicBoneFps = 60f;
         /// <summary>Physics steps per second of the project that will use a JigglePhysics result, 30–240.</summary>
         public float JiggleStepRate = 50f;
+        /// <summary>Which object the MagicaCloth2 components that are written go on.</summary>
+        public MagicaLocation MagicaLocation = MagicaLocation.OriginalObject;
         /// <summary>
         /// Only to show what would become of the items: what takes long and changes only numbers is worked out the quick way
         /// (MagicaCloth2 takes the formula instead of fitting and simulating), so what is said about them can differ a little from
@@ -145,6 +147,19 @@ namespace YanK.PhysicsConverter
         public bool CanWrite(Transform t) => _draft.Session.CanWrite(t);
         /// <summary>Whether it is in any chain, one that is there or one that is planned.</summary>
         public bool IsSimulated(Transform t) => t && _draft.Session.Bones.Contains(t);
+
+        /// <summary>
+        /// Whether it only moves together with the source as a whole: neither it nor anything above it is in a chain, a bone of a
+        /// mesh or of a body, animated, or moved by a constraint. True for the root of the source, false for what is outside of it.
+        /// </summary>
+        public bool IsStill(Transform t)
+        {
+            var root = Root.Root.transform;
+            for (; t && t != root; t = t.parent)
+                if (IsSimulated(t) || _draft.Session.Movable.Contains(t) || Animations.Has(t.gameObject, typeof(Transform))) return false;
+            return t;
+        }
+
         /// <summary>In the world, also for an object that is only planned.</summary>
         public Vector3 PositionOf(ObjectRef transform) => _planning.MatrixOf(transform).GetColumn(3);
 

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -53,6 +54,16 @@ namespace YanK.PhysicsConverter
         {
             var animators = root.Root.GetComponentsInParent<Animator>(true);
             return animators.Length > 0 ? animators[animators.Length - 1].gameObject : root.Root.transform.root.gameObject;
+        }
+
+        /// <summary>The bones of all meshes and of the humanoid body of the avatar that a root belongs to.</summary>
+        public static HashSet<Transform> BodyOf(SourceRoot root)
+        {
+            var avatar = AvatarOf(root);
+            var bones = new HashSet<Transform>(avatar.GetComponentsInChildren<SkinnedMeshRenderer>(true).SelectMany(m => m.bones).Where(b => b));
+            foreach (var animator in avatar.GetComponentsInChildren<Animator>(true))
+                if (animator.avatar && animator.avatar.isHuman) bones.UnionWith(SpringBone10Adapter.HumanBones(animator).Values);
+            return bones;
         }
     }
 }

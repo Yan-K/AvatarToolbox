@@ -134,7 +134,7 @@ namespace YanK.PhysicsConverter
 
         private readonly Dictionary<SystemId, List<SourceItem>> _live = new Dictionary<SystemId, List<SourceItem>>();
         private readonly Dictionary<SystemId, SourceItem[]> _of = new Dictionary<SystemId, SourceItem[]>();
-        private HashSet<Transform> _bones;
+        private HashSet<Transform> _bones, _movable;
 
         public SessionDraft(PlanSession plan) { Plan = plan; }
 
@@ -142,6 +142,10 @@ namespace YanK.PhysicsConverter
 
         /// <summary>All bones of all chains, whether or not they will be converted.</summary>
         public HashSet<Transform> Bones => _bones ??= BonesOf(Items.Select(i => i.Model).OfType<ChainSet>().SelectMany(s => s.Chains));
+
+        /// <summary>Bones that an animation can move, and what a constraint moves, whether or not it will be converted.</summary>
+        public HashSet<Transform> Movable => _movable ??=
+            new HashSet<Transform>(Roots.SelectMany(References.BodyOf).Concat(Items.Select(i => i.Model).OfType<ConstraintSpec>().Select(c => c.Target)).Where(t => t));
 
         public static HashSet<Transform> BonesOf(IEnumerable<Chain> chains) =>
             new HashSet<Transform>(chains.SelectMany(c => c.Bones).Select(b => b.Bone).Where(b => b));
