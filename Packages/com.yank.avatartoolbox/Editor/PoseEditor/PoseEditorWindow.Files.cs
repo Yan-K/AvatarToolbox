@@ -122,11 +122,12 @@ namespace YanK.PoseEditor
 
         /// <summary>
         /// The field has another clip. The picker tells every one that is only looked at: that is good to see them, but on the frame of a
-        /// clip that is animated each would be a change of its own, with Auto Key even keys. So there it is the one the picker is closed on.
+        /// clip that is animated each would be a change of its own, with Auto Key even keys. So there it is the one the picker is closed on;
+        /// also of the clips with only some of the body, which are changes anywhere.
         /// </summary>
         private void PickClip(AnimationClip clip)
         {
-            if (!FollowsClip || !IsPicking)
+            if (!IsPicking || !FollowsClip && PartIn(clip) == null)
             {
                 _picks = false;
                 LoadClip(clip);
@@ -163,11 +164,13 @@ namespace YanK.PoseEditor
         private void LoadClip(AnimationClip clip)
         {
             Say(null);
-            if (clip != null && !PoseClip.HasPose(clip)) Say(string.Format(T("ypeNoPoseInClip", "\"{0}\" isn't a Humanoid animation"), clip.name));
-            else if (FollowsClip)
+            var part = PartIn(clip);
+            if (clip != null && part == null && !PoseClip.HasPose(clip)) Say(string.Format(T("ypeNoPoseInClip", "\"{0}\" isn't a Humanoid animation"), clip.name));
+            else if (part != null || FollowsClip)
             {
                 // The clip stays the one that the Animation window or the Timeline is at; the pose of the other goes on its frame, as an edit.
-                if (clip != null && PoseSource.Of(Actor, clip) is PoseSource source) Actor.Take(source, PoseMask.All, false, "Load Pose");
+                // So it does with only some of the body: what is saved then is all of it, which doesn't belong in a hand's file.
+                if (clip != null && (part ?? PoseSource.Of(Actor, clip)) is PoseSource source) Actor.Take(source, PoseMask.All, false, "Load Pose");
                 Refresh();
                 return;
             }
@@ -189,6 +192,25 @@ namespace YanK.PoseEditor
             }
             _clipField.SetValueWithoutNotify(Data?.clip);
             Refresh();
+        }
+
+        /// <summary>What every avatar has. Clips of the whole body may do without fingers, eyes and what their avatar lacks.</summary>
+        private static readonly BodyPart[] s_body =
+        {
+            BodyPart.HipsPosition, BodyPart.HipsRotation, BodyPart.Spine, BodyPart.Head, BodyPart.LeftArm, BodyPart.LeftHand, BodyPart.RightArm, BodyPart.RightHand,
+            BodyPart.LeftLeg, BodyPart.LeftFoot, BodyPart.RightLeg, BodyPart.RightFoot,
+        };
+
+        /// <summary>What a still clip has when it isn't of the whole body, such as one of a hand or of a tail (<see cref="PoseStage.SaveParts"/>); null for any other.</summary>
+        private PoseSource PartIn(AnimationClip clip)
+        {
+            if (Actor == null || PoseClip.Frames(clip) > 0 || !(PoseSource.Of(Actor, clip) is PoseSource source)) return null;
+            bool human = source.Has.Get(BodyPart.All & ~BodyPart.Extras) > 0f;
+            if (human && (!PoseClip.HasPose(clip) || Array.TrueForAll(s_body, part => source.Has.Get(part) > 0f))) return null;
+            // Where the hips are is told from the body's middle, which every muscle moves: those it has nothing of are as they are here.
+            for (int m = 0; m < Humanoid.MuscleCount; m++)
+                if (source.Has[m] == 0f) source.Pose.muscles[m] = Actor.Pose.muscles[m];
+            return source;
         }
 
         private void LoadFrame(int frame)
@@ -248,9 +270,11 @@ namespace YanK.PoseEditor
             var ends = EndingsOf(fresh);
             AskName(Suggest(fresh), name =>
             {
+                // Another clip may have been loaded for one of them meanwhile: that isn't to go over the one it had.
+                var same = over.Where(o => !(_doc.Find(o.id) is PoseActorData data) || data.clip == AssetDatabase.LoadAssetAtPath<AnimationClip>(o.path));
                 var files = new List<(int id, string path)>();
                 for (int i = 0; i < ids.Length; i++) files.Add((ids[i], PathOf(name + ends[i])));
-                if (!MayTake(files) || !Write(over.Concat(files).ToList(), distances)) return false;
+                if (!MayTake(files) || !Write(same.Concat(files).ToList(), distances)) return false;
                 then?.Invoke();
                 return true;
             });
@@ -304,14 +328,30 @@ namespace YanK.PoseEditor
             return over;
         }
 
-        /// <summary>Asks once about all clips that weren't saved from here.</summary>
+        /// <summary>The clips the user has agreed to replace, each with the id of the character whose pose went there.</summary>
+        [NonSerialized] private readonly HashSet<(int id, AnimationClip clip)> _agreed = new HashSet<(int id, AnimationClip clip)>();
+
+        /// <summary>
+        /// Asks once about all clips that weren't saved from here. While the field shows another one, that of the Animation window or
+        /// the Timeline, also about those that were, until the user has agreed to it.
+        /// </summary>
         private bool MayReplace(IReadOnlyList<(int id, string path)> files, bool all = false)
         {
-            var clips = files.Where(f => all || !_doc.Find(f.id).own).Select(f => AssetDatabase.LoadAssetAtPath<AnimationClip>(f.path)).ToList();
+            var asked = files.Where(f => all || Asks(f.id)).ToList();
+            var clips = asked.Select(f => AssetDatabase.LoadAssetAtPath<AnimationClip>(f.path)).ToList();
             if (clips.Count == 0) return true;
             string question = clips.Count > 1 ? T("ypeReplacePoses", "Replace these clips?") + "\n\n" + string.Join("\n", clips.Select(c => c.name))
                 : string.Format(PoseClip.Frames(clips[0]) > 0 ? T("ypeReplaceAnimation", "Replace the animation \"{0}\" with this pose?") : T("ypeReplacePose", "Replace the pose \"{0}\" with this pose?"), clips[0].name);
-            return EditorUtility.DisplayDialog(kName, question, T("ypeReplace", "Replace"), T("ypeCancel", "Cancel"));
+            if (!EditorUtility.DisplayDialog(kName, question, T("ypeReplace", "Replace"), T("ypeCancel", "Cancel"))) return false;
+            for (int i = 0; i < asked.Count; i++) _agreed.Add((asked[i].id, clips[i]));
+            return true;
+
+            bool Asks(int id)
+            {
+                var data = _doc.Find(id);
+                var shown = _stage?.Find(id)?.Target?.Clip;
+                return !data.own || shown != null && shown != data.clip && !_agreed.Contains((id, data.clip));
+            }
         }
 
         /// <summary>Asks about those of the new files that are there already.</summary>

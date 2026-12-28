@@ -245,14 +245,30 @@ namespace YanK.PoseEditor
 
         // ── Where the pose comes from ──
 
-        /// <summary>Loads a pose as the new start; what is pinned stays pinned, where the new pose has it.</summary>
-        public void Load(PoseData pose, List<KeptCurve> kept, AnimationClip clip, int frame, string undo)
+        /// <summary>
+        /// Loads a pose as the new start; what is pinned stays pinned, where the new pose has it. <paramref name="saved"/>: it without
+        /// the unsaved changes that may be left in it; null when there are none.
+        /// </summary>
+        public void Load(PoseData pose, List<KeptCurve> kept, AnimationClip clip, int frame, string undo, PoseData saved = null)
         {
-            if (undo != null) Stage.Record(undo);
-            // Loaded over again before any edit, such as frame after frame: still the one that was edited.
-            if (undo != null) Data.KeepLost();
+            if (undo != null)
+            {
+                Stage.Record(undo);
+                KeepLost();
+            }
             Put(pose, kept, clip, frame);
+            if (saved != null)
+            {
+                Data.saved.CopyFrom(saved);
+                Data.edited = !IsIn(saved);
+            }
             Stage.Refresh(this);
+        }
+
+        /// <summary>Before another pose goes over this one. Loaded over again before any edit, such as frame after frame: still the one that was edited.</summary>
+        private void KeepLost()
+        {
+            if (!Data.lost.on) Data.KeepLost();
         }
 
         /// <summary>The loading itself. Nothing shows it yet.</summary>
@@ -283,9 +299,15 @@ namespace YanK.PoseEditor
             var kept = new List<KeptCurve>();
             var found = new PoseMask();
             var pose = PoseClip.Read(clip, frame, Rig, kept, found);
-            if (Data.loaded && !found.IsWhole) Complete(pose, found, kept);
+            PoseData saved = null;
+            if (Data.loaded && !found.IsWhole)
+            {
+                // What stays may have changes that are in no clip.
+                if (Data.edited) Complete(saved = pose.Clone(), found, new List<KeptCurve>(), Data.saved);
+                Complete(pose, found, kept);
+            }
             change?.Invoke(pose);
-            Load(pose, kept, clip, frame, undo);
+            Load(pose, kept, clip, frame, undo, saved);
             Stage.Due();
         }
 
@@ -296,7 +318,7 @@ namespace YanK.PoseEditor
             if (!Stage.GoesOn(this, "frame", 0))
             {
                 Stage.Start(this, "frame", 0, "Pose Frame");
-                Data.KeepLost();
+                KeepLost();
             }
             LoadClip(Data.clip, frame, null);
         }
@@ -411,7 +433,6 @@ namespace YanK.PoseEditor
                 case HumanBodyBones.UpperChest: return true;
                 // The chest's top: the neck's joint isn't worth a handle of its own next to it.
                 case HumanBodyBones.Chest: return Rig[HumanBodyBones.UpperChest] == null;
-                case HumanBodyBones.Spine: return Rig[HumanBodyBones.Chest] == null;
                 case HumanBodyBones.LeftUpperArm: return Rig[HumanBodyBones.LeftShoulder] != null;
                 case HumanBodyBones.RightUpperArm: return Rig[HumanBodyBones.RightShoulder] != null;
             }
