@@ -62,7 +62,7 @@ namespace YanK.PoseEditor
 
         private readonly PoseStageDocument _doc;
         private readonly string _name;
-        private bool _waiting, _warned;
+        private bool _waiting, _warned, _wasOn;
         private double _first, _last;
         private string _written;
 
@@ -70,6 +70,7 @@ namespace YanK.PoseEditor
         {
             _doc = doc;
             _name = doc.name;
+            _wasOn = On;
         }
 
         /// <summary>The file has this document's poses, not those of another window's, which may only be away for a while (<see cref="PoseKeeper"/>).</summary>
@@ -118,6 +119,10 @@ namespace YanK.PoseEditor
 
         internal void Tick(double now)
         {
+            bool on = On;
+            // The file went when it was switched off, and what is unsaved may not change again before a crash.
+            if (on && !_wasOn) Keep();
+            _wasOn = on;
             if (_waiting && GUIUtility.hotControl == 0 && (now - _last >= Quiet || now - _first >= Longest)) Flush();
         }
 
@@ -196,10 +201,11 @@ namespace YanK.PoseEditor
             if (content == null) return null;
             var names = new List<string>();
             var missing = new List<string>();
-            foreach (var place in content.places)
+            var avatars = Find(content.places);
+            for (int i = 0; i < avatars.Count; i++)
             {
-                names.Add(place.name);
-                if (Find(place) == null) missing.Add(place.name);
+                names.Add(content.places[i].name);
+                if (avatars[i] == null) missing.Add(content.places[i].name);
             }
             return new LeftOver(File.GetLastWriteTime(PathOf(file)), names, missing);
         }
@@ -213,11 +219,12 @@ namespace YanK.PoseEditor
             string file = kLeft;
             var content = Load(file) ?? Load(file = kClosed);
             if (content == null) return false;
+            var avatars = Find(content.places);
             for (int i = 0; i < content.actors.Count; i++)
             {
                 // What the file says of objects in a scene is only good for the session it was written in.
                 var data = content.actors[i];
-                data.animator = Find(content.places[i]);
+                data.animator = avatars[i];
                 data.eyeObject = ObjectOf(content.places[i].eyeObject) as Transform;
                 data.mix.on = false;
                 if (!data.edited) data.saved.CopyFrom(data.pose);
@@ -301,15 +308,25 @@ namespace YanK.PoseEditor
             return path;
         }
 
-        /// <summary>By its id; one that wasn't saved with its scene by its place there, if it is the only one like that.</summary>
-        private static Animator Find(Place place)
+        /// <summary>
+        /// By their ids; one that wasn't saved with its scene by its place there, if it is the only one like that. An avatar is only
+        /// found once: two characters on it would each take the other's pose for how it stands in the scene.
+        /// </summary>
+        private static List<Animator> Find(List<Place> places)
         {
-            if (ObjectOf(place.animator) is Animator animator && animator != null) return animator;
+            var found = places.ConvertAll(p => ObjectOf(p.animator) as Animator);
+            for (int i = 0; i < found.Count; i++)
+                if (found[i] == null) found[i] = At(places[i], found);
+            return found;
+        }
+
+        private static Animator At(Place place, List<Animator> taken)
+        {
             if (string.IsNullOrEmpty(place.path)) return null;
             Animator found = null;
             foreach (var each in Resources.FindObjectsOfTypeAll<Animator>())
             {
-                if (EditorUtility.IsPersistent(each) || (each.hideFlags & HideFlags.HideAndDontSave) != 0 || !each.gameObject.scene.isLoaded || PathOf(each.transform) != place.path) continue;
+                if (EditorUtility.IsPersistent(each) || (each.hideFlags & HideFlags.HideAndDontSave) != 0 || !each.gameObject.scene.isLoaded || PathOf(each.transform) != place.path || taken.Contains(each)) continue;
                 if (each.avatar == null || IdOf(each.avatar) != place.avatar) continue;
                 if (found != null) return null;
                 found = each;
