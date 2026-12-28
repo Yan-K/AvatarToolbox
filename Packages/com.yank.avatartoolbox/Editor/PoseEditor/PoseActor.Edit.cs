@@ -332,7 +332,7 @@ namespace YanK.PoseEditor
             bool whole = parts.IsWhole, lost = false;
             Whole(undo, () =>
             {
-                if (whole) Data.KeepLost();
+                if (whole) KeepLost();
                 lost = whole && HasLost;
                 int moved = TakeOver(goal, parts);
                 // Eyes put back take back what they have turned the head.
