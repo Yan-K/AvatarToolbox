@@ -26,6 +26,8 @@ namespace YanK.PoseEditor
         private readonly List<int> _selection = new List<int>();
         /// <summary>The same, to look one up: every joint asks in every event.</summary>
         private readonly HashSet<int> _selected = new HashSet<int>();
+        /// <summary>The character the selection is of, and that the window was told of last. Undo makes another one of the document active without a word here.</summary>
+        private PoseActor _of;
         /// <summary>The characters the edit under way changes, the one edited first (<see cref="Touch"/>).</summary>
         private readonly List<PoseActor> _touched = new List<PoseActor>();
         private string _act, _name;
@@ -104,6 +106,7 @@ namespace YanK.PoseEditor
             doc.Settle();
             _applied = doc.applied;
             Match();
+            _of = Active;
         }
 
         public void Dispose()
@@ -149,6 +152,8 @@ namespace YanK.PoseEditor
             Error = fits ? null : PoseRig.Problem(animator);
             if (animator == null || Error != null || Doc.actors.Exists(d => d.animator == animator)) return null;
             Record("Add Character");
+            // Of the one worked on so far. The new one is shown as soon as its pose is read.
+            ClearSelection();
             int id = Doc.Add(animator).id;
             Sync();
             return Find(id);
@@ -263,8 +268,9 @@ namespace YanK.PoseEditor
             string act = IsDragging && Doc.drag == _drag ? _act : null;
             Doc.Settle();
             FollowScene();
-            var was = Active;
+            var was = _of;
             bool changed = Match();
+            _of = Active;
             if (was != Active || Primary == EyeTarget && !Active.Data.aimEyes) ClearSelection();
             Refresh();
             if (!changed) _act = act;
@@ -357,7 +363,11 @@ namespace YanK.PoseEditor
         {
             bool other = actor != null && actor != Active;
             if (!other && next.SequenceEqual(_selection)) return;
-            if (other) Doc.active = actor.Id;
+            if (other)
+            {
+                Doc.active = actor.Id;
+                _of = actor;
+            }
             _selection.Clear();
             _selection.AddRange(next);
             _selected.Clear();
