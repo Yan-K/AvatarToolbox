@@ -239,7 +239,7 @@ namespace YanK.PoseEditor
         /// <summary>Whether <see cref="AutoKey"/> has. Not in a clip of something else, such as an expression: a single edit would have it pose the whole body from then on. With <see cref="KeyPose"/> the user says that it is to.</summary>
         public bool CanAutoKey(PoseActor actor) => CanKey(actor) && !actor.IsAtOther;
 
-        /// <summary>Writes the whole pose of the character worked on. And of the others that have something that isn't keyed: with poses made together, keying one of them would leave the rest behind.</summary>
+        /// <summary>Writes the whole pose of the character worked on. And of the others that have something that isn't keyed: with poses made together, keying one of them would leave the rest behind. But not to an expression's clip of theirs: the user says that only of the one worked on.</summary>
         public void KeyPose()
         {
             if (IsDragging) return;
@@ -247,8 +247,9 @@ namespace YanK.PoseEditor
             ShowPose();
             KeyDue();
             TickKeys();
-            var actors = _actors.FindAll(a => CanKey(a) && (a == Active || a.Data.edited));
+            var actors = _actors.FindAll(a => a == Active ? CanKey(a) : a.Data.edited && CanAutoKey(a));
             if (actors.Count == 0) return;
+            if (actors.Remove(Active)) actors.Insert(0, Active);
             Undo.IncrementCurrentGroup();
             Record(kKeyStep);
             Key(actors, true, kKeyStep, _stepGroup);
@@ -256,7 +257,15 @@ namespace YanK.PoseEditor
 
         private void Key(List<PoseActor> actors, bool whole, string name, int group)
         {
-            foreach (var actor in actors) actor.Key(whole);
+            var keyed = new List<KeyTarget>();
+            foreach (var actor in actors)
+            {
+                // A frame has one pose, that of the first at it. The others keep theirs, unsaved.
+                var target = actor.Target;
+                if (target.Clip != null && keyed.Exists(t => t.Clip == target.Clip && t.Frame == target.Frame)) continue;
+                keyed.Add(target);
+                actor.Key(whole);
+            }
             // The clips and the poses are one step, and the next one isn't part of it.
             Undo.SetCurrentGroupName(name);
             Undo.CollapseUndoOperations(group);

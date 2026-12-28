@@ -98,7 +98,7 @@ namespace YanK.PoseEditor
             {
                 if (path == null || !done.Add(path)) continue;
                 var link = rig.Find(path);
-                if (link == null || link.IsHuman || rig.Posed.Contains(link)) continue;
+                if (!IsExtra(link, rig)) continue;
                 int at = pose.IndexOf(path), old = before.IndexOf(path);
                 var rotation = at >= 0 ? pose.extras[at].rotation : link.Rotation;
                 var first = old >= 0 ? before.extras[old].rotation : link.Rotation;
@@ -128,7 +128,7 @@ namespace YanK.PoseEditor
         /// Whether a pose is the one read from its clip, but for what keying it left out. <paramref name="aside"/>: muscles that turn
         /// by themselves while the eyes follow something don't tell.
         /// </summary>
-        public static bool Agrees(PoseData pose, PoseData read, Predicate<int> aside)
+        public static bool Agrees(PoseData pose, PoseData read, PoseRig rig, Predicate<int> aside)
         {
             for (int m = 0; m < Humanoid.MuscleCount; m++)
                 if (Mathf.Abs(pose.muscles[m] - read.muscles[m]) > kMuscleStep && !aside(m)) return false;
@@ -138,6 +138,9 @@ namespace YanK.PoseEditor
                 int at = pose.IndexOf(extra.path);
                 if (at < 0 || Differ(Numbers(pose.extras[at].rotation), Numbers(extra.rotation))) return false;
             }
+            // Keying leaves out a bone that is as in the scene. Any other the clip has nothing of has lost its curves.
+            foreach (var extra in pose.extras)
+                if (read.IndexOf(extra.path) < 0 && rig.Find(extra.path) is Link link && IsExtra(link, rig) && Differ(Numbers(extra.rotation), Numbers(link.Rotation))) return false;
             return true;
         }
 

@@ -68,7 +68,6 @@ namespace YanK.PoseEditor
 
         private static bool IsStill(AnimationClip clip)
         {
-            if (Mathf.RoundToInt(clip.length * Rate(clip)) <= 1) return true;
             foreach (var binding in AnimationUtility.GetCurveBindings(clip))
             {
                 var curve = AnimationUtility.GetEditorCurve(clip, binding);
@@ -78,7 +77,11 @@ namespace YanK.PoseEditor
                     if (Mathf.Abs(keys[i].value - keys[0].value) > 1e-5f) return false;
             }
             foreach (var binding in AnimationUtility.GetObjectReferenceCurveBindings(clip))
-                if (AnimationUtility.GetObjectReferenceCurve(clip, binding).Length > 1) return false;
+            {
+                var keys = AnimationUtility.GetObjectReferenceCurve(clip, binding);
+                for (int i = 1; i < keys.Length; i++)
+                    if (keys[i].value != keys[0].value) return false;
+            }
             return true;
         }
 
@@ -195,7 +198,7 @@ namespace YanK.PoseEditor
                         if (found != null) Find(bones, link.Bone, binding.propertyName);
                         if (Axis(binding.propertyName, "m_LocalScale.") < 0) continue;
                     }
-                    else if (link != null && !rig.Posed.Contains(link))
+                    else if (IsExtra(link, rig))
                     {
                         int q = Axis(binding.propertyName, kQuaternion), e = Axis(binding.propertyName, kEuler);
                         if (q >= 0)
@@ -260,6 +263,9 @@ namespace YanK.PoseEditor
                 foreach (var extra in pose.extras) found.SetExtra(extra.path, 1f);
             return pose;
         }
+
+        /// <summary>A pose turns it by a rotation of its own. Not the avatar itself: a clip's curves for that one are kept as they are, or it would leave its place in the scene.</summary>
+        private static bool IsExtra(Link link, PoseRig rig) => link != null && link.Holder != null && !link.IsHuman && !rig.Posed.Contains(link);
 
         /// <summary>What a curve on a humanoid bone's transform moves.</summary>
         private static void Find(PoseMask found, HumanBodyBones bone, string property)
