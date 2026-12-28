@@ -19,6 +19,8 @@
     "ypcReEnables": "有动画会重新打开原来的组件",
     "ypcExcludedFrom": "将 {0} 加入 {1} 的忽略列表",
     "ypcLetIn": "将 {0} 从 {1} 的忽略列表移除",
+    "ypcRootUp": "将 {0} 的根骨骼往上移到 {1}",
+    "ypcSharesColliders": "在 {0} 加入 {1} 个碰撞体",
     "ypcAddsObject": "添加 {0}",
     "ypcAddsAsset": "添加 {0}",
     "ypcLongChain": "长链在 {0} 中的摆动方式不同",

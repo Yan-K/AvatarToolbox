@@ -109,19 +109,19 @@ namespace YanK.PhysicsConverter
             return Fit(samples, targetAxis);
         }
 
-        /// <summary>The same curve in less of the range: what was at 1 is at <paramref name="share"/>.</summary>
-        public static AnimationCurve Shorten(AnimationCurve curve, float share)
+        /// <summary>The same curve in a part of the range: what was at 0 and at 1 is at these places.</summary>
+        public static AnimationCurve Squeeze(AnimationCurve curve, float from, float to)
         {
-            var shorter = CurveParam.Clone(curve);
-            var keys = shorter.keys;
+            var squeezed = CurveParam.Clone(curve);
+            var keys = squeezed.keys;
             for (int i = 0; i < keys.Length; i++)
             {
-                keys[i].time *= share;
-                keys[i].inTangent /= share;
-                keys[i].outTangent /= share;
+                keys[i].time = from + keys[i].time * (to - from);
+                keys[i].inTangent /= to - from;
+                keys[i].outTangent /= to - from;
             }
-            shorter.keys = keys;
-            return shorter;
+            squeezed.keys = keys;
+            return squeezed;
         }
     }
 }

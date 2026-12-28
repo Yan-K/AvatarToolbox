@@ -36,7 +36,7 @@ namespace YanK.PhysicsConverter
             public IEnumerable<BoneSample> Segments => Children.Select(c => c.Sample).Where(s => !s.Anchored);
         }
 
-        /// <summary>A new component, or one that was there before. Those have no joints.</summary>
+        /// <summary>A new component, or one that was there before. Those have no joints, but for the ones that lead to a root further up.</summary>
         private sealed class Rig
         {
             public SourceItem Item;
@@ -51,6 +51,8 @@ namespace YanK.PhysicsConverter
             public readonly List<Joint> Joints = new List<Joint>();
             /// <summary>The bones that its root had to be moved up by. They stand still, and its own joints come after them.</summary>
             public readonly List<Transform> Before = new List<Transform>();
+            /// <summary>What is left out because it is next to <see cref="Before"/>.</summary>
+            public readonly List<Transform> Beside = new List<Transform>();
             /// <summary>What it leaves out, before the others are considered.</summary>
             public readonly List<Transform> Excluded = new List<Transform>();
             public Dictionary<BoneSample, JiggleForce> Forces;
@@ -62,7 +64,7 @@ namespace YanK.PhysicsConverter
             /// <summary>Where the bones begin that it is there for.</summary>
             public Transform OwnRoot => Before.Count > 0 ? Joints[Before.Count].Bone : Root;
             public IEnumerable<BoneSample> Segments => Joints.SelectMany(j => j.Segments);
-            public bool HasRadius => Joints.Count > 0 ? Joints.Exists(j => !j.IsOwnEnd && j.Sample.Radius > 0f) : Set.Chains.Exists(c => c.Bones.Exists(b => b.Radius > 0f));
+            public bool HasRadius => Chain != null ? Joints.Exists(j => !j.IsOwnEnd && j.Sample.Radius > 0f) : Set.Chains.Exists(c => c.Bones.Exists(b => b.Radius > 0f));
         }
 
         /// <summary>What all items of a conversion know of each other.</summary>

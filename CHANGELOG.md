@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Fixed: Physics Converter stopped JigglePhysics chains that were converted earlier when a chain that ignores the bone above them was converted later
+- Fixed: Physics Converter left JigglePhysics chains without their colliders when the chain above them was converted earlier
 - Fixed: the Skeleton Display overlay drew the skeletons in the Scene view mirrored and in the wrong place, or not at all
 
 ## 2.1.4 - 2026-12-26

@@ -19,6 +19,8 @@
     "ypcReEnables": "アニメーションが元のコンポーネントを再びオンにします",
     "ypcExcludedFrom": "{1} の無視リストに {0} を追加します",
     "ypcLetIn": "{1} の無視リストから {0} を外します",
+    "ypcRootUp": "{0} のルートを上の {1} に移します",
+    "ypcSharesColliders": "{0} にコライダーを {1} 個追加します",
     "ypcAddsObject": "{0} を追加します",
     "ypcAddsAsset": "{0} を追加します",
     "ypcLongChain": "長いチェーンは {0} では揺れ方が変わります",

@@ -207,24 +207,29 @@ namespace YanK.PhysicsConverter
 
         private static bool HasOffset(Type type) => TypeCheck.Missing(type, new[] { kColliders + ".[]." + kOffset }).Count == 0;
 
-        /// <summary>All of the list at once: new places in it start as copies of the one before.</summary>
-        private static void WriteList(ObjectRef component, IEnumerable<ColliderSpec> colliders, PlanContext context)
+        /// <summary>
+        /// All of the list at once: new places in it start as copies of the one before. To the list of a component that was there
+        /// before they are added. Gives how many there are.
+        /// </summary>
+        /// <param name="taken">Places in the list that are not free.</param>
+        private static int WriteList(ObjectRef component, IEnumerable<ColliderSpec> colliders, PlanContext context, int taken = 0)
         {
             var rig = context.TypeOf(RigType.FullName);
             bool hasOffset = HasOffset(rig);
             var entries = colliders.Distinct().SelectMany(c => context.Colliders(c), (collider, on) => (collider, on)).ToList();
-            if (entries.Count > kMostColliders)
+            int room = Mathf.Max(kMostColliders - taken, 0);
+            if (entries.Count > room)
             {
                 context.Report(new Issue(IssueLevel.Warning, "ypcTooManyColliders", "Only the first 32 colliders work"));
-                entries.RemoveRange(kMostColliders, entries.Count - kMostColliders);
+                entries.RemoveRange(room, entries.Count - room);
             }
 
             var ops = context.Ops;
-            ops.Set(component, kColliders, FieldValue.Size(entries.Count));
+            if (component.NewId != 0) ops.Set(component, kColliders, FieldValue.Size(entries.Count));
             for (int i = 0; i < entries.Count; i++)
             {
                 var fields = FieldsOf(entries[i].collider, rig);
-                string path = kColliders + ".Array.data[" + i + "].";
+                string path = (component.NewId != 0 ? kColliders + ".Array.data[" + i + "]" : ops.Append(component, kColliders).At()) + ".";
                 ops.Set(component, path + "transform", FieldValue.Of(entries[i].on));
                 ops.Set(component, path + "collider.type", FieldValue.OfEnum((int)fields.Shape));
                 ops.Set(component, path + "collider.radius", FieldValue.Of(fields.Radius));
@@ -232,6 +237,7 @@ namespace YanK.PhysicsConverter
                 ops.Set(component, path + "collider.capsuleAxis", FieldValue.OfEnum(fields.Axis));
                 if (hasOffset) ops.Set(component, path + kOffset, FieldValue.Of(fields.NeedsObject ? Vector3.zero : fields.Offset));
             }
+            return entries.Count;
         }
 
         #endregion

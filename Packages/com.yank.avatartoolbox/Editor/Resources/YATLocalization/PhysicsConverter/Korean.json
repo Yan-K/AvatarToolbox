@@ -19,6 +19,8 @@
     "ypcReEnables": "애니메이션이 원본 컴포넌트를 다시 켭니다",
     "ypcExcludedFrom": "{1}의 무시 목록에 {0} 추가",
     "ypcLetIn": "{1}의 무시 목록에서 {0} 제거",
+    "ypcRootUp": "{0}의 루트를 위쪽의 {1}(으)로 옮깁니다",
+    "ypcSharesColliders": "{0}에 콜라이더 {1}개 추가",
     "ypcAddsObject": "{0} 추가",
     "ypcAddsAsset": "{0} 추가",
     "ypcLongChain": "긴 체인은 {0}에서 다르게 흔들립니다",

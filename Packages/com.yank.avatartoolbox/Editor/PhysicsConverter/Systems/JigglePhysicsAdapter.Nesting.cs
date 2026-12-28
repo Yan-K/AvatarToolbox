@@ -8,8 +8,8 @@ namespace YanK.PhysicsConverter
 {
     // A component whose root is a bone of another one is simulated as a part of that, with its own parameters but the colliders of
     // the one at the top. If the other one leaves out the bones it is on, it does not move at all. Other systems mostly do leave
-    // them out, so a root of another component is never excluded here, and a new one with its root further down in what another one
-    // leaves out begins where that starts. This also changes the lengths that the curves run along.
+    // them out, so a root of another component is never excluded here, and one with its root further down in what another one leaves
+    // out begins where that starts. This also changes the lengths that the curves run along.
     public sealed partial class JigglePhysicsAdapter
     {
         private const int kBasisKeeps = 128;
@@ -31,12 +31,14 @@ namespace YanK.PhysicsConverter
                 // to come, or has begun further up already.
                 foreach (var rig in rigs.ToArray())
                 {
-                    var above = rig.IsNew && rigs.Contains(rig) ? Above(rig) : null;
+                    var above = rigs.Contains(rig) ? Above(rig) : null;
                     var top = above != null ? LeftOut(rig, above) : null;
                     if (!top) continue;
+                    // What did not move before the conversion either stays that way.
+                    bool isStopped = above.IsNew || above.Beside.Contains(top);
                     // Several that are never on at the same time can share a root.
                     for (int i = 0; i < rigs.Count; i++)
-                        if (rigs[i].IsNew && rigs[i].Root == rig.Root) rigs[i] = BeginAt(top, rigs[i]);
+                        if ((rigs[i].IsNew || isStopped) && rigs[i].Root == rig.Root) rigs[i] = BeginAt(top, rigs[i]);
                     FindRoots();
                 }
             }
@@ -53,7 +55,11 @@ namespace YanK.PhysicsConverter
             }
 
             /// <summary>Whether it leaves out a bone below its root, once all is converted. Never one that a new one begins at.</summary>
-            public bool LeavesOut(Rig rig, Transform t) => rig.Excluded.Contains(t) && !_new.Contains(t) && !(rig.IsNew && _at.ContainsKey(t));
+            public bool LeavesOut(Rig rig, Transform t) =>
+                rig.Excluded.Contains(t) && !_new.Contains(t) && !(rig.IsNew && _at.ContainsKey(t)) || rig.Beside.Contains(t) && !_at.ContainsKey(t);
+
+            /// <summary>All that it leaves out.</summary>
+            public List<Transform> LeftOutOf(Rig rig) => rig.Excluded.Concat(rig.Beside).Where(t => LeavesOut(rig, t)).Distinct().ToList();
 
             /// <summary>The nearest one above; null when there is none.</summary>
             public Rig Above(Rig rig)
@@ -73,6 +79,14 @@ namespace YanK.PhysicsConverter
                 for (var t = rig.Root; t != above.Root; t = t.parent)
                     if (LeavesOut(above, t)) top = t;
                 return top;
+            }
+
+            /// <summary>The nearest new one above; null when there is none.</summary>
+            public Rig NewAbove(Rig rig)
+            {
+                do rig = Above(rig);
+                while (rig != null && !rig.IsNew);
+                return rig;
             }
 
             public Rig Outermost(Rig rig)
@@ -100,13 +114,15 @@ namespace YanK.PhysicsConverter
             if (rig.Set.Enabled)
             {
                 if (!CanMove(rig, nesting, planned, context)) return;
+                foreach (var other in nesting.Rigs)
+                    if (other.Before.Count > 0 && !other.IsNew && nesting.NewAbove(other) == rig) Adapt(other, nesting, planned, context);
                 colliders.AddRange(TakeIn(rig, nesting, context));
             }
             context.Ops.Set(rig.Component, kData + "rootBone", FieldValue.Of(ObjectRef.To(rig.Root)));
             context.Ops.Set(rig.Component, kData + "excludeRoot", FieldValue.Of(rig.ExcludesRoot));
             WriteList(rig.Component, context.Options.ConvertColliders ? colliders : new List<ColliderSpec>(), context);
 
-            var excluded = rig.Excluded.Where(t => t && t != rig.Root && t.IsChildOf(rig.Root) && nesting.LeavesOut(rig, t)).Distinct().ToList();
+            var excluded = nesting.LeftOutOf(rig).FindAll(t => t && t != rig.Root && t.IsChildOf(rig.Root));
             context.Ops.SetArray(rig.Component, kExcluded, excluded.Select(ObjectRef.To).Concat(helpers.Concat(rig.Before.SelectMany(context.HelpersOn)).Select(h => h.AsTransform)).Select(FieldValue.Of).ToList());
             WriteCurves(rig, LengthFrom(rig.Root, new HashSet<Transform>(excluded), EndsFor(rig, planned)), context);
 
@@ -118,7 +134,7 @@ namespace YanK.PhysicsConverter
         private static Rig RigOf(SourceItem existing)
         {
             var set = (ChainSet)existing.Model;
-            var rig = new Rig { Item = existing, Set = set, Component = ObjectRef.To(existing.Component), Root = set.RootField };
+            var rig = new Rig { Item = existing, Set = set, Component = ObjectRef.To(existing.Component), Root = set.RootField, ExcludesRoot = set.Chains[0].Root != set.RootField };
             rig.Excluded.AddRange(set.Exclusions);
             return rig;
         }
@@ -142,23 +158,24 @@ namespace YanK.PhysicsConverter
                 Forces = rig.Forces, Limits = rig.Limits, LimitSoften = rig.LimitSoften,
             };
             longer.Excluded.AddRange(rig.Excluded);
+            var joints = rig.Joints.Count > 0 ? rig.Joints : new List<Joint> { new Joint { Sample = new BoneSample { Bone = rig.Root, Position = rig.Root.position, Anchored = true } } };
             Joint last = null;
             float reach = 0f;
             for (int i = 0; i < own; i++)
             {
                 var bone = way[i];
                 float length = Vector3.Distance(bone.position, way[i + 1].position);
-                var sample = new BoneSample { Bone = bone, Position = bone.position, Length = reach - (last?.Reach ?? 0f), Anchored = true, Radius = i >= first ? rig.Joints[0].Sample.Radius : 0f };
+                var sample = new BoneSample { Bone = bone, Position = bone.position, Length = reach - (last?.Reach ?? 0f), Anchored = true, Radius = i >= first ? joints[0].Sample.Radius : 0f };
                 var joint = new Joint { Sample = sample, Parent = last, Reach = reach, IsFixed = i > 0 && (i < first || i == first && rig.ExcludesRoot) };
                 last?.Children.Add(joint);
                 longer.Joints.Add(joint);
                 longer.Before.Add(bone);
-                longer.Excluded.AddRange(bone.Cast<Transform>().Where(t => t != way[i + 1]));
+                longer.Beside.AddRange(bone.Cast<Transform>().Where(t => t != way[i + 1]));
                 last = joint;
                 reach += length;
             }
             var copies = new Dictionary<Joint, Joint>();
-            foreach (var joint in rig.Joints)
+            foreach (var joint in joints)
             {
                 var copy = new Joint
                 {
@@ -184,35 +201,72 @@ namespace YanK.PhysicsConverter
             }
             var above = nesting.Above(rig);
             if (above == null) return true;
-            if (!above.IsNew) LetIn(above, nesting, planned, context);
+            if (!above.IsNew) Adapt(above, nesting, planned, context);
             ReportJoined(above, context);
-            // The colliders of what was there before stay as they are, so its list can't take these.
-            if (!nesting.Outermost(rig).IsNew && rig.HasRadius && rig.Set.Colliders.Count > 0)
-                context.Report(new Issue(IssueLevel.Lost, "ypcLost", "{1} has no {0}", Feature.Colliders, Id) { Feature = Feature.Colliders });
+            var outermost = nesting.Outermost(rig);
+            if (!outermost.IsNew && context.Options.ConvertColliders) Share(outermost, nesting, context);
             return true;
         }
 
-        /// <summary>Takes what new ones begin at out of the list of one that was there before, once for all of them.</summary>
-        private void LetIn(Rig above, Nesting nesting, List<Rig> planned, PlanContext context)
+        /// <summary>Only the list of the one at the top works, so one that was there before gets the colliders of all new ones it simulates. Once for all of them.</summary>
+        private void Share(Rig outermost, Nesting nesting, PlanContext context)
         {
-            var stay = above.Excluded.FindAll(t => nesting.LeavesOut(above, t));
-            if (stay.Count == above.Excluded.Count) return;
-            context.Shared((Id, nameof(LetIn), above.Component), shared =>
+            var colliders = nesting.Rigs.Where(r => r.IsNew && r.HasRadius && nesting.Outermost(r) == outermost).SelectMany(r => r.Set.Colliders).ToList();
+            if (colliders.Count == 0) return;
+            context.Shared((Id, nameof(Share), outermost.Component), shared =>
+            {
+                int taken;
+                using (var fields = new SerializedObject(outermost.Item.Component)) taken = fields.FindProperty(kColliders).arraySize;
+                int added = WriteList(outermost.Component, colliders, shared, taken);
+                if (added > 0) shared.Report(About(outermost.Item.Component, new Issue(IssueLevel.Note, "ypcSharesColliders", "Adds colliders to {0}: {1}", outermost.Item.Component, added)));
+                return true;
+            });
+        }
+
+        /// <summary>
+        /// Changes one that was there before: new ones begin at bones that it left out, or it has to begin further up itself, so
+        /// that a new one above gets to it. Once for all of them.
+        /// </summary>
+        private void Adapt(Rig rig, Nesting nesting, List<Rig> planned, PlanContext context)
+        {
+            var letIn = rig.Excluded.FindAll(t => !nesting.LeavesOut(rig, t));
+            bool moves = rig.Before.Count > 0;
+            if (letIn.Count == 0 && !moves) return;
+            context.Shared((Id, nameof(Adapt), rig.Component), shared =>
             {
                 // Before anything else is added to the list.
-                void Write(string path, FieldValue value) => shared.Ops.Set(above.Component, path, value, phase: Phase.Components);
-                Write(kExcluded, FieldValue.Size(stay.Count));
-                for (int i = 0; i < stay.Count; i++) Write(kExcluded + ".Array.data[" + i + "]", FieldValue.Of(ObjectRef.To(stay[i])));
+                void Write(string path, FieldValue value) => shared.Ops.Set(rig.Component, path, value, phase: Phase.Components);
+                var left = nesting.LeftOutOf(rig);
+                var list = left.Select(ObjectRef.To).Concat(rig.Before.SelectMany(shared.HelpersOn).Select(h => h.AsTransform)).ToList();
+                Write(kExcluded, FieldValue.Size(list.Count));
+                for (int i = 0; i < list.Count; i++) Write(kExcluded + ".Array.data[" + i + "]", FieldValue.Of(list[i]));
+                if (moves)
+                {
+                    Write(kData + "rootBone", FieldValue.Of(ObjectRef.To(rig.Root)));
+                    Write(kData + "excludeRoot", FieldValue.Of(rig.ExcludesRoot));
+                    shared.Report(About(rig.Item.Component, new Issue(IssueLevel.Note, "ypcRootUp", "Moves the root of {0} up to {1}", rig.Item.Component, rig.Root)));
+                }
+                foreach (var t in letIn)
+                    shared.Report(About(rig.Item.Component, new Issue(IssueLevel.Note, "ypcLetIn", "Removes {0} from the ignore list of {1}", t, rig.Item.Component)));
 
-                float share = LengthFrom(above.Root, new HashSet<Transform>(above.Excluded)) / LengthFrom(above.Root, new HashSet<Transform>(stay), EndsFor(above, planned));
-                if (share < 0.999f)
-                    using (var fields = new SerializedObject(above.Item.Component))
-                        foreach (string name in kCurves)
-                            if (fields.FindProperty(kInput + name + ".curveEnabled")?.boolValue == true && fields.FindProperty(kInput + name + ".curve") is SerializedProperty curve)
-                                Write(kInput + name + ".curve", FieldValue.Of(Curves.Shorten(curve.animationCurveValue, share)));
-
-                foreach (var t in above.Excluded.Except(stay))
-                    shared.Report(About(above.Item.Component, new Issue(IssueLevel.Note, "ypcLetIn", "Removes {0} from the ignore list of {1}", t, above.Item.Component)));
+                // The curves run along the longest way, which can begin earlier and be a longer one now.
+                float longest = LengthFrom(rig.Root, new HashSet<Transform>(left), EndsFor(rig, planned)), before = moves ? rig.Joints[rig.Before.Count].Reach : 0f;
+                float from = before / longest, to = (before + LengthFrom(rig.OwnRoot, new HashSet<Transform>(rig.Excluded))) / longest;
+                var still = rig.Joints.Where(j => j.IsFixed).Select(j => j.Reach / longest).ToList();
+                using (var fields = new SerializedObject(rig.Item.Component))
+                    foreach (string name in kCurves)
+                    {
+                        var curve = fields.FindProperty(kInput + name + ".curveEnabled")?.boolValue == true ? fields.FindProperty(kInput + name + ".curve")?.animationCurveValue : null;
+                        if (name == "stiffness" && still.Count > 0)
+                        {
+                            float value = fields.FindProperty(kInput + name + ".value").floatValue;
+                            var samples = SegmentsOf(rig.Set).ConvertAll(s => (t: Mathf.Lerp(from, to, s.ParentAt), value: value * (curve?.Evaluate(s.ParentAt) ?? 1f)));
+                            var loose = samples.Where(s => s.value < 1f).Select(s => s.t).ToList();
+                            samples.AddRange(still.Where(t => HasRoom(loose, t)).Select(t => (t, 1f)));
+                            WriteCurve(rig.Component, name, Curves.Fit(samples, CurveAxis.Length), shared);
+                        }
+                        else if (curve != null && (from > 0.001f || to < 0.999f)) Write(kInput + name + ".curve", FieldValue.Of(Curves.Squeeze(curve, from, to)));
+                    }
                 return true;
             });
         }
@@ -222,12 +276,7 @@ namespace YanK.PhysicsConverter
         {
             // By the root, as several can share it.
             var others = nesting.Rigs.FindAll(r => r.Root != rig.Root);
-            foreach (var other in others.Where(r => nesting.Above(r)?.Root == rig.Root))
-            {
-                if (nesting.IsJoined(other, rig)) ReportJoined(other, context);
-                else if (!other.IsNew)
-                    context.Report(About(other.Root, new Issue(IssueLevel.Warning, "ypcUnderIgnored", "{0} is under a bone that another chain ignores, so it does not move", other.Root)));
-            }
+            foreach (var other in others.Where(r => nesting.Above(r)?.Root == rig.Root)) ReportJoined(other, context);
             return others.Where(r => r.HasRadius && nesting.Outermost(r).Root == rig.Root).SelectMany(r => r.Set.Colliders);
         }
 
@@ -266,12 +315,14 @@ namespace YanK.PhysicsConverter
             foreach (var joint in rig.Joints.Where(j => j.IsFixed))
             {
                 float place = PlaceOf(joint);
-                if (!loose.Exists(t => Mathf.Abs(t - place) <= 0.02f)) stiffness.Add((place, 1f));
+                if (HasRoom(loose, place)) stiffness.Add((place, 1f));
                 else if (joint.Children.Count == 0)
                     context.Report(About(joint.Bone, new Issue(IssueLevel.Approximate, "ypcLastBoneTurns", "The last bone also turns in {0}", Id)));
             }
             Write("stiffness", stiffness);
         }
+
+        private static bool HasRoom(List<float> loose, float place) => !loose.Exists(t => Mathf.Abs(t - place) <= 0.02f);
 
         #endregion
     }
