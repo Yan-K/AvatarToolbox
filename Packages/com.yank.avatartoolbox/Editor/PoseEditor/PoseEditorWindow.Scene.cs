@@ -273,10 +273,10 @@ namespace YanK.PoseEditor
         [ClutchShortcut(kStartKey, typeof(SceneView), KeyCode.B)] private static void StartKey(ShortcutArguments arguments) => HoldStart(arguments.stage);
         [ClutchShortcut(kStartKey + " (Pose Editor Window)", typeof(PoseEditorWindow), KeyCode.B)] private static void StartWindowKey(ShortcutArguments arguments) => HoldStart(arguments.stage);
 
-        /// <summary>A command that changes a pose: none while the starting poses show.</summary>
+        /// <summary>A command that changes a pose: none while the starting poses show, or the empty page lies over the character.</summary>
         private static void Change(Action<PoseEditorWindow> act) => Do(window =>
         {
-            if (window.HasScene && !window.Comparing) act(window);
+            if (window.HasScene && !window.Comparing && !window._adding) act(window);
         });
 
         // ── The menu of the toolbar ──

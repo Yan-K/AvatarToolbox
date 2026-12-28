@@ -345,6 +345,6 @@ namespace YanK.PoseEditor
 
         /// <summary>Only with this window in front, where the key is free.</summary>
         [Shortcut("Pose Editor/Paste Mirrored", typeof(PoseEditorWindow), KeyCode.V, ShortcutModifiers.Action | ShortcutModifiers.Shift)]
-        private static void PasteMirroredKey() => Do(w => w.Paste(true));
+        private static void PasteMirroredKey() => Change(w => w.Paste(true));
     }
 }
