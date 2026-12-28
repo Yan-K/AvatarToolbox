@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- Smart Package: with more than four sources, drag the bar below their list to show more or fewer of them; a double-click goes back to four
+- Smart Package: with more than four sources, drag the bar below their list to show more of them at once; a double-click goes back to four
 - Smart Package: the Remove buttons of sources and packages are now ✕
 - Physics Converter: MagicaCloth2 components stay on the object of the original component; where they would swing differently there, they go on an object above it or the avatar root, and the list says why
 - New: MagicaCloth2 Location in the settings of Physics Converter can put all of them on the avatar root
@@ -12,6 +12,7 @@
 - Fixed: Physics Converter left JigglePhysics chains without their colliders when the chain above them was converted earlier
 - Fixed: the Skeleton Display overlay drew the skeletons in the Scene view mirrored and in the wrong place, or not at all
 - Fixed: Smart Package ticked every file again when a source was added or removed
+- Fixed: Smart Package opened every closed folder again when a source was added or removed
 
 ## 2.1.4 - 2026-12-26
 - Fixed: Physics Converter refused chains for JigglePhysics when their root is below a bone that another chain ignores, such as long hair tails; they now convert and move

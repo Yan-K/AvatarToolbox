@@ -11,7 +11,7 @@ namespace YanK
 	public partial class SmartPackageTool
 	{
 		private const float SourceRowHeight = 22f;
-		// Until the user drags the list higher or lower, and again after a double-click.
+		// Until the user drags the list higher, and again after a double-click. It never gets lower than this.
 		private const int SourceRowsShown = 4;
 		// How many rows of the tree a list of sources that is dragged higher leaves.
 		private const int TreeRowsLeft = 3;
@@ -50,7 +50,7 @@ namespace YanK
 			exportButton.AddToClassList("sp-end");
 			sourceList = YanKUI.List(pendingRootPaths, SourceRowHeight, MakeSource, BindSource);
 			sourceList.AddToClassList("sp-sources");
-			sourceRows = Mathf.Max(1, EditorPrefs.GetInt(Prefs.SourceRows, SourceRowsShown));
+			sourceRows = Mathf.Max(SourceRowsShown, EditorPrefs.GetInt(Prefs.SourceRows, SourceRowsShown));
 			sourceGrip = new YanKGrip(() => sourceList.layout.height);
 			sourceGrip.Dragged += DragSources;
 			sourceGrip.Ended += SaveSourceRows;
@@ -112,20 +112,32 @@ namespace YanK
 		{
 			List<string> added = paths.ToList();
 			if (added.Count == 0) return;
-			KeepTicks();
-			pendingRootPaths.AddRange(added);
-			sourceGuids.AddRange(added.Select(path => AssetDatabase.AssetPathToGUID(path)));
-			CollectWithTicks();
-			RefreshExport();
+			ChangeSources(() =>
+			{
+				pendingRootPaths.AddRange(added);
+				sourceGuids.AddRange(added.Select(path => AssetDatabase.AssetPathToGUID(path)));
+			});
 		}
 
 		private void RemoveSource(int index)
 		{
 			if (index < 0 || index >= pendingRootPaths.Count) return;
+			ChangeSources(() =>
+			{
+				pendingRootPaths.RemoveAt(index);
+				sourceGuids.RemoveAt(index);
+			});
+		}
+
+		// What was unticked or closed stays so, where it is still in the tree.
+		private void ChangeSources(Action change)
+		{
 			KeepTicks();
-			pendingRootPaths.RemoveAt(index);
-			sourceGuids.RemoveAt(index);
+			HashSet<string> closed = new HashSet<string>(EnumerateFolders(rootNode).Where(folder => !folder.IsExpanded).Select(folder => folder.FullPath));
+			change();
 			CollectWithTicks();
+			foreach (PackageAssetNode folder in EnumerateFolders(rootNode))
+				folder.IsExpanded = !closed.Contains(folder.FullPath);
 			RefreshExport();
 		}
 
@@ -190,7 +202,7 @@ namespace YanK
 
 		private void DragSources(float height)
 		{
-			int rows = Mathf.Clamp(Mathf.RoundToInt(height / SourceRowHeight), 1, MostSourceRows());
+			int rows = Mathf.Clamp(Mathf.RoundToInt(height / SourceRowHeight), SourceRowsShown, MostSourceRows());
 			// Held back by the window, the list has not become what the user wants: that comes back in a higher one.
 			if (rows == shownSourceRows) return;
 			sourceRows = rows;
