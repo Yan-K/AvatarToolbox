@@ -186,25 +186,27 @@ namespace YanK.PoseEditor
         /// <summary>Every character here has a <see cref="SkeletonDisplay"/> that is on, its own or one on an object above it.</summary>
         private bool ShowsInGame => InScene.Any() && InScene.All(a => SkeletonDisplay.Of(a) is SkeletonDisplay display && display != null && display.enabled);
 
-        /// <summary>Gives the characters here the component, or takes it off them: also one above them, or they would still show.</summary>
+        /// <summary>Gives the characters here the component, or takes it off them. One on an object above them would still show them, but is the user's own and may be there for others too: it is only switched off.</summary>
         private void ShowInGame(bool on)
         {
             const string name = "Show Skeleton in Game View";
             _stage?.End();
             Undo.IncrementCurrentGroup();
-            foreach (var avatar in InScene.ToArray())
+            var avatars = InScene.ToArray();
+            if (!on)
+                foreach (var avatar in avatars)
+                    if (avatar.TryGetComponent<SkeletonDisplay>(out var own)) Undo.DestroyObjectImmediate(own);
+            foreach (var avatar in avatars)
             {
-                if (!on)
-                {
-                    foreach (var each in avatar.GetComponentsInParent<SkeletonDisplay>(true)) Undo.DestroyObjectImmediate(each);
-                    continue;
-                }
                 var display = SkeletonDisplay.Of(avatar);
-                if (display == null) Undo.AddComponent<SkeletonDisplay>(avatar.gameObject);
-                else if (!display.enabled)
+                if (display == null)
+                {
+                    if (on) Undo.AddComponent<SkeletonDisplay>(avatar.gameObject);
+                }
+                else if (display.enabled != on)
                 {
                     Undo.RecordObject(display, name);
-                    display.enabled = true;
+                    display.enabled = on;
                 }
             }
             Undo.SetCurrentGroupName(name);
