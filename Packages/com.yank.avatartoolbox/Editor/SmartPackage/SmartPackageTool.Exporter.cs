@@ -383,6 +383,15 @@ namespace YanK
 					yield return l;
 		}
 
+		private static IEnumerable<PackageAssetNode> EnumerateFolders(PackageAssetNode node)
+		{
+			if (node == null || !node.IsFolder) yield break;
+			yield return node;
+			foreach (PackageAssetNode c in node.Children)
+				foreach (PackageAssetNode f in EnumerateFolders(c))
+					yield return f;
+		}
+
 		// --- Selection ---
 
 		private void SetAllLeaves(bool value)
