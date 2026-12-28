@@ -407,7 +407,7 @@ namespace YanK.PoseEditor
         private readonly Dictionary<string, ExtraChain> _byPath = new Dictionary<string, ExtraChain>(StringComparer.Ordinal);
         private readonly List<ExtraChain> _edited = new List<ExtraChain>(), _wasEdited = new List<ExtraChain>();
         private string _solo;
-        private bool _wornOnly;
+        private bool _soloWorn, _wornOnly;
 
         public readonly IReadOnlyList<ExtraChain> Chains;
         /// <summary>The worn ones first. Other objects after clothes were switched on or off: to keep one, keep its key.</summary>
@@ -493,8 +493,8 @@ namespace YanK.PoseEditor
 
         // ── What the user does ──
 
-        /// <summary>The one group looked at alone, or null.</summary>
-        public ExtraGroup Solo => _solo == null ? null : Groups.FirstOrDefault(g => NameOf(g) == _solo);
+        /// <summary>The one group looked at alone, or null. One folder can have a worn and an unworn group: the other one only when its own is gone, as after its clothes were switched.</summary>
+        public ExtraGroup Solo => _solo == null ? null : Groups.FirstOrDefault(g => NameOf(g) == _solo && g.Worn == _soloWorn) ?? Groups.FirstOrDefault(g => NameOf(g) == _solo);
 
         /// <summary>The group a mesh stands for: the one named after the object it lies in, else the one it moves most chains of. null: it moves no extra bones.</summary>
         public ExtraGroup GroupOf(int mesh)
@@ -520,6 +520,7 @@ namespace YanK.PoseEditor
         public void ShowOnly(ExtraGroup group)
         {
             _solo = group == null || group == Solo ? null : NameOf(group);
+            _soloWorn = group != null && group.Worn;
             Update();
         }
 
