@@ -1005,6 +1005,18 @@
     margin-top: 6px;
 }
 
+.pe-panel__problem {
+    margin: 4px 0;
+    padding: 4px 8px;
+    border-radius: 3px;
+    background-color: rgb(82, 66, 42);
+    white-space: normal;
+}
+
+.pe-light .pe-panel__problem {
+    background-color: rgb(246, 225, 190);
+}
+
 .pe-panel__list {
     flex-grow: 0;
     flex-shrink: 1;

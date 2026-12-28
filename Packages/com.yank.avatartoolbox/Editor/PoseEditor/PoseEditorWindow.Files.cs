@@ -328,7 +328,7 @@ namespace YanK.PoseEditor
             return over;
         }
 
-        /// <summary>The clips the user has agreed to replace, each with the id of the character whose pose went there.</summary>
+        /// <summary>The clips that were written while the field showed another one, each with the character's id: the user has agreed to it, or given the name.</summary>
         [NonSerialized] private readonly HashSet<(int id, AnimationClip clip)> _agreed = new HashSet<(int id, AnimationClip clip)>();
 
         /// <summary>
@@ -337,22 +337,21 @@ namespace YanK.PoseEditor
         /// </summary>
         private bool MayReplace(IReadOnlyList<(int id, string path)> files, bool all = false)
         {
-            var asked = files.Where(f => all || Asks(f.id)).ToList();
-            var clips = asked.Select(f => AssetDatabase.LoadAssetAtPath<AnimationClip>(f.path)).ToList();
+            var clips = files.Where(f => all || Asks(f.id)).Select(f => AssetDatabase.LoadAssetAtPath<AnimationClip>(f.path)).ToList();
             if (clips.Count == 0) return true;
             string question = clips.Count > 1 ? T("ypeReplacePoses", "Replace these clips?") + "\n\n" + string.Join("\n", clips.Select(c => c.name))
                 : string.Format(PoseClip.Frames(clips[0]) > 0 ? T("ypeReplaceAnimation", "Replace the animation \"{0}\" with this pose?") : T("ypeReplacePose", "Replace the pose \"{0}\" with this pose?"), clips[0].name);
-            if (!EditorUtility.DisplayDialog(kName, question, T("ypeReplace", "Replace"), T("ypeCancel", "Cancel"))) return false;
-            for (int i = 0; i < asked.Count; i++) _agreed.Add((asked[i].id, clips[i]));
-            return true;
+            return EditorUtility.DisplayDialog(kName, question, T("ypeReplace", "Replace"), T("ypeCancel", "Cancel"));
 
             bool Asks(int id)
             {
                 var data = _doc.Find(id);
-                var shown = _stage?.Find(id)?.Target?.Clip;
-                return !data.own || shown != null && shown != data.clip && !_agreed.Contains((id, data.clip));
+                return !data.own || ShowsOther(id, data.clip) && !_agreed.Contains((id, data.clip));
             }
         }
+
+        /// <summary>The field shows the clip of the Animation window or the Timeline, and it isn't this one.</summary>
+        private bool ShowsOther(int id, AnimationClip clip) => _stage?.Find(id)?.Target?.Clip is AnimationClip shown && shown != null && shown != clip;
 
         /// <summary>Asks about those of the new files that are there already.</summary>
         private bool MayTake(IReadOnlyList<(int id, string path)> files) => MayReplace(files.Where(f => AssetDatabase.LoadAssetAtPath<AnimationClip>(f.path) != null).ToList(), true);
@@ -443,6 +442,7 @@ namespace YanK.PoseEditor
                         missing.Add(_doc.Find(id) is PoseActorData data ? NameOf(data) : T("ypeMissingAvatar", "Missing Avatar"));
                         continue;
                     }
+                    if (ShowsOther(id, clip)) _agreed.Add((id, clip));
                     Folder = FolderOf(path);
                     if (files.Count == 1) EditorGUIUtility.PingObject(clip);
                 }

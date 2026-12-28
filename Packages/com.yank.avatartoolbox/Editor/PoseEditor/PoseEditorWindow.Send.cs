@@ -242,6 +242,17 @@ namespace YanK.PoseEditor
                 slots[i] = slot;
                 buttons[i].Q<Label>().text = Target(i);
             }
+            // One can have been removed meanwhile.
+            int[] Left() => Enumerable.Range(0, ids.Length).Where(i => _doc.Find(ids[i]) != null).ToArray();
+            var said = Text(string.Empty, "pe-panel__problem");
+            bool IsClear()
+            {
+                var left = Left();
+                var twice = left.Where(i => slots[i] >= 0 && left.Count(k => slots[k] == slots[i]) > 1).ToArray();
+                said.text = string.Join(", ", twice.Select(i => NameOf(_doc.Find(ids[i])))) + ": " + Reason(4);
+                Show(said, twice.Length > 0);
+                return twice.Length == 0;
+            }
             var card = Box("pe-panel__card", Box("pe-title", Text(T("ypeSend", "Send to Idle Master"), "pe-title__text")));
             for (int i = 0; i < ours.Length; i++)
             {
@@ -266,9 +277,10 @@ namespace YanK.PoseEditor
                 void Choose(int slot)
                 {
                     int had = slots[each], other = slot < 0 ? -1 : Array.IndexOf(slots, slot);
-                    // Without a place to change to it stays, and Send says that there are two poses for one.
+                    // Without a place to change to it stays, and the panel says that there are two poses for one.
                     if (other >= 0 && other != each && (had < 0 ? CanAdd(other) : there[had] != null)) Give(other, had);
                     Give(each, slot);
+                    IsClear();
                 }
                 buttons[i].AddToClassList("pe-mix__source");
                 buttons[i].Add(Space());
@@ -277,18 +289,14 @@ namespace YanK.PoseEditor
             }
             var send = MakeButton("send", T("ypeSendNow", "Send"), () =>
             {
-                // One can have been removed meanwhile.
-                var left = Enumerable.Range(0, ids.Length).Where(i => _doc.Find(ids[i]) != null).ToArray();
-                // Told while the panel is still there to choose others in.
-                var twice = left.Where(i => slots[i] >= 0 && left.Count(k => slots[k] == slots[i]) > 1).ToArray();
-                if (twice.Length > 0)
-                {
-                    Say(string.Join(", ", twice.Select(i => NameOf(_doc.Find(ids[i])))) + ": " + Reason(4));
-                    return;
-                }
+                // Idle Master would take neither: the panel stays to choose others in.
+                if (!IsClear()) return;
+                var left = Left();
                 Send(left.Select(i => _doc.Find(ids[i])).ToArray(), Still(there, left.Select(i => slots[i]).ToArray()));
             });
             send.AddToClassList("pe-primary");
+            IsClear();
+            card.Add(said);
             card.Add(Box("pe-line", Space(), MakeButton(null, T("ypeCancel", "Cancel"), HideSendPanel), send));
             _sendPanel = Box("pe-panel", card);
             _sendPanel.AddToClassList("pe-panel--bottom");
