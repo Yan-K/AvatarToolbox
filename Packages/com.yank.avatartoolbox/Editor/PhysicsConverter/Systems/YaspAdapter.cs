@@ -111,6 +111,7 @@ namespace YanK.PhysicsConverter
                     "settings.motionMode", "settings.steadyMode", "settings.limitMode", "settings.grabFollow", "bonesAreAnimated", "settingsAreAnimated",
                     "detectTeleports", "teleportSpeed", "settleSeconds", "pauseWhenInvisible", "movementBase", "canBeGrabbed", "canBePosed",
                 }.Concat(kNumbers.SelectMany(n => new[] { $"settings.{n}.value", $"settings.{n}.useCurve", $"settings.{n}.curve" })).ToArray(),
+                NotSettings = new[] { "root", "showGizmos", "boneOpacity", "limitOpacity" },
             },
             new TypeSpec(kCollider)
             {

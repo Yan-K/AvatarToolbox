@@ -41,6 +41,7 @@ namespace YanK.PhysicsConverter
 
         [SerializeField] private List<Source> _sources = new List<Source>();
         [SerializeField] private ItemSet _takenOut = new ItemSet(), _opened = new ItemSet();
+        [SerializeField] private ItemGroups _merged = new ItemGroups();
         [SerializeField] private int _physicsTarget = kNoTarget, _constraintTarget = kNoTarget;
         private const int kNoTarget = -1;
 
@@ -57,7 +58,7 @@ namespace YanK.PhysicsConverter
         {
             base.OnEnable();
             minSize = new Vector2(320f, 420f);
-            _choice = new ConversionChoice((scan, request) => NewPlanner().Build(scan, request), _takenOut);
+            _choice = new ConversionChoice((scan, request) => NewPlanner().Build(scan, request), _takenOut, _merged);
             Undo.undoRedoPerformed += RefreshOutside;
             EditorApplication.hierarchyChanged += RefreshOutside;
             EditorApplication.projectChanged += RefreshOutside;
@@ -112,6 +113,7 @@ namespace YanK.PhysicsConverter
             _sources.Clear();
             _takenOut.Clear();
             _opened.Clear();
+            _merged.Clear();
             Say(null);
             Rescan();
         }
@@ -150,6 +152,7 @@ namespace YanK.PhysicsConverter
             {
                 _takenOut.Follow(_scan);
                 _opened.Follow(_scan);
+                _merged.Follow(_scan);
             }
             _alive = CountAlive();
             Replan();

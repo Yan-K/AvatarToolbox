@@ -39,6 +39,8 @@ namespace YanK.PhysicsConverter
         private sealed class Details
         {
             public IssueLines Issues;
+            /// <summary>The texts of these that are about a component it shares with others. Each row of the group counts them, however many rows that are.</summary>
+            public readonly HashSet<string> Merged = new HashSet<string>();
             public IReadOnlyList<AnimationHit> Animations = Array.Empty<AnimationHit>();
             /// <summary>What it becomes; null when that is not known or it can't be converted.</summary>
             public string Target;
@@ -49,13 +51,17 @@ namespace YanK.PhysicsConverter
             public bool IsEmpty => !Issues.All.Any() && Animations.Count == 0;
         }
 
-        /// <summary>The inside of a row with an item, or with a source above its items.</summary>
+        /// <summary>The inside of a row with an item, with a source above its items, or with what is above items that go into one component.</summary>
         private sealed class ItemView : VisualElement
         {
             public SourceItem Item;
             /// <summary>On the row of a source, its root; null on the row of an item.</summary>
             public GameObject Group;
             public Toggle Check;
+            /// <summary>On the row above items that go into one component, those items; otherwise null.</summary>
+            public IReadOnlyList<SourceItem> Members;
+            public readonly Label Merged = YanKUI.Text(null, "ypc-item__merged"), Together = YanKUI.Text(null, "ypc-item__together");
+            public Button Split;
             public readonly YanKObject Thing = new YanKObject();
             public readonly Label Path = YanKUI.Text(null, "ypc-item__path"), System = YanKUI.Text(null, "ypc-item__system"), Target = YanKUI.Text(null, "ypc-item__target"),
                 Reason = YanKUI.Text(null, "ypc-item__reason"), Count = YanKUI.Text(null, "ypc-item__count");
@@ -104,6 +110,10 @@ namespace YanK.PhysicsConverter
             private readonly Label _emptyText, _count;
             private readonly Toggle _all;
             private readonly LineList _list;
+            private readonly Button _merge;
+            /// <summary>The rows the user has picked to merge, the first one first, and the one that Shift goes on from.</summary>
+            private List<SourceItem> _picked = new List<SourceItem>();
+            private SourceItem _pickedLast;
             private bool _sharedOpen;
             /// <summary>Which target the list of them was last scrolled to.</summary>
             private SystemId? _scrolledTo;
@@ -118,9 +128,16 @@ namespace YanK.PhysicsConverter
                 // What was found.
                 _all = YanKUI.Check(null, false, on => Tick(Choice.Of(_category).Where(i => !on || Choice.CanTick(i)).ToList(), on), L("ypcSelectAll", "Select All"));
                 _count = YanKUI.Text(null, "ypc-head__count");
-                _head = YanKUI.Line(_all, YanKUI.Space(), _count);
+                _merge = YanKUI.Button(null, string.Empty, Merge, L("ypcMergeTooltip", "Puts the selected rows into one component, with the settings of the one selected first"));
+                _head = YanKUI.Line(_all, YanKUI.Space(), _merge, _count);
                 _head.AddToClassList("ypc-head");
                 _list = new LineList(MakeItem, (view, line) => ShowLine((ItemView)view, line)) { Grouped = true };
+                // Nothing can be done with several constraints at once.
+                if (IsPhysics)
+                {
+                    _list.Clicked = (line, e) => PickRow(line, e.ctrlKey || e.commandKey, e.shiftKey, e.clickCount);
+                    _list.IsPicked = line => line.Kind == LineKind.Item && _picked.Contains(line.Item);
+                }
                 _empty = YanKUI.Empty(category == Category.Physics ? "jointsAll" : "link", string.Empty);
                 _emptyText = _empty.Q<Label>(className: "yk-empty__text");
                 var left = YanKUI.Box("ypc-left", _head, _list, _empty);
@@ -373,7 +390,7 @@ namespace YanK.PhysicsConverter
                     var counts = new Dictionary<string, int>();
                     var order = new List<string>();
                     foreach (var details in converted)
-                        foreach (string text in details.Issues.Of(level).Select(l => l.Text).Distinct())
+                        foreach (string text in details.Issues.Of(level).Select(l => l.Text).Distinct().Where(t => !details.Merged.Contains(t)))
                         {
                             if (!counts.TryGetValue(text, out int count)) order.Add(text);
                             counts[text] = count + 1;
@@ -402,6 +419,58 @@ namespace YanK.PhysicsConverter
                 _window.RefreshAll();
             }
 
+            /// <summary>
+            /// One row alone, with Ctrl one more or less, with Shift all from the last one on, as in any list. The order is kept: the
+            /// first one is the one whose settings a common component gets.
+            /// </summary>
+            private void PickRow(ListLine line, bool more, bool range, int clicks)
+            {
+                if (clicks > 1 || line.Kind != LineKind.Item && line.Kind != LineKind.Merged) return;
+                var clicked = line.Kind == LineKind.Merged ? line.Members : new[] { line.Item };
+                if (range && _pickedLast != null)
+                {
+                    var rows = _lines.Where(l => l.Kind == LineKind.Item).Select(l => l.Item).ToList();
+                    int from = rows.IndexOf(_pickedLast), to = rows.IndexOf(clicked[clicked.Count - 1]);
+                    if (from < 0 || to < 0) return;
+                    var between = rows.GetRange(Mathf.Min(from, to), Mathf.Abs(to - from) + 1);
+                    if (to < from) between.Reverse();
+                    if (!more) _picked.Clear();
+                    _picked.AddRange(between.Except(_picked).ToList());
+                }
+                else
+                {
+                    bool off = clicked.All(_picked.Contains) && (more || _picked.Count == clicked.Count);
+                    if (!more) _picked.Clear();
+                    if (off) _picked.RemoveAll(clicked.Contains);
+                    else _picked.AddRange(clicked.Except(_picked).ToList());
+                    _pickedLast = off ? _picked.LastOrDefault() : clicked[clicked.Count - 1];
+                }
+                RefreshPicked();
+                _list.Refresh();
+            }
+
+            private void RefreshPicked()
+            {
+                YanKUI.SetText(_merge, PhysicsConverterText.Format("ypcMerge", "Merge {0}", _picked.Count));
+                YanKUI.Show(_merge, _picked.Count > 1);
+            }
+
+            private void Merge()
+            {
+                var items = _picked.ToList();
+                _picked.Clear();
+                _pickedLast = null;
+                _window.Try(() => Choice.Merge(items));
+                _window.RefreshAll();
+            }
+
+            private void Split(IReadOnlyList<SourceItem> items)
+            {
+                if (items == null) return;
+                _window.Try(() => Choice.Split(items));
+                _window.RefreshAll();
+            }
+
             private void Open(SourceItem item)
             {
                 if (item == null) return;
@@ -423,6 +492,11 @@ namespace YanK.PhysicsConverter
                 _details.Clear();
                 foreach (var item in Choice.Of(_category)) _details.Add(item, DetailsOf(item));
                 FindShared();
+                // Another scan has other items for the same components.
+                SourceItem Now(SourceItem before) => before == null || _details.ContainsKey(before) ? before : _details.Keys.FirstOrDefault(i => i.Component == before.Component && i.Element == before.Element);
+                _picked = _picked.Select(Now).Where(i => i != null).ToList();
+                _pickedLast = Now(_pickedLast);
+                RefreshPicked();
 
                 RefreshTargets();
                 int ticked = Choice.Ticked(_category), possible = _details.Keys.Count(Choice.CanTick);
@@ -437,12 +511,17 @@ namespace YanK.PhysicsConverter
             /// <summary>The same items, whose objects may have other names.</summary>
             public void RefreshNames() => _list.Refresh();
 
-            /// <summary>Every source above its items, which are in the order of the hierarchy.</summary>
+            /// <summary>
+            /// Every source above its items, which are in the order of the hierarchy. Those that go into one component are together, where
+            /// the first of them would be.
+            /// </summary>
             private void Lay()
             {
                 _lines.Clear();
                 _groups.Clear();
                 _twins.Clear();
+                var merged = Choice.Merged;
+                var laid = new HashSet<SourceItem>();
                 foreach (var group in Choice.Of(_category).GroupBy(i => i.Root?.Root))
                 {
                     if (group.Key != null)
@@ -452,9 +531,19 @@ namespace YanK.PhysicsConverter
                     }
                     foreach (var item in group)
                     {
-                        _lines.Add(new ListLine { Kind = LineKind.Item, Item = item });
-                        if (!_window._opened.Contains(item) || !_details.TryGetValue(item, out var details)) continue;
-                        _lines.AddRange(ListLine.Inside(details.Issues.Titled().Concat(AnimationLines.Titled(details.Animations))));
+                        if (laid.Contains(item)) continue;
+                        var members = merged.FirstOrDefault(m => m.Contains(item));
+                        if (members == null)
+                        {
+                            LayItem(item, false);
+                            continue;
+                        }
+                        _lines.Add(new ListLine { Kind = LineKind.Merged, Members = members });
+                        foreach (var member in _details.Keys.Where(members.Contains))
+                        {
+                            LayItem(member, true);
+                            laid.Add(member);
+                        }
                     }
                 }
                 foreach (var name in _groups.Keys.GroupBy(r => r.name).Where(g => g.Count() > 1)) _twins.Add(name.Key);
@@ -465,6 +554,15 @@ namespace YanK.PhysicsConverter
                 _emptyText.text = !_window.Alive.Any() ? L("ypcDrop", "Drop GameObjects or prefabs here")
                     : IsPhysics ? L("ypcNoPhysics", "No physics found") : L("ypcNoConstraints", "No constraints found");
                 _list.Set(_lines);
+            }
+
+            private void LayItem(SourceItem item, bool isMember)
+            {
+                int from = _lines.Count;
+                _lines.Add(new ListLine { Kind = LineKind.Item, Item = item });
+                if (_window._opened.Contains(item) && _details.TryGetValue(item, out var details))
+                    _lines.AddRange(ListLine.Inside(details.Issues.Titled().Concat(AnimationLines.Titled(details.Animations))));
+                for (int i = from; i < _lines.Count; i++) _lines[i].IsMember = isMember;
             }
 
             private Details DetailsOf(SourceItem item)
@@ -482,7 +580,11 @@ namespace YanK.PhysicsConverter
                     issues.AddRange(plan.Issues);
                     if (!plan.Blocked)
                     {
-                        foreach (var needed in NeededBy(plan, Choice.WholePlanOf(item))) issues.AddRange(needed.Issues);
+                        foreach (var needed in NeededBy(plan, Choice.WholePlanOf(item)))
+                        {
+                            issues.AddRange(needed.Issues);
+                            if (needed.Merges.Count > 0) details.Merged.UnionWith(needed.Issues.Select(PhysicsConverterText.Of));
+                        }
                         details.Animations = plan.Animations;
                         details.Target = TargetOf(plan);
                     }
@@ -545,6 +647,7 @@ namespace YanK.PhysicsConverter
                 view.Check = YanKUI.Check(null, false, on =>
                 {
                     if (view.Item != null) Tick(new[] { view.Item }, on);
+                    else if (view.Members != null) Tick(view.Members.Where(i => !on || Choice.CanTick(i)).ToList(), on);
                     else if (view.Group != null && _groups.TryGetValue(view.Group, out var items)) Tick(items.Where(i => !on || Choice.CanTick(i)).ToList(), on);
                 });
                 view.Opener = YanKUI.Button(null, null, () => Open(view.Item));
@@ -559,18 +662,23 @@ namespace YanK.PhysicsConverter
                 arrow.AddToClassList("ypc-opener__arrow");
                 view.Opener.Add(arrow);
                 view.Select = YanKUI.Flat("target", () => Select(view.Item), null);
-                foreach (var part in new VisualElement[] { view.Check, view.Thing, view.Path, view.System, view.Target, view.Reason, view.Count, view.Opener, view.Select }) view.Add(part);
+                view.Split = YanKUI.Button(null, L("ypcMergeSplit", "Split"), () => Split(view.Members));
+                foreach (var part in new VisualElement[] { view.Check, view.Merged, view.Together, view.Split, view.Thing, view.Path, view.System, view.Target, view.Reason, view.Count, view.Opener, view.Select }) view.Add(part);
                 return view;
             }
 
             private void ShowLine(ItemView view, ListLine line)
             {
-                bool group = line.Kind == LineKind.Group;
+                bool group = line.Kind == LineKind.Group, merged = line.Kind == LineKind.Merged;
                 view.EnableInClassList("ypc-item--group", group);
                 YanKUI.Show(view.Count, group);
-                YanKUI.Show(view.Opener, !group);
-                YanKUI.Show(view.Select, !group);
-                if (group) ShowGroup(view, line.Thing as GameObject);
+                YanKUI.Show(view.Opener, !group && !merged);
+                YanKUI.Show(view.Select, !group && !merged);
+                foreach (var part in new VisualElement[] { view.Merged, view.Together, view.Split }) YanKUI.Show(part, merged);
+                foreach (var part in new VisualElement[] { view.Thing, view.Path, view.System, view.Target, view.Reason }) YanKUI.Show(part, !merged);
+                view.Members = line.Members;
+                if (merged) ShowMerged(view);
+                else if (group) ShowGroup(view, line.Thing as GameObject);
                 else ShowItem(view, line.Item);
             }
 
@@ -594,6 +702,55 @@ namespace YanK.PhysicsConverter
                 view.Thing.Set(root);
                 view.Path.text = view.Path.tooltip = root != null && items.Count > 0 && _twins.Contains(root.name) ? SourcePaths.WhereIs(items[0].Root) : string.Empty;
                 view.Count.text = items.Count.ToString();
+            }
+
+            private void ShowMerged(ItemView view)
+            {
+                view.Item = null;
+                view.Group = null;
+                view.tooltip = null;
+                view.RemoveFromClassList("ypc-item--done");
+                int ticked = view.Members.Count(Choice.IsTicked), possible = view.Members.Count(Choice.CanTick);
+                view.Check.SetEnabled(possible > 0);
+                view.Check.SetValueWithoutNotify(possible > 0 && ticked == possible);
+                view.Check.showMixedValue = ticked > 0 && ticked < possible;
+                view.Merged.text = view.Merged.tooltip = MergedOn(view.Members);
+
+                int count = ticked > 0 ? ticked : view.Members.Count, components = CountComponents(view.Members.Where(i => ticked == 0 || Choice.IsTicked(i)));
+                view.Together.text = view.Together.tooltip = components > 1
+                    ? PhysicsConverterText.Format("ypcMergedApart", "{0} in {1} components", count, components)
+                    : PhysicsConverterText.Format("ypcMergedTogether", "{0} in one component", count);
+            }
+
+            /// <summary>The name of the object that the common component goes on, or without one, of the object that all of them are under.</summary>
+            private string MergedOn(IReadOnlyList<SourceItem> members)
+            {
+                foreach (var item in members)
+                {
+                    var plan = Choice.WholePlanOf(item);
+                    if (!(CommonOf(item).FirstOrDefault()?.Operations.OfType<AddComponent>().FirstOrDefault() is AddComponent added)) continue;
+                    if (added.GameObject.Existing) return added.GameObject.Existing.name;
+                    var made = plan.Items.SelectMany(i => i.Operations).OfType<AddObject>().FirstOrDefault(o => o.NewId == added.GameObject.NewId);
+                    if (made != null) return made.Name;
+                }
+                var common = MergeContext.CommonOf(members.Select(SourcePaths.ShownOf).OfType<Component>().Where(c => c).Select(c => c.transform));
+                return common ? common.name : string.Empty;
+            }
+
+            /// <summary>The components that it goes into together with others.</summary>
+            private IEnumerable<PlanItem> CommonOf(SourceItem item) =>
+                Choice.PlanOf(item) is PlanItem plan && !plan.Blocked ? NeededBy(plan, Choice.WholePlanOf(item)).Where(n => n.Merges.Count > 0) : Enumerable.Empty<PlanItem>();
+
+            private int CountComponents(IEnumerable<SourceItem> items)
+            {
+                var common = new HashSet<PlanItem>();
+                int alone = 0;
+                foreach (var item in items)
+                {
+                    common.UnionWith(CommonOf(item));
+                    alone += Choice.PlanOf(item)?.Operations.OfType<AddComponent>().Count() ?? 0;
+                }
+                return common.Count + alone;
             }
 
             private void ShowItem(ItemView view, SourceItem item)

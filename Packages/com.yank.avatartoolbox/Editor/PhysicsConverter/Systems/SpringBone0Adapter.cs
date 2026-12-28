@@ -10,7 +10,7 @@ namespace YanK.PhysicsConverter
     /// every bone without children turns as if it went on for 7 cm.
     /// This part reads; writing is in SpringBone0Adapter.Plan.cs and the colliders in SpringBone0Adapter.Colliders.cs.
     /// </summary>
-    public sealed partial class SpringBone0Adapter : IPhysicsAdapter
+    public sealed partial class SpringBone0Adapter : IMergingAdapter
     {
         private const string kRoots = "RootBones", kCenter = "m_center", kHitRadius = "m_hitRadius", kGroups = "ColliderGroups", kUpdate = "m_updateType", kComment = "m_comment";
         private const int kLateUpdate = 0, kFixedUpdate = 1, kManual = 2;
@@ -26,6 +26,7 @@ namespace YanK.PhysicsConverter
             {
                 kComment, SpringForce.StiffnessPath, SpringForce.PowerPath, SpringForce.DirectionPath, SpringForce.DragPath, kCenter, kHitRadius, kGroups, kUpdate,
             },
+            NotSettings = new[] { kRoots, kComment, "m_gizmoColor", "m_drawGizmo" },
         };
         private readonly TypeSpec _group = new TypeSpec("VRM.VRMSpringBoneColliderGroup") { CreateIn = kOfficial, Expected = new[] { "Colliders.[].Offset", "Colliders.[].Radius" } };
 

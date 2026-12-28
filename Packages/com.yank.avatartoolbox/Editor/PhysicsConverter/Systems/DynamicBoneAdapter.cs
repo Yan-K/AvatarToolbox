@@ -19,7 +19,7 @@ namespace YanK.PhysicsConverter
     /// Dynamic Bone. It has no assembly definition, so nothing here can refer to its types. This part reads; writing is in
     /// DynamicBoneAdapter.Plan.cs and the colliders are in DynamicBoneAdapter.Colliders.cs.
     /// </summary>
-    public sealed partial class DynamicBoneAdapter : IPhysicsAdapter
+    public sealed partial class DynamicBoneAdapter : IMergingAdapter
     {
         private const string CurveSuffix = "Distrib";
         private const int kFixedStep = 0, kAnimatePhysics = 1, kUnscaledTime = 2, kEveryFrame = 3;
@@ -41,6 +41,7 @@ namespace YanK.PhysicsConverter
                 "m_FreezeAxis", "m_DistantDisable", "m_ReferenceObject", "m_DistanceToObject", "m_UpdateMode", "m_Friction", "m_FrictionDistrib",
                 "m_Roots", "m_BlendWeight", "m_Multithread",
             },
+            NotSettings = new[] { "m_Root", "m_Roots" },
         };
         private static readonly TypeSpec ColliderType = new TypeSpec("DynamicBoneCollider")
         {

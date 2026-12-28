@@ -31,11 +31,17 @@ namespace YanK.PhysicsConverter
             From = from;
         }
 
+        /// <summary>It was planned when it was the turn of another one that it goes together with.</summary>
+        public bool Planned;
+
         public SourceItem Source => Item.Source;
         public bool Blocked => Item.Blocked;
 
-        /// <summary>The first component it adds for itself; Null when there is none.</summary>
-        public ObjectRef Added => Chains.Count > 0 ? Chains[0].Component : Constraints.Count > 0 ? Constraints[0].component : ObjectRef.Null;
+        /// <summary>The components it shares with other sources, as if they were its own.</summary>
+        public IEnumerable<Draft> Merged => Needs.Where(n => n.Item.Merges.Count > 0);
+
+        /// <summary>The first component it adds for itself, or that it goes into with others; Null when there is none.</summary>
+        public ObjectRef Added => Chains.Count > 0 ? Chains[0].Component : Constraints.Count > 0 ? Constraints[0].component : Merged.Select(m => m.Added).FirstOrDefault();
 
         public void Tell(Issue issue)
         {
@@ -51,12 +57,12 @@ namespace YanK.PhysicsConverter
                     foreach (var issue in need.Item.Issues) Issue.Add(Item.Issues, issue.Copy());
         }
 
-        public void AddChains(ObjectRef component, IReadOnlyList<Chain> chains)
+        public void AddChains(ObjectRef component, IReadOnlyList<Chain> chains, ChainSet model = null)
         {
             if (component.IsNull) throw new ArgumentException("There is no component.", nameof(component));
             var same = Chains.Find(c => c.Component.Equals(component));
             if (same != null) same.Chains = same.Chains.Concat(chains).ToArray();
-            else Chains.Add(new PlannedChains { Component = component, Model = Source?.Model as ChainSet ?? Session.SetOf(chains), Chains = chains.ToArray() });
+            else Chains.Add(new PlannedChains { Component = component, Model = model ?? Source?.Model as ChainSet ?? Session.SetOf(chains), Chains = chains.ToArray() });
         }
 
         public void AddConstraint(ObjectRef component, Transform target, ConstraintKind kind)

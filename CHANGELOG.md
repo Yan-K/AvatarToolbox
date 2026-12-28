@@ -5,6 +5,8 @@
 - Smart Package: the Remove buttons of sources and packages are now ✕
 - Physics Converter: MagicaCloth2 components stay on the object of the original component; where they would swing differently there, they go on an object above it or the avatar root, and the list says why
 - New: MagicaCloth2 Location in the settings of Physics Converter can put all of them on the avatar root
+- New: Merge Same Settings in Physics Converter puts chains with the same settings into one MagicaCloth2, Dynamic Bone or VRM 0.x component when they swing the same in it (off by default)
+- New: select rows in the list of Physics Converter and press Merge to put any chains into one component, with the settings of the row selected first; the list shows what changes, and Split takes them apart again
 - Fixed: Physics Converter stopped JigglePhysics chains that were converted earlier when a chain that ignores the bone above them was converted later
 - Fixed: Physics Converter left JigglePhysics chains without their colliders when the chain above them was converted earlier
 - Fixed: the Skeleton Display overlay drew the skeletons in the Scene view mirrored and in the wrong place, or not at all

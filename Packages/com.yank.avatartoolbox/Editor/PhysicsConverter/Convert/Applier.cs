@@ -141,6 +141,7 @@ namespace YanK.PhysicsConverter
         {
             var next = new ConversionRequest { PhysicsTarget = request.PhysicsTarget, ConstraintTarget = request.ConstraintTarget, Originals = request.Originals, Options = request.Options };
             next.Selected.AddRange(items.Select(i => i.Source));
+            next.Merged.AddRange(request.Merged);
             return next;
         }
 

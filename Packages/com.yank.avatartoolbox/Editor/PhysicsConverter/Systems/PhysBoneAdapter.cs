@@ -29,6 +29,11 @@ namespace YanK.PhysicsConverter
                     "poseFilter.allowOthers", "snapToHand", "resetWhenDisabled", "ignoreOtherPhysBones", "collisionFilter.contentTypes",
                     "grabFilter.contentTypes", "poseFilter.contentTypes",
                 },
+                NotSettings = new[]
+                {
+                    "rootTransform", "showGizmos", "boneOpacity", "limitOpacity", "foldout_transforms", "foldout_forces", "foldout_collision", "foldout_stretchsquish",
+                    "foldout_limits", "foldout_grabpose", "foldout_options", "foldout_gizmos",
+                },
             },
             new TypeSpec(kCollider)
             {

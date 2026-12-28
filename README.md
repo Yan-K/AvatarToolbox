@@ -81,6 +81,7 @@ Convert bone physics and constraints from one system to another, in any directio
 - Prefab files are always converted to a new file, so the original file stays as it is
 - Colliders are converted too
 - Exact Fit simulates the chains to find matching values, to and from Dynamic Bone and to MagicaCloth2 (on by default)
+- For MagicaCloth2, Dynamic Bone and VRM 0.x, put several chains into one component: Merge Same Settings does it where they swing the same, or select rows in the list and press Merge
 
 | Type | Supported systems |
 |---|---|

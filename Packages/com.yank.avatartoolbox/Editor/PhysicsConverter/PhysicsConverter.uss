@@ -99,6 +99,7 @@
 }
 
 .ypc-head__count {
+    margin-left: 10px;
     font-size: 11px;
     opacity: 0.6;
 }
@@ -398,6 +399,21 @@
     padding-left: 46px;
 }
 
+/* Items that go into one component, below the row with its name. The same as kMember. */
+.ypc-lines--grouped .yk-item.ypc-row--member {
+    padding-left: 42px;
+}
+
+.ypc-lines--grouped .yk-item.ypc-row--member.ypc-row--inside {
+    padding-left: 64px;
+}
+
+.ypc-lines--grouped .yk-item.ypc-row--picked,
+.ypc-lines--grouped .yk-item.ypc-row--picked:hover {
+    background-color: var(--yk-accent);
+    color: rgb(255, 255, 255);
+}
+
 .ypc-row__item {
     flex-direction: row;
     flex-grow: 1;
@@ -447,6 +463,30 @@
     white-space: nowrap;
     font-size: 11px;
     opacity: 0.45;
+}
+
+.ypc-item__merged {
+    flex-shrink: 1;
+    min-width: 40px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    -unity-font-style: bold;
+}
+
+.ypc-item__together {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
+    margin: 0 6px 0 8px;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0.6;
 }
 
 .ypc-item__count {

@@ -55,6 +55,20 @@ namespace YanK.PhysicsConverter
         void PlanExclusions(PlannedChains chains, IReadOnlyList<ObjectRef> helpers, PlanContext context);
     }
 
+    /// <summary>For a system in which one component can take care of several roots.</summary>
+    public interface IMergingAdapter : IPhysicsAdapter
+    {
+        /// <summary>Whether the installed version can. Only asked when it can be written at all.</summary>
+        bool TakesSeveralRoots(ITypeFinder types);
+
+        /// <summary>
+        /// Plans several items in one go, so that they share components. When the user has picked them, all of them do, whatever
+        /// it changes, and the first one's settings count. Otherwise only those that swing the same in one: the others get what
+        /// <see cref="ISystemAdapter.Plan"/> gives them, without a word.
+        /// </summary>
+        void PlanTogether(MergeContext merge);
+    }
+
     public interface IConstraintAdapter : ISystemAdapter
     {
         /// <summary>How many of one kind an object can have; int.MaxValue when there is no limit.</summary>

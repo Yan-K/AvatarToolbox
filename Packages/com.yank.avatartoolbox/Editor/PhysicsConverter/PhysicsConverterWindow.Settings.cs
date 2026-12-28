@@ -38,6 +38,8 @@ namespace YanK.PhysicsConverter
             options.DynamicBoneSteps = (DynamicBoneSteps)Mathf.Clamp(EditorPrefs.GetInt(kPrefix + nameof(options.DynamicBoneSteps), (int)options.DynamicBoneSteps), 0, 1);
             options.DynamicBoneFps = EditorPrefs.GetFloat(kPrefix + nameof(options.DynamicBoneFps), options.DynamicBoneFps);
             options.JiggleStepRate = Mathf.Clamp(EditorPrefs.GetFloat(kPrefix + nameof(options.JiggleStepRate), options.JiggleStepRate), kMinStepRate, kMaxStepRate);
+            options.MergeSameSettings = Read(nameof(options.MergeSameSettings), options.MergeSameSettings);
+            options.MergedCurves = (MergedCurves)Mathf.Clamp(EditorPrefs.GetInt(kPrefix + nameof(options.MergedCurves), (int)options.MergedCurves), 0, 1);
             options.MagicaLocation = (MagicaLocation)Mathf.Clamp(EditorPrefs.GetInt(kPrefix + nameof(options.MagicaLocation), (int)options.MagicaLocation), 0, 1);
             return options;
         }
@@ -69,7 +71,10 @@ namespace YanK.PhysicsConverter
                     options.AddEndBones, Replan),
                 Option(nameof(options.ApproximateImmobile), "Movement Damping",
                     "Imitates Immobile and Stiffness with other settings when the target does not have them",
-                    options.ApproximateImmobile, Replan))));
+                    options.ApproximateImmobile, Replan),
+                Option(nameof(options.MergeSameSettings), "Merge Same Settings",
+                    "Puts chains with the same settings into one component when they swing the same in it. MagicaCloth2, Dynamic Bone and VRM 0.x. To merge others, select their rows in the list",
+                    options.MergeSameSettings, Replan))));
 
             page.Add(YanKUI.Block(YanKUI.Box("ypc-checks",
                 Option(nameof(options.PhysBoneInteraction), "Grabbing and Posing",
@@ -93,7 +98,8 @@ namespace YanK.PhysicsConverter
                 Number(nameof(options.JiggleStepRate), "JigglePhysics Rate",
                     "Physics steps per second in the project that will use the result (1 / Fixed Timestep)",
                     options.JiggleStepRate, usual.JiggleStepRate),
-                LocationChoice(options.MagicaLocation)));
+                LocationChoice(options.MagicaLocation),
+                CurvesChoice(options.MergedCurves)));
             return page;
         }
 
@@ -120,6 +126,15 @@ namespace YanK.PhysicsConverter
             return Choice(name, "MagicaCloth2 Location",
                 "The object that MagicaCloth2 is added to. Original Object: where the original component is. When it would swing differently there, it goes on an object above it, and the list says why. Avatar Root: all on the root. Some chains swing differently there, and the list says which",
                 (int)value, (int)MagicaLocation.OriginalObject, L("ypc" + name + "OriginalObject", "Original Object"), L("ypc" + name + "AvatarRoot", "Avatar Root"));
+        }
+
+        /// <summary>The curves of a component that several sources go into, in the order of <see cref="MergedCurves"/>.</summary>
+        private VisualElement CurvesChoice(MergedCurves value)
+        {
+            const string name = nameof(ConvertOptions.MergedCurves);
+            return Choice(name, "Merged Curves",
+                "The curves of a MagicaCloth2 component for several chains. Stepped: every chain keeps its own values. Smooth: easier to edit, but shorter chains get the values of the longest one and visibly swing differently",
+                (int)value, (int)MergedCurves.Stepped, L("ypc" + name + "Stepped", "Stepped (same swing)"), L("ypc" + name + "Smooth", "Smooth (easier to edit)"));
         }
 
         private VisualElement Choice(string name, string text, string tip, int value, int usual, params string[] choices)

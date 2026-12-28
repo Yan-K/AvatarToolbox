@@ -27,6 +27,11 @@ namespace YanK.PhysicsConverter
         public string[] Expected = Array.Empty<string>();
         /// <summary>Paths that only some versions have; skipped without a warning.</summary>
         public string[] Optional = Array.Empty<string>();
+        /// <summary>
+        /// Paths that are no settings of the user's: which bones it moves, what the component has worked out itself, and how its
+        /// inspector looks. Two sources that differ only in them have the same settings.
+        /// </summary>
+        public string[] NotSettings = Array.Empty<string>();
 
         public TypeSpec(string fullName) { FullName = fullName; }
     }

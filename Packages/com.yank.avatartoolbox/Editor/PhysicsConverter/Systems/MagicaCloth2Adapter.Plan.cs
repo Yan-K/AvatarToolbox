@@ -79,19 +79,25 @@ namespace YanK.PhysicsConverter
         public void Plan(SourceItem item, PlanContext context)
         {
             var set = (ChainSet)item.Model;
+            var groups = GroupsOf(set, context, out bool springs);
+            foreach (var group in groups)
+                if (!AddCloth(set, group, springs, context)) return;
+            if (groups.Count > 1) context.Report(new Issue(IssueLevel.Note, "ypcSplit", "Adds {0} components", groups.Count));
+            if (groups.Count > 0) ReportDifferences(set, groups, springs, context);
+        }
+
+        /// <summary>One for each component that the model needs on its own; empty when nothing would move, which has been reported.</summary>
+        private List<Group> GroupsOf(ChainSet set, PlanContext context, out bool springs)
+        {
+            springs = false;
             var trees = new Cutter(set, context).Cut();
             if (trees.Count == 0)
             {
                 context.Report(new Issue(IssueLevel.Error, "ypcNothingMoves", "No bone would move in {0}", Id));
-                return;
+                return new List<Group>();
             }
-
-            var groups = Divide(set, trees, context.Options.FitLongChains, SearchOf(context.Options), context.Options.Preview);
-            bool springs = context.Options.MagicaBoneSpring && trees.TrueForAll(t => t.Segments <= 2) && Has(context.TypeOf(ClothType.FullName), Data + Spring + "useSpring");
-            foreach (var group in groups)
-                if (!AddCloth(set, group, springs, context)) return;
-            if (groups.Count > 1) context.Report(new Issue(IssueLevel.Note, "ypcSplit", "Adds {0} components", groups.Count));
-            ReportDifferences(set, groups, springs, context);
+            springs = context.Options.MagicaBoneSpring && trees.TrueForAll(t => t.Segments <= 2) && Has(context.TypeOf(ClothType.FullName), Data + Spring + "useSpring");
+            return Divide(set, trees, context.Options.FitLongChains, SearchOf(context.Options), context.Options.Preview);
         }
 
         #region Roots

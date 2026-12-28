@@ -40,6 +40,13 @@ namespace YanK.PhysicsConverter
         /// <summary>Which object the MagicaCloth2 components that are written go on.</summary>
         public MagicaLocation MagicaLocation = MagicaLocation.OriginalObject;
         /// <summary>
+        /// Sources with the same settings go into one component, where the target's components take several roots and it swings the
+        /// same.
+        /// </summary>
+        public bool MergeSameSettings;
+        /// <summary>How the curves of a MagicaCloth2 component for several sources are written.</summary>
+        public MergedCurves MergedCurves = MergedCurves.Stepped;
+        /// <summary>
         /// Only to show what would become of the items: what takes long and changes only numbers is worked out the quick way
         /// (MagicaCloth2 takes the formula instead of fitting and simulating), so what is said about them can differ a little from
         /// converting.
@@ -55,6 +62,11 @@ namespace YanK.PhysicsConverter
         public OriginalMode Originals = OriginalMode.KeepDisabled;
         public ConvertOptions Options = new ConvertOptions();
         public readonly List<SourceItem> Selected = new List<SourceItem>();
+        /// <summary>
+        /// What the user wants in one component each, whatever it changes: with the settings of the first that is selected as well.
+        /// Those that are not selected are left out.
+        /// </summary>
+        public readonly List<IReadOnlyList<SourceItem>> Merged = new List<IReadOnlyList<SourceItem>>();
     }
 
     public sealed class PlanItem
@@ -66,6 +78,8 @@ namespace YanK.PhysicsConverter
         /// <summary>Null for something that several items share, as a collider.</summary>
         public SourceItem Source;
         public SystemId Target;
+        /// <summary>For a component that several sources go into: those sources, the one with the settings first. Empty for all others.</summary>
+        public readonly List<SourceItem> Merges = new List<SourceItem>();
         /// <summary>The shared items that have to work out first.</summary>
         public readonly List<int> Needs = new List<int>();
         public readonly List<Operation> Operations = new List<Operation>();
@@ -156,9 +170,29 @@ namespace YanK.PhysicsConverter
         {
             var root = Root.Root.transform;
             for (; t && t != root; t = t.parent)
-                if (IsSimulated(t) || _draft.Session.Movable.Contains(t) || Animations.Has(t.gameObject, typeof(Transform))) return false;
+                if (CanMove(t)) return false;
             return t;
         }
+
+        /// <summary>
+        /// Whether two objects never move against each other: nothing from them up to where both meet is in a chain, a bone of a mesh or
+        /// of a body, animated, or moved by a constraint.
+        /// </summary>
+        public bool MovesWith(Transform a, Transform b)
+        {
+            if (a == b) return true;
+            var both = MergeContext.CommonOf(new[] { a, b });
+            return both && IsFixedTo(a, both) && IsFixedTo(b, both);
+        }
+
+        private bool IsFixedTo(Transform t, Transform above)
+        {
+            for (; t != above; t = t.parent)
+                if (CanMove(t)) return false;
+            return true;
+        }
+
+        private bool CanMove(Transform t) => IsSimulated(t) || _draft.Session.Movable.Contains(t) || Animations.Has(t.gameObject, typeof(Transform));
 
         /// <summary>In the world, also for an object that is only planned.</summary>
         public Vector3 PositionOf(ObjectRef transform) => _planning.MatrixOf(transform).GetColumn(3);
@@ -177,7 +211,8 @@ namespace YanK.PhysicsConverter
             _planning.Shared(_draft, key, key as ColliderSpec ?? (key is ITuple parts && parts.Length > 0 ? parts[0] as ColliderSpec : null), create);
 
         /// <summary>Tells about a new component and the chains it takes care of. Needed for every one.</summary>
-        public void Chains(ObjectRef component, IReadOnlyList<Chain> chains) => _draft.AddChains(component, chains);
+        /// <param name="model">What they are from when several sources go into the component; null = the item's own.</param>
+        public void Chains(ObjectRef component, IReadOnlyList<Chain> chains, ChainSet model = null) => _draft.AddChains(component, chains, model);
         /// <summary>Tells about a new constraint. Needed for every one.</summary>
         public void Drives(ObjectRef component, Transform target, ConstraintKind kind) => _draft.AddConstraint(component, target, kind);
 

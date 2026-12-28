@@ -9,7 +9,7 @@ using UnityEngine;
 namespace YanK.PhysicsConverter
 {
     /// <summary>One run of <see cref="Planner.Build"/>.</summary>
-    internal sealed class Planning
+    internal sealed partial class Planning
     {
         private const string BasisAvatar = "Basis.Scripts.BasisSdk.BasisAvatar";
 
@@ -46,7 +46,7 @@ namespace YanK.PhysicsConverter
                 session.UpdateItems();
                 WarnOfOverlaps(session);
 
-                foreach (var draft in session.Converted) PlanItem(draft);
+                PlanItems(session);
                 FinishTogether(session);
                 Describe(session);
                 NameCopies(session);
@@ -294,7 +294,7 @@ namespace YanK.PhysicsConverter
             draft.Session.UpdateItems();
         }
 
-        private static void Try(Draft draft, Action action)
+        internal static void Try(Draft draft, Action action)
         {
             try { action(); }
             catch (Exception e) when (!(e is OperationCanceledException)) { draft.Tell(Scanner.Unexpected(e)); }
@@ -378,6 +378,9 @@ namespace YanK.PhysicsConverter
                 var blocked = converted.FindAll(d => d.Blocked);
                 if (blocked.Count == 0) return;
 
+                // What only a common component is in the way of can still be converted without it.
+                var apart = _merges.FindAll(m => WhyNot(m) != null).ConvertAll(m => (merge: m, reason: WhyNot(m)));
+                blocked.RemoveAll(d => apart.Exists(a => a.merge.Drafts.Contains(d)) && !IsBlockedAlone(d));
                 var issues = blocked.ConvertAll(d => d.Item.Issues.ToArray());
                 foreach (var action in undo) action();
                 session.Shared = shared;
@@ -388,6 +391,8 @@ namespace YanK.PhysicsConverter
                     blocked[i].Drop();
                 }
                 session.UpdateItems();
+                foreach (var (merge, reason) in apart) PlanApart(merge, reason);
+                foreach (var merge in _merges.FindAll(m => m.Drafts.Exists(blocked.Contains))) PlanWithout(merge, blocked);
             }
         }
 
@@ -421,7 +426,7 @@ namespace YanK.PhysicsConverter
                 foreach (var chains in draft.Chains.ToArray())
                 {
                     // The end of a chain belongs to it.
-                    var inside = Inside(chains.Chains, helpers).FindAll(h => h.Added.Helper != HelperKind.EndBone || h.Owner != draft);
+                    var inside = Inside(chains.Chains, helpers).FindAll(h => h.Added.Helper != HelperKind.EndBone || h.Owner != draft && !h.Owner.Merged.Contains(draft) && !draft.Merged.Contains(h.Owner));
                     Try(draft, () => ((IPhysicsAdapter)AdapterOf(draft.Item.Target)).PlanExclusions(chains, inside.ConvertAll(h => h.Object), new PlanContext(this, draft, Phase.Components)));
                 }
         }
@@ -523,7 +528,12 @@ namespace YanK.PhysicsConverter
             var drafts = Draft.WithNeeds(converted);
 
             foreach (var draft in converted)
-                foreach (var issue in draft.Source.Model.Used.Leftover(draft.Item.Target, draft.Handled, draft.Told)) draft.Tell(issue);
+            {
+                ICollection<Feature> handled = draft.Handled;
+                IReadOnlyList<Issue> told = draft.Told;
+                foreach (var merged in draft.Merged) (handled, told) = (handled.Concat(merged.Handled).ToList(), told.Concat(merged.Told).ToList());
+                foreach (var issue in draft.Source.Model.Used.Leftover(draft.Item.Target, handled, told)) draft.Tell(issue);
+            }
             foreach (var draft in drafts) DescribeOperations(draft);
             DescribeRetirement(session);
             foreach (var draft in converted)

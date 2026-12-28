@@ -33,35 +33,59 @@ namespace YanK.PhysicsConverter
             public bool Moves => Bones.Skip(1).Any(b => !b.Anchored);
         }
 
+        /// <summary>What one source needs one component for.</summary>
+        private sealed class Part
+        {
+            public SourceItem Item;
+            public PlanContext Context;
+            public ChainSet Set;
+            /// <summary>All with the values of the first.</summary>
+            public List<Tree> Trees;
+            public ObjectRef Place;
+            public bool Enabled;
+        }
+
         public void Plan(SourceItem item, PlanContext context)
         {
+            var parts = PartsOf(item, context);
+            if (parts.Count == 0) return;
+            var colliders = GroupsFor(parts[0].Set, context);
+            foreach (var part in parts) AddComponent(part, colliders);
+            if (parts.Count > 1) context.Report(new Issue(IssueLevel.Note, "ypcSplit", "Adds {0} components", parts.Count));
+            ReportRest(parts[0].Set, context);
+        }
+
+        /// <summary>One for each component that the model needs on its own; empty when it can't be converted, and then the reason has been reported.</summary>
+        private List<Part> PartsOf(SourceItem item, PlanContext context)
+        {
+            var parts = new List<Part>();
             var set = (ChainSet)item.Model;
             var trees = TreesOf(set, context);
             if (trees.Count == 0)
             {
                 context.Report(SpringBones.NothingMoves(Id));
-                return;
+                return parts;
             }
             foreach (var tree in trees) CheckOthers(tree, item, context);
-            if (!FindPlace(set, context, out var place, out var above)) return;
-            foreach (var tree in trees) AddEnds(tree, context);
+            if (!FindPlace(set, context, out var place, out var above)) return parts;
+            foreach (var tree in trees) FindEnds(tree, context);
 
             var fit = new SpringBoneFit(set, trees.ConvertAll(t => (t.Chain, t.Root)), Id, DisplayName, context);
             foreach (var tree in trees) Merge(tree, set, fit, context);
             fit.Report();
 
-            var colliders = GroupsFor(set, context);
-            var groups = new List<List<Tree>>();
+            bool enabled = set.Enabled && above.TrueForAll(o => o.activeSelf);
             foreach (var tree in trees)
             {
-                var same = groups.Find(g => AreSame(g[0], tree));
-                if (same != null) same.Add(tree);
-                else groups.Add(new List<Tree> { tree });
+                var same = parts.Find(p => AreSame(p.Trees[0], tree));
+                if (same != null) same.Trees.Add(tree);
+                else parts.Add(new Part { Item = item, Context = context, Set = set, Trees = new List<Tree> { tree }, Place = place, Enabled = enabled });
             }
-            bool enabled = set.Enabled && above.TrueForAll(o => o.activeSelf);
-            foreach (var group in groups) AddComponent(group, SpringBones.IsVrm(set.System) || group[0].Radius > 0f ? colliders : new List<FieldValue>(), place, enabled, context);
-            if (groups.Count > 1) context.Report(new Issue(IssueLevel.Note, "ypcSplit", "Adds {0} components", groups.Count));
+            return parts;
+        }
 
+        private void ReportRest(ChainSet set, PlanContext context)
+        {
             SpringBones.ReportAnimatedRest(set, Id, context);
             SpringBones.WarnOfVrchat(Id, context);
             context.Handled(Feature.EndBone, Feature.Exclusions, Feature.IgnoreOthers, Feature.MultiChild, Feature.Radius);
@@ -142,7 +166,8 @@ namespace YanK.PhysicsConverter
 
         #region Ends
 
-        private void AddEnds(Tree tree, PlanContext context)
+        /// <summary>Which ends need an object. It is added together with the component, whose end it is.</summary>
+        private void FindEnds(Tree tree, PlanContext context)
         {
             foreach (var bone in tree.Bones)
             {
@@ -153,11 +178,7 @@ namespace YanK.PhysicsConverter
                     if (!context.Options.AddEndBones)
                         context.Report(SpringBones.About(new Issue(IssueLevel.Approximate, "ypcEndLength", "The last bone of a chain is always 7 cm long in {0}", Id) { Feature = Feature.EndBone }, head.gameObject));
                     else if (!context.CanWrite(head)) context.Report(SpringBones.Outside(head));
-                    else
-                    {
-                        context.Ops.AddObject(ObjectRef.To(head), ChainWalk.EndName, bone.LocalOffset, Quaternion.identity, Vector3.one, HelperKind.EndBone);
-                        tree.Added.Add(bone);
-                    }
+                    else tree.Added.Add(bone);
                 }
                 // Nobody sees it turn when there is nothing on it.
                 else if (!bone.Rotates && !tree.Below(bone).Any() && !SpringBones.IsAddedEnd(bone.Bone))
@@ -281,21 +302,28 @@ namespace YanK.PhysicsConverter
             return true;
         }
 
-        private void AddComponent(List<Tree> trees, List<FieldValue> colliders, ObjectRef place, bool enabled, PlanContext context)
+        private void AddComponent(Part part, List<FieldValue> colliders) => AddComponent(part.Trees, part, colliders, part.Context);
+
+        /// <param name="like">Whose values it gets.</param>
+        private ObjectRef AddComponent(List<Tree> trees, Part like, List<FieldValue> colliders, PlanContext context)
         {
             var ops = context.Ops;
-            var first = trees[0];
-            var component = ops.AddComponent(place, context.TypeOf(_spring.FullName));
-            ops.SetEnabled(component, enabled);
+            var first = like.Trees[0];
+            foreach (var tree in trees)
+                foreach (var end in tree.Bones.Where(tree.Added.Contains))
+                    ops.AddObject(ObjectRef.To(tree.HeadOf(end).Bone), ChainWalk.EndName, end.LocalOffset, Quaternion.identity, Vector3.one, HelperKind.EndBone);
+            var component = ops.AddComponent(like.Place, context.TypeOf(_spring.FullName));
+            ops.SetEnabled(component, like.Enabled);
             ops.Set(component, kComment, FieldValue.Of(first.Root.name));
             first.Force.Write(component, ops);
             ops.Set(component, kCenter, FieldValue.Of(ObjectRef.To(first.Center)));
             ops.SetArray(component, kRoots, trees.ConvertAll(t => FieldValue.Of(ObjectRef.To(t.Root))));
             ops.Set(component, kHitRadius, FieldValue.Of(first.Radius));
             // Exporting a .vrm file fails without a list, also when there is nothing to put in it.
-            ops.SetArray(component, kGroups, colliders);
+            ops.SetArray(component, kGroups, SpringBones.IsVrm(like.Set.System) || first.Radius > 0f ? colliders : new List<FieldValue>());
             ops.Set(component, kUpdate, FieldValue.OfEnum(kLateUpdate));
             context.Chains(component, trees.Select(t => t.Chain).Distinct().ToList());
+            return component;
         }
 
         /// <summary>It moves all that is under its roots, and there is no list to leave anything out.</summary>

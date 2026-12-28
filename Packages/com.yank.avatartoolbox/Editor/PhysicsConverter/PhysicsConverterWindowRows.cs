@@ -63,8 +63,8 @@ namespace YanK.PhysicsConverter
     {
         // Comes out as whole pixels at a display scale of 125 %, 150 % and 175 % too, so the parts of a text meet.
         private const float kRow = 24f;
-        // The last two are the same as in the style sheet.
-        private const float kTextLeft = 30f, kTextRight = 32f, kScrollbar = 14f, kInside = 22f, kGrouped = 16f;
+        // The last three are the same as in the style sheet.
+        private const float kTextLeft = 30f, kTextRight = 32f, kScrollbar = 14f, kInside = 22f, kGrouped = 16f, kMember = 18f;
 
         private readonly struct Place
         {
@@ -91,7 +91,12 @@ namespace YanK.PhysicsConverter
         private float _width;
         private bool _grouped;
 
-        /// <param name="makeItem">Makes the inside of a row for a <see cref="LineKind.Item"/> or a <see cref="LineKind.Group"/>. It is used for one after another.</param>
+        /// <summary>A row was clicked, but not a button or a box in it. Null when rows can't be picked.</summary>
+        public Action<ListLine, ClickEvent> Clicked;
+        /// <summary>Whether a row is shown as picked. Null when rows can't be.</summary>
+        public Func<ListLine, bool> IsPicked;
+
+        /// <param name="makeItem">Makes the inside of a row for a <see cref="LineKind.Item"/>, <see cref="LineKind.Group"/> or <see cref="LineKind.Merged"/>. It is used for one after another.</param>
         public LineList(Func<VisualElement> makeItem, Action<VisualElement, ListLine> showItem)
         {
             _makeItem = makeItem;
@@ -131,7 +136,7 @@ namespace YanK.PhysicsConverter
             }
         }
 
-        private float LeftOf(ListLine line) => (line.IsInside ? kTextLeft + kInside : kTextLeft) + (_grouped ? kGrouped : 0f);
+        private float LeftOf(ListLine line) => (line.IsInside ? kTextLeft + kInside : kTextLeft) + (_grouped ? kGrouped : 0f) + (line.IsMember ? kMember : 0f);
         private float WidthOf(ListLine line) => Mathf.Max(40f, _width - kScrollbar - LeftOf(line) - kTextRight);
 
         private void Lay()
@@ -167,6 +172,13 @@ namespace YanK.PhysicsConverter
             }
             row.Select = YanKUI.Flat("target", () => Select(row.Index), null);
             foreach (var part in new VisualElement[] { row.Mark, row.Title, row.Thing, row.Note, row.Text, row.Select }) row.Add(part);
+            row.RegisterCallback<ClickEvent>(e =>
+            {
+                if (Clicked == null || row.Index < 0 || row.Index >= _places.Count) return;
+                for (var at = e.target as VisualElement; at != null && at != row; at = at.parent)
+                    if (at is Button || at is Toggle) return;
+                Clicked(_lines[_places[row.Index].Line], e);
+            });
             return row;
         }
 
@@ -185,11 +197,13 @@ namespace YanK.PhysicsConverter
             if (index < 0 || index >= _places.Count) return;
             var place = _places[index];
             var line = _lines[place.Line];
-            bool item = line.Kind == LineKind.Item || line.Kind == LineKind.Group, title = line.Kind == LineKind.Title, wraps = Wraps(line);
+            bool item = line.Kind == LineKind.Item || line.Kind == LineKind.Group || line.Kind == LineKind.Merged, title = line.Kind == LineKind.Title, wraps = Wraps(line);
 
             row.EnableInClassList("ypc-row--line", !item);
             row.EnableInClassList("ypc-row--group", line.Kind == LineKind.Group);
             row.EnableInClassList("ypc-row--inside", line.IsInside);
+            row.EnableInClassList("ypc-row--member", line.IsMember);
+            row.EnableInClassList("ypc-row--picked", IsPicked != null && IsPicked(line));
             if (row.Item != null) YanKUI.Show(row.Item, item);
             YanKUI.Show(row.Mark, !item && place.Part == 0 && line.Mark != ListMark.None);
             YanKUI.Show(row.Title, title);

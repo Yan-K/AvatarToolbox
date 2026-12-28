@@ -7,8 +7,11 @@ namespace YanK.PhysicsConverter
 {
     public enum ListMark { None, Note, Approximate, Lost, Warning, Error, Done, Skipped, Added, File, Animation }
 
-    /// <summary>A <see cref="Group"/> stands for a source and is above its items; its <see cref="ListLine.Thing"/> is the source's root.</summary>
-    public enum LineKind { Item, Title, Text, Group }
+    /// <summary>
+    /// A <see cref="Group"/> stands for a source and is above its items; its <see cref="ListLine.Thing"/> is the source's root.
+    /// <see cref="Merged"/> is above items that go into one component.
+    /// </summary>
+    public enum LineKind { Item, Title, Text, Group, Merged }
 
     /// <summary>One entry of the window's lists or of the report. Serializable, so that a report survives a script reload.</summary>
     [Serializable]
@@ -25,9 +28,13 @@ namespace YanK.PhysicsConverter
         public string Path;
         /// <summary>It belongs to the item above it.</summary>
         public bool IsInside;
+        /// <summary>It is one of the items below a <see cref="LineKind.Merged"/>, or belongs to one.</summary>
+        public bool IsMember;
         /// <summary>What the line is about, to be selected.</summary>
         public List<UnityEngine.Object> Objects = new List<UnityEngine.Object>();
         [NonSerialized] public SourceItem Item;
+        /// <summary>Of a <see cref="LineKind.Merged"/>, in the order they were picked.</summary>
+        [NonSerialized] public IReadOnlyList<SourceItem> Members;
 
         public static ListLine Title(ListMark mark, string text) => new ListLine { Kind = LineKind.Title, Mark = mark, Text = text };
 

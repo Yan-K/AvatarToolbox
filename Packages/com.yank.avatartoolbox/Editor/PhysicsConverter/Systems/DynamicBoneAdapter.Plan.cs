@@ -47,11 +47,21 @@ namespace YanK.PhysicsConverter
         {
             var set = (ChainSet)item.Model;
             var type = context.TypeOf(ChainType.FullName);
+            var groups = GroupsOf(set, type, context);
+            if (groups.Count == 0) return;
+            foreach (var group in groups) AddComponent(set, group, type, context);
+            if (groups.Count > 1) context.Report(new Issue(IssueLevel.Note, "ypcSplit", "Adds {0} components", groups.Count));
+            ReportDifferences(set, type, context);
+        }
+
+        /// <summary>The trees for each component that the model needs on its own; empty when nothing would move, which has been reported.</summary>
+        private List<List<Tree>> GroupsOf(ChainSet set, Type type, PlanContext context)
+        {
             var trees = set.Chains.SelectMany(TreesOf).Where(tree => tree.Count > 1).ToList();
             if (trees.Count == 0)
             {
                 context.Report(new Issue(IssueLevel.Error, "ypcNothingMoves", "No bone would move in {0}", Id));
-                return;
+                return new List<List<Tree>>();
             }
 
             CalculateForces(set, trees, type, context);
@@ -64,10 +74,7 @@ namespace YanK.PhysicsConverter
                 tree.Params = new[] { FieldOf(alone, t => t.Elasticity), FieldOf(alone, t => t.Damping), FieldOf(alone, t => t.Stiffness), FieldOf(alone, t => t.Inert), FieldOf(alone, t => t.Radius, 0) };
             }
 
-            var groups = Group(trees, Has(type, "m_Roots"));
-            foreach (var group in groups) AddComponent(set, group, type, context);
-            if (groups.Count > 1) context.Report(new Issue(IssueLevel.Note, "ypcSplit", "Adds {0} components", groups.Count));
-            ReportDifferences(set, type, context);
+            return Group(trees, Has(type, "m_Roots"));
         }
 
         #region Trees and groups
@@ -137,22 +144,23 @@ namespace YanK.PhysicsConverter
             return groups;
         }
 
-        private static bool CanShare(Tree a, Tree b)
+        /// <param name="least">What any two may differ, however small they are.</param>
+        private static bool CanShare(Tree a, Tree b, float least = 0f)
         {
             if (a.Cut.Contains(b.Chain.Root) || b.Cut.Contains(a.Chain.Root) || a.FreezeAxis != b.FreezeAxis) return false;
             for (int i = 0; i < a.Params.Length; i++)
-                if (!IsSame(a.Params[i], b.Params[i])) return false;
-            return IsSame(a.Force, b.Force) && IsSame(a.Gravity, b.Gravity);
+                if (!IsSame(a.Params[i], b.Params[i], least)) return false;
+            return IsSame(a.Force, b.Force, least) && IsSame(a.Gravity, b.Gravity, least);
         }
 
-        private static bool IsSame(CurveParam a, CurveParam b)
+        private static bool IsSame(CurveParam a, CurveParam b, float least = 0f)
         {
-            float most = 0.02f * Mathf.Max(Mathf.Abs(a.Value), Mathf.Abs(b.Value));
+            float most = Mathf.Max(0.02f * Mathf.Max(Mathf.Abs(a.Value), Mathf.Abs(b.Value)), least);
             var places = new[] { a, b }.Where(p => p.Curve != null).SelectMany(p => p.Curve.keys).Select(k => k.time).DefaultIfEmpty(0f);
             return places.All(t => Mathf.Abs(a.At(t) - b.At(t)) <= most);
         }
 
-        private static bool IsSame(Vector3 a, Vector3 b) => (a - b).magnitude <= 0.05f * Mathf.Max(a.magnitude, b.magnitude);
+        private static bool IsSame(Vector3 a, Vector3 b, float least = 0f) => (a - b).magnitude <= Mathf.Max(0.05f * Mathf.Max(a.magnitude, b.magnitude), least);
 
         /// <summary>One field for all trees of a component: the average where they are not quite the same.</summary>
         /// <param name="from">The first bone with a value.</param>
@@ -337,7 +345,8 @@ namespace YanK.PhysicsConverter
         }
 
         /// <summary>m_Inert goes by the object that the component is on, so that has to be one that moves like what the source follows.</summary>
-        private Transform PlaceOf(ChainSet set, Tree tree, PlanContext context)
+        /// <param name="tell">Gets what there is to say about it; null = nobody wants to know.</param>
+        private Transform PlaceOf(ChainSet set, Tree tree, PlanContext context, Action<Issue> tell)
         {
             var host = set.Host.transform;
             if (!context.Options.ApproximateImmobile || set.Inertias.Count == 0) return host;
@@ -355,11 +364,11 @@ namespace YanK.PhysicsConverter
                 if (strengths[i] <= kLeastFollow) continue;
                 var followed = set.Inertias[i].Reference;
                 if (set.Inertias[i].Rotation)
-                    context.Report(new Issue(IssueLevel.Approximate, "ypcNoTurnInertia", "{0} damps movement only, not turning", Id) { Feature = Feature.Inertia });
+                    tell?.Invoke(new Issue(IssueLevel.Approximate, "ypcNoTurnInertia", "{0} damps movement only, not turning", Id) { Feature = Feature.Inertia });
                 // The root of a tree goes wherever the object above it goes.
                 bool same = !followed ? place == source : place == followed || place == tree.Chain.Root && followed == ChainFit.AnchorOf(tree.From.Root);
                 if (!same)
-                    context.Report(new Issue(IssueLevel.Approximate, "ypcInertiaWorld", "Movement damping follows {0} instead of {1}", place, followed ? followed : (object)"ypcWorld") { Feature = Feature.Inertia });
+                    tell?.Invoke(new Issue(IssueLevel.Approximate, "ypcInertiaWorld", "Movement damping follows {0} instead of {1}", place, followed ? followed : (object)"ypcWorld") { Feature = Feature.Inertia });
             }
             return place;
         }
@@ -378,32 +387,48 @@ namespace YanK.PhysicsConverter
 
         private void AddComponent(ChainSet set, List<Tree> group, Type type, PlanContext context)
         {
-            var place = PlaceOf(set, group[0], context);
+            var place = PlaceOf(set, group[0], context, context.Report);
+            if (!CanHold(place, context)) return;
+            var component = context.Ops.AddComponent(ObjectRef.To(place.gameObject), type);
+            context.Chains(component, group.ConvertAll(t => t.Chain));
+            LeaveHost(set, place, component, context);
+            Write(component, group, group, set.Friction, place, IsOnAt(place, set), type, () => CollidersOf(set, group, context), context);
+        }
+
+        /// <summary>Whether a component works on an object at all; if not, the reason has been reported.</summary>
+        private static bool CanHold(Transform place, PlanContext context)
+        {
             if (!context.CanWrite(place))
             {
                 context.Report(On(place.gameObject, new Issue(IssueLevel.Error, "ypcTargetOutside", "{0} is outside the converted object", place.gameObject)));
-                return;
+                return false;
             }
-            float scale = ScaleOf(place);
-            if (scale < 1e-5f)
-            {
-                context.Report(On(place.gameObject, new Issue(IssueLevel.Error, "ypcNoScale", "{0} has a scale of 0", place.gameObject)));
-                return;
-            }
+            if (ScaleOf(place) >= 1e-5f) return true;
+            context.Report(On(place.gameObject, new Issue(IssueLevel.Error, "ypcNoScale", "{0} has a scale of 0", place.gameObject)));
+            return false;
+        }
 
-            var ops = context.Ops;
-            var component = ops.AddComponent(ObjectRef.To(place.gameObject), type);
-            context.Chains(component, group.ConvertAll(t => t.Chain));
+        /// <summary>Whether what is added there runs from the start, as the original does.</summary>
+        private static bool IsOnAt(Transform place, ChainSet set) => set.Enabled && ObjectsAbove(set.Host, place).TrueForAll(o => o.activeSelf);
+
+        /// <summary>Tells what turning the object of the original off does no longer, when the component is somewhere else.</summary>
+        private static void LeaveHost(ChainSet set, Transform place, ObjectRef component, PlanContext context)
+        {
+            if (place == set.Host.transform) return;
             var above = ObjectsAbove(set.Host, place);
-            ops.SetEnabled(component, set.Enabled && above.TrueForAll(o => o.activeSelf));
-            if (place != set.Host.transform)
-            {
-                if (context.Animations.TurnsOnOrOff(above))
-                    context.Report(On(place.gameObject, new Issue(IssueLevel.Note, "ypcMovedTo", "Added to {0}. Turning {1} off no longer stops it", place.gameObject, set.Host)));
-                foreach (var o in above)
-                    context.Breaks(new BrokenBinding { Object = o, Type = typeof(GameObject), Property = "m_IsActive", Reason = BindingReason.HostNoLongerMatters, MovedTo = component.AsGameObject });
-            }
+            if (context.Animations.TurnsOnOrOff(above))
+                context.Report(On(place.gameObject, new Issue(IssueLevel.Note, "ypcMovedTo", "Added to {0}. Turning {1} off no longer stops it", place.gameObject, set.Host)));
+            foreach (var o in above)
+                context.Breaks(new BrokenBinding { Object = o, Type = typeof(GameObject), Property = "m_IsActive", Reason = BindingReason.HostNoLongerMatters, MovedTo = component.AsGameObject });
+        }
 
+        /// <summary>All fields of a new component.</summary>
+        /// <param name="like">The trees whose values it gets.</param>
+        private static void Write(ObjectRef component, List<Tree> group, List<Tree> like, float friction, Transform place, bool enabled, Type type, Func<List<ObjectRef>> colliders, PlanContext context)
+        {
+            var ops = context.Ops;
+            float scale = ScaleOf(place);
+            ops.SetEnabled(component, enabled);
             var roots = group.ConvertAll(t => FieldValue.Of(ObjectRef.To(t.Chain.Root)));
             ops.Set(component, "m_Root", roots[0]);
             ops.SetArray(component, "m_Roots", roots.GetRange(1, roots.Count - 1), optional: true);
@@ -412,22 +437,22 @@ namespace YanK.PhysicsConverter
             bool fixedRate = Has(type, "m_UpdateMode") && StepsOf(context.Options) == DynamicBoneSteps.FixedRate;
             ops.Set(component, "m_UpdateMode", Whole(type, "m_UpdateMode", fixedRate ? kFixedStep : kEveryFrame), optional: true);
             ops.Set(component, "m_UpdateRate", FieldValue.Of(fixedRate ? fps : 60f));
-            SetParam(ops, component, "m_Damping", FieldOf(group, t => t.Damping));
-            SetParam(ops, component, "m_Elasticity", FieldOf(group, t => t.Elasticity));
-            SetParam(ops, component, "m_Stiffness", FieldOf(group, t => t.Stiffness));
-            SetParam(ops, component, "m_Inert", FieldOf(group, t => t.Inert));
-            SetParam(ops, component, "m_Friction", new CurveParam { Value = Mathf.Clamp01(set.Friction) }, optional: true);
-            var radius = FieldOf(group, t => t.Radius, 0);
+            SetParam(ops, component, "m_Damping", FieldOf(like, t => t.Damping));
+            SetParam(ops, component, "m_Elasticity", FieldOf(like, t => t.Elasticity));
+            SetParam(ops, component, "m_Stiffness", FieldOf(like, t => t.Stiffness));
+            SetParam(ops, component, "m_Inert", FieldOf(like, t => t.Inert));
+            SetParam(ops, component, "m_Friction", new CurveParam { Value = Mathf.Clamp01(friction) }, optional: true);
+            var radius = FieldOf(like, t => t.Radius, 0);
             radius.Value /= scale;
             SetParam(ops, component, "m_Radius", radius);
 
             ops.Set(component, "m_EndLength", FieldValue.Of(0f));
             ops.Set(component, "m_EndOffset", FieldValue.Of(PlanEnds(group, place, context)));
-            ops.Set(component, "m_Gravity", FieldValue.Of(Average(group, t => t.Gravity) / scale));
-            ops.Set(component, "m_Force", FieldValue.Of(Average(group, t => t.Force) / scale));
-            ops.SetArray(component, "m_Colliders", CollidersOf(set, group, context).ConvertAll(c => FieldValue.Of(c)));
+            ops.Set(component, "m_Gravity", FieldValue.Of(Average(like, t => t.Gravity) / scale));
+            ops.Set(component, "m_Force", FieldValue.Of(Average(like, t => t.Force) / scale));
+            ops.SetArray(component, "m_Colliders", colliders().ConvertAll(c => FieldValue.Of(c)));
 
-            ops.Set(component, "m_FreezeAxis", Whole(type, "m_FreezeAxis", group[0].FreezeAxis), optional: true);
+            ops.Set(component, "m_FreezeAxis", Whole(type, "m_FreezeAxis", like[0].FreezeAxis), optional: true);
             ops.Set(component, "m_BlendWeight", FieldValue.Of(1f), optional: true);
             ops.Set(component, "m_DistantDisable", Whole(type, "m_DistantDisable", 0), optional: true);
             ops.Set(component, "m_ReferenceObject", FieldValue.Of(ObjectRef.Null), optional: true);
@@ -448,24 +473,32 @@ namespace YanK.PhysicsConverter
         /// <summary>Returns m_EndOffset: 0 when objects are added instead.</summary>
         private static Vector3 PlanEnds(List<Tree> group, Transform place, PlanContext context)
         {
-            bool adds = AddsEndBones(group.Select(t => t.Chain), context);
+            if (AddsEndBones(group.Select(t => t.Chain), context))
+            {
+                foreach (var tree in group)
+                    for (int i = 1; i < tree.Count; i++)
+                        if (!tree.Chain.Bones[i].Bone) context.Ops.AddObject(ObjectRef.To(tree.ParentOf(i).Bone), ChainWalk.EndName, tree.Chain.Bones[i].LocalOffset, Quaternion.identity, Vector3.one, HelperKind.EndBone);
+                return Vector3.zero;
+            }
+            if (!HaveOneEnd(group, out var offset)) context.Report(new Issue(IssueLevel.Approximate, "ypcOneEnd", "All ends get the same offset") { Feature = Feature.EndBone });
+            return offset == Vector3.zero ? offset : place.InverseTransformDirection(offset);
+        }
+
+        /// <summary>Whether one offset does for all ends without an object.</summary>
+        /// <param name="offset">In the world, that of the longest branch; 0 when there are no such ends.</param>
+        private static bool HaveOneEnd(List<Tree> group, out Vector3 offset)
+        {
             var ends = new List<(float reach, Vector3 offset)>();
             foreach (var tree in group)
                 for (int i = 1; i < tree.Count; i++)
-                {
-                    var end = tree.Chain.Bones[i];
-                    if (end.Bone) continue;
-                    if (adds) context.Ops.AddObject(ObjectRef.To(tree.ParentOf(i).Bone), ChainWalk.EndName, end.LocalOffset, Quaternion.identity, Vector3.one, HelperKind.EndBone);
-                    else ends.Add((tree.Reach[i], end.Position - tree.ParentOf(i).Position));
-                }
-            if (ends.Count == 0) return Vector3.zero;
+                    if (!tree.Chain.Bones[i].Bone) ends.Add((tree.Reach[i], tree.Chain.Bones[i].Position - tree.ParentOf(i).Position));
+            offset = Vector3.zero;
+            if (ends.Count == 0) return true;
 
-            var offset = ends.OrderByDescending(e => e.reach).First().offset;
+            var longest = offset = ends.OrderByDescending(e => e.reach).First().offset;
             // The last bone of every branch gets it, also one that had no end.
             bool some = group.Exists(t => Enumerable.Range(1, t.Count - 1).Any(i => t.Chain.Bones[i].Bone && !t.Chain.Bones.Exists(b => b.Parent == i)));
-            if (some || ends.Exists(e => (e.offset - offset).magnitude > 0.01f * Mathf.Max(e.offset.magnitude, offset.magnitude)))
-                context.Report(new Issue(IssueLevel.Approximate, "ypcOneEnd", "All ends get the same offset") { Feature = Feature.EndBone });
-            return place.InverseTransformDirection(offset);
+            return !some && ends.TrueForAll(e => (e.offset - longest).magnitude <= 0.01f * Mathf.Max(e.offset.magnitude, longest.magnitude));
         }
 
         /// <summary>What goes into the list of a component.</summary>

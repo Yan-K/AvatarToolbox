@@ -39,6 +39,7 @@ namespace YanK.PhysicsConverter
                 .ToArray(),
             // The first two are missing in Basis, and the others are only there.
             Optional = new[] { kInput + "blend", kInput + "useBlend", kGrabLock, kGrabStretch, kColliders + ".[].collider.localOffset" },
+            NotSettings = new[] { kData + "rootBone", kData + "hasSerializedData", kData + "transformCachedData", "animatedParameters" },
         };
         /// <summary>A collider that hits every chain in the scene. Only for reading: Basis takes it off avatars.</summary>
         private static readonly TypeSpec SceneColliderType = new TypeSpec("GatorDragonGames.JigglePhysics.JiggleColliderExample")

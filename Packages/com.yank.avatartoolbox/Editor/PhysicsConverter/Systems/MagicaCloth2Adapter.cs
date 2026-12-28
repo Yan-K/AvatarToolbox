@@ -16,11 +16,20 @@ namespace YanK.PhysicsConverter
         AvatarRoot,
     }
 
+    /// <summary>The curves of a MagicaCloth2 component that several sources go into. They run along its longest chain.</summary>
+    public enum MergedCurves
+    {
+        /// <summary>In steps, so that every chain gets the values it would have alone, as far as they fit.</summary>
+        Stepped,
+        /// <summary>As for one chain: easier to edit, but chains of another length swing differently.</summary>
+        Smooth,
+    }
+
     /// <summary>
     /// MagicaCloth2, as far as it moves bones: BoneCloth, and BoneSpring when the user wants it. This part has the types; reading,
     /// writing, the marks on the bones and the colliders are in the other parts.
     /// </summary>
-    public sealed partial class MagicaCloth2Adapter : IPhysicsAdapter, ISceneCheck
+    public sealed partial class MagicaCloth2Adapter : IMergingAdapter, ISceneCheck
     {
         private const string Data = "serializeData.", Selection = "serializeData2.selectionData.", Init = "serializeData2.initData.", PreBuilt = "serializeData2.preBuildData.enabled";
         private const string Restoration = "angleRestorationConstraint.", Limit = "angleLimitConstraint.", Inertia = "inertiaConstraint.", Collision = "colliderCollisionConstraint.", Spring = "springConstraint.";
@@ -54,6 +63,7 @@ namespace YanK.PhysicsConverter
                 })
                 .ToArray(),
             Optional = new[] { Spring + "useSpring", Spring + "springPower", Spring + "limitDistance", Spring + "normalLimitRatio", Spring + "springNoise", "disableMode" }.Select(path => Data + path).ToArray(),
+            NotSettings = new[] { Data + "rootBones", "serializeData2", "gizmoSerializeData" },
         };
         private static readonly TypeSpec SphereType = ColliderSpecOf("MagicaCloth2.MagicaSphereCollider");
         private static readonly TypeSpec CapsuleType = ColliderSpecOf("MagicaCloth2.MagicaCapsuleCollider", "direction", "radiusSeparation", "alignedOnCenter");

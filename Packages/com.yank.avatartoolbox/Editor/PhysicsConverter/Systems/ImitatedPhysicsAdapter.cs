@@ -24,6 +24,7 @@ namespace YanK.PhysicsConverter
                     "gravityFalloffCurve", "immobile", "immobileCurve", "radius", "radiusCurve", "maxAngle", "maxAngleCurve", "maxPitch", "maxPitchCurve",
                     "maxYaw", "maxYawCurve", "maxStretch", "maxStretchCurve", "maxSquish", "maxSquishCurve", "stretchMotion", "stretchMotionCurve",
                 },
+                NotSettings = new[] { "rootTransform", "showGizmos", "boneOpacity", "limitOpacity" },
             },
             new TypeSpec("ImitatedPhysicsCollider")
             {
