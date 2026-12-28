@@ -157,7 +157,7 @@ namespace YanK.PoseEditor
             var pose = new PoseData();
             var root = new float[7];
             int rootFound = 0;
-            bool humanoid = false;
+            bool humanoid = false, skeleton = false;
             var bones = new PoseMask();
             var turns = new Dictionary<string, Vector4>(StringComparer.Ordinal);
             var eulers = new Dictionary<string, Vector3>(StringComparer.Ordinal);
@@ -195,6 +195,7 @@ namespace YanK.PoseEditor
                     if (link != null && link.IsHuman)
                     {
                         // A generic clip's skeleton is read as a whole below.
+                        skeleton = true;
                         if (found != null) Find(bones, link.Bone, binding.propertyName);
                         if (Axis(binding.propertyName, "m_LocalScale.") < 0) continue;
                     }
@@ -231,6 +232,8 @@ namespace YanK.PoseEditor
                 kept.Add(new KeptCurve { path = binding.path, type = binding.type.AssemblyQualifiedName, property = binding.propertyName, isObject = true, reference = reference });
             }
 
+            // Of only the hips. A generic clip can have these curves too, for its root motion.
+            humanoid |= rootFound != 0 && !skeleton;
             if (humanoid && rootFound == 0x7f)
             {
                 pose.bodyPosition = new Vector3(root[0], root[1], root[2]);
