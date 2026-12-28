@@ -33,6 +33,10 @@ namespace YanK.PoseEditor
             return false;
         }
 
+        /// <summary>It says where the hips are. With nothing else of a pose Unity doesn't take the clip for a humanoid's.</summary>
+        public static bool HasHips(AnimationClip clip) =>
+            Array.Exists(AnimationUtility.GetCurveBindings(clip), b => b.type == typeof(Animator) && Array.IndexOf(Humanoid.RootProperties, b.propertyName) >= 0);
+
         /// <summary>
         /// Keys a pose at a frame of a clip: with <paramref name="whole"/> all of it, else only what differs from what the clip has
         /// there. A clip without a pose always gets all of it, for its other joints would go to the middle of their muscles. False

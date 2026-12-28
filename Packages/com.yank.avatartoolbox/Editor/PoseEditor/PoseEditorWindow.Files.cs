@@ -206,7 +206,7 @@ namespace YanK.PoseEditor
         {
             if (Actor == null || PoseClip.Frames(clip) > 0 || !(PoseSource.Of(Actor, clip) is PoseSource source)) return null;
             bool human = source.Has.Get(BodyPart.All & ~BodyPart.Extras) > 0f;
-            if (human && (!PoseClip.HasPose(clip) || Array.TrueForAll(s_body, part => source.Has.Get(part) > 0f))) return null;
+            if (human && (!PoseClip.HasPose(clip) && !PoseClip.HasHips(clip) || Array.TrueForAll(s_body, part => source.Has.Get(part) > 0f))) return null;
             // Where the hips are is told from the body's middle, which every muscle moves: those it has nothing of are as they are here.
             for (int m = 0; m < Humanoid.MuscleCount; m++)
                 if (source.Has[m] == 0f) source.Pose.muscles[m] = Actor.Pose.muscles[m];
