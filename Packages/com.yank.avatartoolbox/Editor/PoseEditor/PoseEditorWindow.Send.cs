@@ -86,9 +86,26 @@ namespace YanK.PoseEditor
                 return;
             }
             bool apart = Array.Exists(unsaved, d => d.apart);
-            Save(unsaved, false, () => SendNow(ids, slots));
+            var there = IdleMasterLink.Avatars();
+            Save(unsaved, false, () => SendNow(ids, Still(there, slots)));
             // Why it asks for another name.
             if (apart && _named != null) Say(T("ypeSendApart", "Idle Master can't use a clip that includes the distance between characters. Save one without it."));
+        }
+
+        /// <summary>
+        /// The places in Idle Master of the characters chosen from <paramref name="there"/>, where they are by now. It is another
+        /// window: while one is asked here, they can move or go.
+        /// </summary>
+        private static int[] Still(Animator[] there, int[] slots)
+        {
+            var now = IdleMasterLink.Avatars();
+            return slots.Select(slot =>
+            {
+                if (slot < 0 || slot >= there.Length) return slot;
+                int at = there[slot] == null ? -1 : slot < now.Length && now[slot] == there[slot] ? slot : Array.IndexOf(now, there[slot]);
+                // No place at all, which is what the user is told.
+                return at < 0 ? int.MaxValue : at;
+            }).ToArray();
         }
 
         /// <summary>Stops posing and sends. Nothing is written, nor sent, as long as something speaks against one of them.</summary>
@@ -245,7 +262,12 @@ namespace YanK.PoseEditor
                 buttons[i].Add(Arrow());
                 card.Add(Box("pe-line", dot, Text(NameOf(ours[i]), "pe-name"), new PoseIcon("toRight", 12f), buttons[i]));
             }
-            var send = MakeButton("send", T("ypeSendNow", "Send"), () => Send(ids.Select(id => _doc.Find(id)).Where(d => d != null).ToArray(), slots));
+            var send = MakeButton("send", T("ypeSendNow", "Send"), () =>
+            {
+                // One can have been removed meanwhile.
+                var left = Enumerable.Range(0, ids.Length).Where(i => _doc.Find(ids[i]) != null).ToArray();
+                Send(left.Select(i => _doc.Find(ids[i])).ToArray(), Still(there, left.Select(i => slots[i]).ToArray()));
+            });
             send.AddToClassList("pe-primary");
             card.Add(Box("pe-line", Space(), MakeButton(null, T("ypeCancel", "Cancel"), HideSendPanel), send));
             _sendPanel = Box("pe-panel", card);
