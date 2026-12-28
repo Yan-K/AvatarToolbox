@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.0 - 2026-12-28
 - Smart Package: with more than four sources, drag the bar below their list to show more of them at once; a double-click goes back to four
 - Smart Package: the Remove buttons of sources and packages are now ✕
 - Physics Converter: MagicaCloth2 components stay on the object of the original component; where they would swing differently there, they go on an object above it or the avatar root, and the list says why
