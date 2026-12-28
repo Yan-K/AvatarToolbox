@@ -322,6 +322,17 @@ namespace YanK.PhysicsConverter
             return (T)known.value;
         }
 
+        /// <summary>One object for all chains that end in the same place on a bone. Like a collider it is there as long as anything needs it.</summary>
+        public ObjectRef End(Draft asker, Transform bone, Vector3 localOffset)
+        {
+            var there = ChainWalk.EndAt(bone, localOffset);
+            if (there) return ObjectRef.To(there.gameObject);
+            var place = (HelperKind.EndBone, bone, localOffset);
+            foreach (var (target, key) in asker.Session.Shared.Keys)
+                if (target == asker.Item.Target && key is ValueTuple<HelperKind, Transform, Vector3> known && known.Item2 == bone && ChainWalk.IsSameEnd(bone, known.Item3, localOffset)) place = known;
+            return Shared(asker, place, null, context => context.Ops.AddObject(ObjectRef.To(bone), ChainWalk.EndName, localOffset, Quaternion.identity, Vector3.one, HelperKind.EndBone));
+        }
+
         /// <summary>From the local space of an object, new or not, to the world.</summary>
         public Matrix4x4 MatrixOf(ObjectRef reference)
         {
@@ -425,8 +436,10 @@ namespace YanK.PhysicsConverter
             foreach (var draft in drafts)
                 foreach (var chains in draft.Chains.ToArray())
                 {
-                    // The end of a chain belongs to it.
-                    var inside = Inside(chains.Chains, helpers).FindAll(h => h.Added.Helper != HelperKind.EndBone || h.Owner != draft && !h.Owner.Merged.Contains(draft) && !draft.Merged.Contains(h.Owner));
+                    // The end of a chain belongs to it, and to every other one that ends there.
+                    bool IsEndOf(Draft one, Helper h) => h.Owner == one || one.Needs.Contains(h.Owner);
+                    bool IsOwnEnd(Helper h) => h.Added.Helper == HelperKind.EndBone && (IsEndOf(draft, h) || draft.Merged.Any(m => IsEndOf(m, h)) || drafts.Exists(d => d.Merged.Contains(draft) && IsEndOf(d, h)));
+                    var inside = Inside(chains.Chains, helpers).FindAll(h => !IsOwnEnd(h));
                     Try(draft, () => ((IPhysicsAdapter)AdapterOf(draft.Item.Target)).PlanExclusions(chains, inside.ConvertAll(h => h.Object), new PlanContext(this, draft, Phase.Components)));
                 }
         }

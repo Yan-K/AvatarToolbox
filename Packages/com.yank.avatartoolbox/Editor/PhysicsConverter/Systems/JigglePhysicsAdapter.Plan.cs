@@ -227,7 +227,10 @@ namespace YanK.PhysicsConverter
                 // An end without an object never collides.
                 if (joint.Parent != null && !(collides && end.Sample.Radius > 0f) && IsOwnEnd(joint, end)) end.IsOwnEnd = true;
                 else if (context.Options.AddEndBones && context.CanWrite(joint.Bone))
-                    context.Ops.AddObject(ObjectRef.To(joint.Bone), ChainWalk.EndName, end.Sample.LocalOffset, Quaternion.identity, Vector3.one, HelperKind.EndBone);
+                {
+                    // One that the source left out and that is used again.
+                    if (context.End(joint.Bone, end.Sample.LocalOffset).Existing is GameObject there) rig.Excluded.RemoveAll(t => t == there.transform);
+                }
                 else if (joint.Parent != null)
                 {
                     end.IsOwnEnd = true;

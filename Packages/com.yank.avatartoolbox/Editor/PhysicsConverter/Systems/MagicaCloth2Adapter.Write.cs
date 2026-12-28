@@ -107,7 +107,7 @@ namespace YanK.PhysicsConverter
             var ends = new Dictionary<BoneSample, ObjectRef>();
             foreach (var chain in trees.Select(t => t.Chain))
                 foreach (var end in chain.Bones)
-                    if (!end.Bone) ends.Add(end, ops.AddObject(ObjectRef.To(chain.Bones[end.Parent].Bone), ChainWalk.EndName, end.LocalOffset, Quaternion.identity, Vector3.one, HelperKind.EndBone));
+                    if (!end.Bone) ends.Add(end, context.End(chain.Bones[end.Parent].Bone, end.LocalOffset));
 
             var component = ops.AddComponent(ObjectRef.To(place.gameObject), context.TypeOf(ClothType.FullName));
             foreach (var tree in trees) _places.Add(tree.Chain, place);

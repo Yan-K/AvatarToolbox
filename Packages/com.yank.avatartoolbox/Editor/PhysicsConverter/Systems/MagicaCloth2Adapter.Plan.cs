@@ -28,7 +28,7 @@ namespace YanK.PhysicsConverter
         {
             /// <summary>The chain of the model it is from.</summary>
             public Chain From;
-            /// <summary>Copies of its bones, numbered anew: the root first and the only fixed one, and an end without an object only where one will be added.</summary>
+            /// <summary>Copies of its bones, numbered anew: the root first and the only fixed one, and an end without an object only where there will be one.</summary>
             public Chain Chain;
             /// <summary>False for a root that stays as it is while its children move away from their places.</summary>
             public bool Turns = true;
@@ -166,7 +166,12 @@ namespace YanK.PhysicsConverter
                 tree.Chain.Bones.Add(copy);
                 tree.Reach.Add(copy, parent < 0 ? 0f : tree.Reach[tree.Chain.Bones[parent]] + copy.Length);
                 tree.Segments = Mathf.Max(tree.Segments, copy.Depth);
-                if (!own.Bone) return;
+                if (!own.Bone)
+                {
+                    // Then it is a bone like the others, also where the source leaves it out.
+                    copy.Bone = ChainWalk.EndAt(chain.Bones[own.Parent].Bone, own.LocalOffset);
+                    return;
+                }
 
                 // One that is fixed to its parent and has nothing to move under it can be left out, and then it does not count for its turn.
                 var children = ChildrenOf(chain, bone).FindAll(c => Moves(chain, c) && !(chain.Bones[c].Bone && _roots.Contains(chain.Bones[c].Bone)));

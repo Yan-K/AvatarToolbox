@@ -37,6 +37,9 @@ namespace YanK.PhysicsConverter
         public SourceItem Source => Item.Source;
         public bool Blocked => Item.Blocked;
 
+        /// <summary>It is the object at the end of a chain, see <see cref="Planning.End"/>.</summary>
+        private bool IsEnd => Source == null && Item.Operations.Count > 0 && Item.Operations[0] is AddObject added && added.Helper == HelperKind.EndBone;
+
         /// <summary>The components it shares with other sources, as if they were its own.</summary>
         public IEnumerable<Draft> Merged => Needs.Where(n => n.Item.Merges.Count > 0);
 
@@ -89,7 +92,8 @@ namespace YanK.PhysicsConverter
             void Put(Draft draft)
             {
                 if (!seen.Add(draft)) return;
-                foreach (var need in draft.Needs) Put(need);
+                // On every bone the end comes after the colliders, whichever was asked for first.
+                foreach (var need in draft.Needs.OrderBy(n => n.IsEnd)) Put(need);
                 all.Add(draft);
             }
             foreach (var draft in drafts) Put(draft);

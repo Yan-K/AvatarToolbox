@@ -477,7 +477,7 @@ namespace YanK.PhysicsConverter
             {
                 foreach (var tree in group)
                     for (int i = 1; i < tree.Count; i++)
-                        if (!tree.Chain.Bones[i].Bone) context.Ops.AddObject(ObjectRef.To(tree.ParentOf(i).Bone), ChainWalk.EndName, tree.Chain.Bones[i].LocalOffset, Quaternion.identity, Vector3.one, HelperKind.EndBone);
+                        if (!tree.Chain.Bones[i].Bone) context.End(tree.ParentOf(i).Bone, tree.Chain.Bones[i].LocalOffset);
                 return Vector3.zero;
             }
             if (!HaveOneEnd(group, out var offset)) context.Report(new Issue(IssueLevel.Approximate, "ypcOneEnd", "All ends get the same offset") { Feature = Feature.EndBone });
@@ -548,14 +548,20 @@ namespace YanK.PhysicsConverter
 
         public void PlanExclusions(PlannedChains chains, IReadOnlyList<ObjectRef> helpers, PlanContext context)
         {
-            bool isNew = chains.Component.NewId != 0;
+            bool isNew = chains.Component.NewId != 0, addsEnds = isNew && AddsEndBones(chains.Chains, context);
             var excluded = isNew ? ExclusionsOf(chains) : new List<Transform>();
+            if (addsEnds)
+            {
+                // Those that the source left out and that are used again.
+                var ends = chains.Chains.SelectMany(c => c.Bones.Where(b => !b.Bone).Select(b => ChainWalk.EndAt(c.Bones[b.Parent].Bone, b.LocalOffset))).ToList();
+                excluded.RemoveAll(ends.Contains);
+            }
             var items = excluded.Select(t => ObjectRef.To(t)).Concat(helpers).Select(o => FieldValue.Of(o)).ToList();
             if (isNew) context.Ops.SetArray(chains.Component, "m_Exclusions", items);
             else
                 foreach (var item in items) context.Ops.Set(chains.Component, context.Ops.Append(chains.Component, "m_Exclusions").At(), item);
 
-            if (isNew && AddsEndBones(chains.Chains, context)) return;
+            if (addsEnds) return;
             var above = excluded.Select(t => t.parent).ToList();
             if (helpers.Count > 0)
                 above.AddRange(context.Items.Select(i => i.Model).OfType<ChainSet>().SelectMany(s => s.Colliders).Distinct().Where(c => NeedsObject(c, out _, out _)).Select(c => c.Bone));

@@ -200,6 +200,12 @@ namespace YanK.PhysicsConverter
         /// <summary>The target's objects for a collider, planned when the first chain asks for them.</summary>
         public IReadOnlyList<ObjectRef> Colliders(ColliderSpec collider) => collider != null ? _planning.Colliders(_draft, collider) : Array.Empty<ObjectRef>();
 
+        /// <summary>
+        /// The object at the end of a chain, for a target without a field for it: one for all chains that end there. Another chain
+        /// or an earlier conversion may have added it already, and then the source can have it in its exclusions.
+        /// </summary>
+        public ObjectRef End(Transform bone, Vector3 localOffset) => _planning.End(_draft, bone, localOffset);
+
         /// <summary>What the plan adds right below a bone. Only known when the exclusions are planned.</summary>
         public IEnumerable<ObjectRef> HelpersOn(Transform bone) => _planning.HelpersOn(bone);
 

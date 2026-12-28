@@ -21,6 +21,10 @@ namespace YanK.PhysicsConverter
         /// <summary>The names of the objects this tool adds. A number may follow.</summary>
         public const string ColliderName = "YPC Collider", EndName = "YPC End";
 
+        // In the world. MagicaCloth2 tells the objects under a root apart by their places, so ends that are closer than this get mixed
+        // up, and nobody can see the difference.
+        private const float kSamePlace = 1e-4f;
+
         // All components that can end up on an object added for a collider, whichever of the systems are installed.
         private static readonly HashSet<string> kColliders = new HashSet<string>
         {
@@ -64,7 +68,9 @@ namespace YanK.PhysicsConverter
 
             if (children.Count == 0)
             {
-                var end = rules.End?.Invoke(bone, bone.parent);
+                // What an earlier conversion added for this end is the end, and not one more bone that goes on from there.
+                bool isEnd = index > 0 && SpringBones.IsAddedEnd(bone) && rules.End?.Invoke(bone.parent, bone.parent.parent) is Vector3 place && IsSameEnd(bone.parent, place, bone.localPosition);
+                var end = isEnd ? null : rules.End?.Invoke(bone, bone.parent);
                 if (!end.HasValue) return;
                 sample.Rotates = true;
                 chain.Bones.Add(Below(sample, index, null, bone.TransformPoint(end.Value), end.Value));
@@ -155,6 +161,20 @@ namespace YanK.PhysicsConverter
             foreach (var chain in set.Chains)
                 foreach (var sample in chain.Bones)
                     if (sample.Bone && (sample.Rotates || !sample.Anchored) && seen.Add(sample.Bone)) yield return sample.Bone;
+        }
+
+        /// <summary>Whether two ends on a bone, in its local space, are in the same place.</summary>
+        public static bool IsSameEnd(Transform bone, Vector3 a, Vector3 b) => Vector3.Distance(bone.TransformPoint(a), bone.TransformPoint(b)) <= kSamePlace;
+
+        /// <summary>
+        /// The object that an earlier conversion added for an end in this place; null when there is none. A chain that was there at
+        /// that time and was not converted leaves it out, so such a chain still has an end without an object there.
+        /// </summary>
+        public static Transform EndAt(Transform bone, Vector3 localOffset)
+        {
+            foreach (Transform child in bone)
+                if (SpringBones.IsAddedEnd(child) && IsSameEnd(bone, child.localPosition, localOffset)) return child;
+            return null;
         }
 
         /// <summary>

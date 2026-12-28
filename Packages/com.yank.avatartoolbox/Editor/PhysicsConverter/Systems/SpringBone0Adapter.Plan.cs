@@ -135,7 +135,8 @@ namespace YanK.PhysicsConverter
         /// <summary>Finds what will move although it should not, or is moved by another component.</summary>
         private void CheckOthers(Tree tree, SourceItem item, PlanContext context)
         {
-            var own = new HashSet<Transform>(tree.Bones.Where(b => b.Bone).Select(b => b.Bone));
+            // An end from an earlier conversion moves as it should, also where the source leaves it out.
+            var own = new HashSet<Transform>(tree.Bones.Select(b => b.Bone ? b.Bone : ChainWalk.EndAt(tree.HeadOf(b).Bone, b.LocalOffset)).Where(t => t));
             var extra = new List<Transform>();
             Collect(tree.Root);
             if (extra.Count == 0) return;
@@ -311,7 +312,7 @@ namespace YanK.PhysicsConverter
             var first = like.Trees[0];
             foreach (var tree in trees)
                 foreach (var end in tree.Bones.Where(tree.Added.Contains))
-                    ops.AddObject(ObjectRef.To(tree.HeadOf(end).Bone), ChainWalk.EndName, end.LocalOffset, Quaternion.identity, Vector3.one, HelperKind.EndBone);
+                    context.End(tree.HeadOf(end).Bone, end.LocalOffset);
             var component = ops.AddComponent(like.Place, context.TypeOf(_spring.FullName));
             ops.SetEnabled(component, like.Enabled);
             ops.Set(component, kComment, FieldValue.Of(first.Root.name));
